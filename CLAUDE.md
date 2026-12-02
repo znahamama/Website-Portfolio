@@ -27,19 +27,23 @@ npm run dev        # dev server → http://localhost:4321/Website-Portfolio/
 npm run check      # astro check (types)
 npm run build      # astro check + static build → dist/
 npm run preview    # serve dist/ → http://localhost:4321/Website-Portfolio/
+npm run content:todo  # list every TODO field and draft entry in src/content/
 ```
 
 ## Folder conventions
 ```
-src/content/            typed content collections (single source of truth)
+src/content.config.ts   collection schemas (Zod, strict)
+src/content/            content entries (single source of truth), see Content below
+src/assets/projects/    project images, one folder per slug (Astro optimizes them)
 src/components/ui/      Astro/React UI components (no three.js)
 src/components/three/   R3F scenes and islands; three.js is only imported here
 src/layouts/            page layouts (BaseLayout imports global.css)
 src/pages/              routes
 src/styles/global.css   Tailwind entry
-src/lib/                small shared helpers (url.ts, motion.ts)
+src/lib/                small shared helpers (url.ts, motion.ts, content.ts)
 public/models/          glTF/GLB models fetched at runtime
-public/media/           static images/video fetched by URL (fallbacks, MP4/WebM)
+public/media/           static images/video fetched by URL (fallbacks, MP4/WebM, posters)
+scripts/                dev scripts (content-todo.mjs)
 legacy/                 old site. Source material only, never built or imported
 .github/workflows/      GitHub Pages deploy
 ```
@@ -54,6 +58,33 @@ legacy/                 old site. Source material only, never built or imported
   - Under reduced motion, use `frameloop="demand"`.
 - `legacy/` is excluded from TypeScript (`tsconfig.json`) and from Tailwind scanning (`@source not` in `global.css`). Don't import from it. Copy what you need into `src/` or `public/`.
 
+## Content
+Schemas are in `src/content.config.ts`. Pages read content only through `getContent()` in `src/lib/content.ts`.
+
+**Where entries live**
+| Collection | Files | Notes |
+|---|---|---|
+| `projects` | `src/content/projects/<slug>.md` | Frontmatter + Markdown write-up. `slug` must equal the file name. `tier: featured` needs `problem`, `role`, ≥1 highlight and a write-up; `tier: more` is a small card. `order` is the position within its tier. `scene` is reserved for the 3D harbour. |
+| `experience` | `src/content/experience/<id>.yaml` | `kind`: volunteer, award, certification or education. Dates are `YYYY-MM`. |
+| `skills` | `src/content/skills.yaml` | `group`: Backend, Cloud, AI, Data or Frontend. Never store which projects use a skill: it's derived from `projects.stack`. |
+| `site` | `src/content/site.yaml` | Name, headline, bio, location, socials (GitHub, LinkedIn, email only), resume. |
+
+Only 6 projects are on the site, by decision: Tender Radar, Flame Frontier, AWS OCR pipeline and JobDone (featured), and Satellite Launch Visualizations and Playlist Migrator (more). Everything else stays in `legacy/` and on GitHub.
+
+**Facts and TODOs**
+- Write only what a source says (the legacy page, the project's README, or Ziad himself). No invented metrics, users, outcomes or features.
+- A value you can't fill becomes a string starting with `TODO:` (add the hint the source gives, if any). Non-string fields that may be unknown (`year`, `media`, `start`, `end`) accept a TODO string.
+- An entry with any TODO has `status: draft`. A `ready` entry with a TODO in its frontmatter or write-up **fails the build**.
+- `npm run content:todo` lists every TODO with file:line, plus the draft entries.
+
+**References.** `stack` → skills and `relatedProject` → projects use `reference()`. Astro 7 only logs an unknown id and still exits 0, so `getContent()` re-checks every reference, slug and tier order and throws, which fails `astro build`.
+
+**Media**
+- Kebab-case file names, no spaces or colons, one folder per project slug.
+- Images go in `src/assets/projects/<slug>/` and are referenced from frontmatter with `image()` (relative path), so Astro emits optimized WebP/AVIF. Render them with `<Image>`/`<Picture>`. Trim blank margins before adding.
+- Every image and video has real alt text that describes what's shown (not "screenshot 1").
+- No GIFs. Animations become a short H.264 MP4 (`yuv420p`, `+faststart`), a VP9 WebM, and a WebP poster frame in `public/media/<slug>/`. Frontmatter paths are relative to `public/`, the build checks that each file exists, and pages link them with `withBase()`.
+
 ## Deployment
 - `.github/workflows/deploy.yml` builds with `withastro/action` and deploys with `actions/deploy-pages`. It runs on pushes to `main` and on manual dispatch. The repo's `github-pages` environment only accepts `main`.
 - **Cutover (when merging `rebuild` → `main`):** set Settings → Pages → Source to **GitHub Actions** right before merging. While the source is still "Deploy from a branch", a push to `main` publishes the raw repo root.
@@ -61,7 +92,6 @@ legacy/                 old site. Source material only, never built or imported
 
 ## TODO
 - [ ] **Launch task:** redirect stubs for the old URLs: `app-projects.html`, `AWS-projects.html`, `data-visualization.html`, `game-development.html`, `python-scripts.html`, `web-projects.html` → their new locations. Update the README's live link.
-- [ ] **Media task:** convert GIFs to MP4/WebM and rename awkward legacy filenames (`Cloud:AWS/`, names with spaces, `datavizlogo .png`).
-- [ ] **Content task:** Form Filler card (the old links 404). Decide its link. Add missing repos (`tender-radar`, `leaf-health-analyzer`, `django-htmx-onboarding-demo`, …).
+- [ ] **Content:** fill the TODOs (`npm run content:todo`) and flip entries to `status: ready`. Flame Frontier needs media once its README images are public.
 - [ ] **Contact:** port EmailJS (public key/service/template IDs are in `legacy/index.html` and `legacy/script.js`). Turn on the EmailJS domain allowlist and keep a `mailto:` fallback.
 - [ ] **Later, optional:** shrink `.git` (~123 MB of GIFs in history) with `git filter-repo`. This rewrites history and needs a force-push.

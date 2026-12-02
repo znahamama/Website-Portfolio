@@ -1,0 +1,43 @@
+# Skills. Projects reference these ids in `stack`; which projects use a skill is derived, never stored here.
+# group: Backend | Cloud | AI | Data | Frontend
+
+# Backend
+- { id: python, name: Python, group: Backend }
+- { id: django, name: Django, group: Backend }
+- { id: rest-apis, name: REST APIs, group: Backend }
+- { id: postgresql, name: PostgreSQL, group: Backend }
+- { id: firebase, name: Firebase, group: Backend }
+- { id: web-scraping, name: Web scraping (Beautiful Soup), group: Backend }
+
+# Cloud
+- { id: aws-lambda, name: AWS Lambda, group: Cloud }
+- { id: api-gateway, name: Amazon API Gateway, group: Cloud }
+- { id: amazon-s3, name: Amazon S3, group: Cloud }
+- { id: dynamodb, name: Amazon DynamoDB, group: Cloud }
+- { id: amazon-rekognition, name: Amazon Rekognition, group: Cloud }
+- { id: eventbridge, name: Amazon EventBridge, group: Cloud }
+- { id: iam, name: AWS IAM, group: Cloud }
+- { id: cloudwatch, name: Amazon CloudWatch, group: Cloud }
+- { id: terraform, name: Terraform, group: Cloud }
+- { id: docker, name: Docker, group: Cloud }
+- { id: github-actions, name: GitHub Actions, group: Cloud }
+- { id: vercel, name: Vercel, group: Cloud }
+
+# AI
+- { id: llm-integration, name: LLM integration (Claude API), group: AI }
+- { id: llm-evals, name: LLM evaluation, group: AI }
+- { id: rag, name: Retrieval-augmented generation, group: AI }
+
+# Data
+- { id: pandas, name: pandas, group: Data }
+- { id: matplotlib, name: Matplotlib, group: Data }
+- { id: geopandas, name: GeoPandas, group: Data }
+- { id: jupyter, name: Jupyter, group: Data }
+
+# Frontend
+- { id: javascript, name: JavaScript, group: Frontend }
+- { id: vite, name: Vite, group: Frontend }
+- { id: echarts, name: Apache ECharts, group: Frontend }
+- { id: three-js, name: Three.js, group: Frontend }
+- { id: flutter, name: Flutter, group: Frontend }
+- { id: dart, name: Dart, group: Frontend }

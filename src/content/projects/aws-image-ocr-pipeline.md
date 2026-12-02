@@ -1,0 +1,63 @@
+---
+# Sources: legacy/AWS-projects.html and github.com/znahamama/aws-check-image-pipeline README.
+title: AWS Serverless Image Ingestion & OCR Pipeline
+slug: aws-image-ocr-pipeline
+tagline: Event-driven AWS pipeline for secure image uploads, OCR extraction and metadata storage
+tier: featured
+order: 3
+year: 2025
+summary: >-
+  A secure, serverless image ingestion pipeline on AWS. Clients upload images using short-lived presigned
+  URLs, images are processed asynchronously, OCR text is extracted, and structured metadata is exposed
+  through a REST API.
+problem: "TODO: the problem in your words. From the README: the design mirrors real-world document and check-image processing systems used in fraud detection and financial platforms, with a focus on security, scalability and auditability."
+role: "TODO: your role (solo?). Neither the legacy page nor the README says."
+highlights:
+  - >-
+    Clients upload straight to a private S3 bucket with short-lived presigned PUT URLs (5 minutes by
+    default), bypassing API Gateway and Lambda.
+  - >-
+    An S3 ObjectCreated event triggers a processor Lambda that computes a SHA-256 hash, extracts text with
+    Amazon Rekognition, and stores metadata and OCR results in DynamoDB.
+  - >-
+    A REST API on API Gateway and Lambda: POST /uploads, GET /images, and GET /images/{imageId} with OCR text,
+    confidence and a time-limited download URL.
+  - >-
+    Private by default: public access fully blocked, least-privilege IAM roles, and no long-lived
+    credentials exposed to clients.
+stack: [python, rest-apis, aws-lambda, api-gateway, amazon-s3, dynamodb, amazon-rekognition, iam, cloudwatch]
+links:
+  repo: https://github.com/znahamama/aws-check-image-pipeline
+media: []
+architecture:
+  src: ../../assets/projects/aws-image-ocr-pipeline/architecture.png
+  alt: >-
+    Architecture. Upload flow: the client calls API Gateway POST /uploads, an image-api Lambda returns a
+    presigned PUT URL, and the client uploads to a private S3 bucket. An ObjectCreated event triggers the
+    image-processor Lambda, which hashes the image, runs Amazon Rekognition DetectText and writes metadata and
+    OCR results to the DynamoDB ImageRecords table. Read flow: API Gateway GET /images and GET
+    /images/{imageId} call the image-api Lambda, which reads DynamoDB and returns a presigned GET URL with a
+    300-second TTL. Both Lambdas log to CloudWatch.
+status: draft
+---
+
+## How it works
+
+1. The client requests an upload URL from the API, which returns a presigned S3 PUT URL.
+2. The client uploads the image directly to S3.
+3. The S3 `ObjectCreated` event triggers the processor Lambda, which computes a SHA-256 hash, extracts OCR
+   text with Amazon Rekognition, and stores metadata and OCR results in DynamoDB.
+4. The client retrieves metadata or full OCR results through the API, which generates presigned S3 GET URLs
+   for secure downloads.
+
+## Design decisions
+
+- **Asynchronous processing:** S3 events decouple ingestion from OCR, for scalability and fault isolation.
+- **Metadata separate from objects:** DynamoDB keeps audit-friendly records independent of the object
+  lifecycle.
+- **Presigned URLs instead of public access:** no public bucket is needed.
+- **Incremental enrichment:** the pipeline can add analysis later without breaking existing consumers.
+
+## Next steps
+
+Pagination for `/images`, MIME-type and file-size validation, and soft deletes.

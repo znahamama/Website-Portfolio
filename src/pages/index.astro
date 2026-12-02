@@ -1,7 +1,13 @@
 ---
+import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import HouseIsland from '../components/three/HouseIsland';
 import { withBase } from '../lib/url';
+import { getContent, isTodo } from '../lib/content';
+
+const { site, projects, experience, skills } = await getContent();
+const skillName = new Map(skills.map(({ skill }) => [skill.id, skill.data.name]));
+const projectTitle = new Map(projects.map((p) => [p.id, p.data.title]));
 ---
 
 <BaseLayout title="Ziad Hamama | Portfolio (rebuild)">
@@ -19,4 +25,108 @@ import { withBase } from '../lib/url';
 
     <a class="text-blue-700 underline" href={withBase('no-such-page/')}>Base-path link check (should show the 404 page)</a>
   </main>
+
+  <!-- TEMP: content dump to check that every collection loads. Replaced in the layout task. -->
+  <section class="mx-auto max-w-3xl px-4 pb-16">
+    <h2>Site</h2>
+    <ul>
+      <li>name: {site.name}</li>
+      <li>headline: {site.headline}</li>
+      <li>location: {site.location}</li>
+      <li>bio: {site.bio.map((p) => <p>{p}</p>)}</li>
+      <li>
+        socials: <a href={site.socials.github}>GitHub</a> · <a href={site.socials.linkedin}>LinkedIn</a> ·
+        <a href={`mailto:${site.socials.email}`}>{site.socials.email}</a>
+      </li>
+      <li>resume: <a href={site.resume.startsWith('http') ? site.resume : withBase(site.resume)}>{site.resume}</a></li>
+    </ul>
+
+    <h2>Projects ({projects.length})</h2>
+    <ol>
+      {
+        projects.map(({ data: p }) => (
+          <li>
+            <strong>{p.title}</strong> [{p.tier} #{p.order}, {p.status}, {p.year}]
+            <ul>
+              <li>tagline: {p.tagline}</li>
+              <li>summary: {p.summary}</li>
+              {p.problem && <li>problem: {p.problem}</li>}
+              {p.role && <li>role: {p.role}</li>}
+              {p.award && <li>award: {p.award}</li>}
+              {p.highlights.length > 0 && (
+                <li>
+                  highlights:
+                  <ul>{p.highlights.map((h) => <li>{h}</li>)}</ul>
+                </li>
+              )}
+              <li>stack: {p.stack.map((s) => skillName.get(s.id)).join(', ')}</li>
+              <li>
+                links:{' '}
+                {Object.entries(p.links).map(([kind, url]) => (
+                  <>
+                    <a href={url}>{kind}</a>{' '}
+                  </>
+                ))}
+              </li>
+              {p.architecture && (
+                <li>
+                  architecture:
+                  <Image src={p.architecture.src} alt={p.architecture.alt} width={480} />
+                </li>
+              )}
+              <li>
+                media:{' '}
+                {isTodo(p.media)
+                  ? p.media
+                  : p.media.map((m) =>
+                      m.kind === 'image' ? (
+                        <Image src={m.src} alt={m.alt} width={240} />
+                      ) : (
+                        <video
+                          controls
+                          muted
+                          playsinline
+                          preload="none"
+                          width="480"
+                          poster={withBase(m.poster)}
+                          aria-label={m.alt}
+                        >
+                          <source src={withBase(m.src.webm)} type="video/webm" />
+                          <source src={withBase(m.src.mp4)} type="video/mp4" />
+                        </video>
+                      ),
+                    )}
+              </li>
+            </ul>
+          </li>
+        ))
+      }
+    </ol>
+
+    <h2>Experience ({experience.length})</h2>
+    <ul>
+      {
+        experience.map(({ data: e }) => (
+          <li>
+            <strong>{e.title}</strong>, {e.org} [{e.kind}, {e.status}] {e.start}
+            {e.end && ` → ${e.end}`}
+            <br />
+            {e.summary}
+            {e.relatedProject && <> (related: {projectTitle.get(e.relatedProject.id)})</>}
+          </li>
+        ))
+      }
+    </ul>
+
+    <h2>Skills ({skills.length})</h2>
+    <ul>
+      {
+        skills.map(({ skill, projects: used }) => (
+          <li>
+            {skill.data.group} / {skill.data.name}: {used.map((p) => p.data.title).join(', ') || '(no project)'}
+          </li>
+        ))
+      }
+    </ul>
+  </section>
 </BaseLayout>

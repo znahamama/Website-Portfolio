@@ -1,0 +1,19 @@
+name: Ziad Hamama
+headline: "Software developer: Python, Django, REST APIs, LLM integration and AWS"
+# Bio: legacy/index.html, typos fixed ("maintainabilityfrom", missing hyphens).
+bio:
+  - >-
+    I'm a Computer Science graduate from Memorial University of Newfoundland with a strong focus on
+    building secure, scalable software systems. My experience spans backend development, cloud-native
+    architectures, and data-driven applications, with hands-on work in Python, AWS, and event-driven
+    systems.
+  - >-
+    I enjoy designing practical solutions that balance performance, security, and maintainability, from
+    serverless pipelines to user-facing applications, and I'm actively seeking opportunities where I can
+    continue growing as a software developer while contributing to real-world systems.
+location: "St. John's, NL"
+socials:
+  github: https://github.com/znahamama
+  linkedin: https://www.linkedin.com/in/ziad-hamama/
+  email: ziadhamama123@gmail.com
+resume: https://drive.google.com/file/d/1CT8wiDavioA8bj2QANoQeQPDStN6yjrM/view?usp=sharing
