@@ -122,12 +122,14 @@ const experience = defineCollection({
     .strictObject({
       title: z.string().min(1),
       org: z.string().min(1),
-      kind: z.enum(['volunteer', 'award', 'certification', 'education']),
+      kind: z.enum(['internship', 'volunteer', 'award', 'certification', 'education']),
       start: orTodo(yearMonth),
       /** Omit for ongoing roles and single-date entries (awards, certifications). */
       end: orTodo(yearMonth).optional(),
       summary: z.string().min(1),
       bullets: z.array(z.string().min(1)).default([]),
+      /** A public link for the entry, e.g. a credential page. */
+      link: z.url().optional(),
       relatedProject: reference('projects').optional(),
       status,
     })

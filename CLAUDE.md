@@ -65,7 +65,7 @@ Schemas are in `src/content.config.ts`. Pages read content only through `getCont
 | Collection | Files | Notes |
 |---|---|---|
 | `projects` | `src/content/projects/<slug>.md` | Frontmatter + Markdown write-up. `slug` must equal the file name. `tier: featured` needs `problem`, `role`, ≥1 highlight and a write-up; `tier: more` is a small card. `order` is the position within its tier. `scene` is reserved for the 3D harbour. |
-| `experience` | `src/content/experience/<id>.yaml` | `kind`: volunteer, award, certification or education. Dates are `YYYY-MM`. |
+| `experience` | `src/content/experience/<id>.yaml` | `kind`: internship, volunteer, award, certification or education. Dates are `YYYY-MM`. Optional `link` (e.g. a credential page). |
 | `skills` | `src/content/skills.yaml` | `group`: Backend, Cloud, AI, Data or Frontend. Never store which projects use a skill: it's derived from `projects.stack`. |
 | `site` | `src/content/site.yaml` | Name, headline, bio, location, socials (GitHub, LinkedIn, email only), resume. |
 
@@ -83,7 +83,7 @@ Only 6 projects are on the site, by decision: Tender Radar, Flame Frontier, AWS 
 - Kebab-case file names, no spaces or colons, one folder per project slug.
 - Images go in `src/assets/projects/<slug>/` and are referenced from frontmatter with `image()` (relative path), so Astro emits optimized WebP/AVIF. Render them with `<Image>`/`<Picture>`. Trim blank margins before adding.
 - Every image and video has real alt text that describes what's shown (not "screenshot 1").
-- No GIFs. Animations become a short H.264 MP4 (`yuv420p`, `+faststart`), a VP9 WebM, and a WebP poster frame in `public/media/<slug>/`. Frontmatter paths are relative to `public/`, the build checks that each file exists, and pages link them with `withBase()`.
+- No GIFs. Animations become a 10–15 s seamless loop of the most visual part (no scroll jump at the seam): an H.264 MP4 (`yuv420p`, `+faststart`), a VP9 WebM, and a WebP poster frame in `public/media/<slug>/`. Frontmatter paths are relative to `public/`, the build checks that each file exists, and pages link them with `withBase()`.
 
 ## Deployment
 - `.github/workflows/deploy.yml` builds with `withastro/action` and deploys with `actions/deploy-pages`. It runs on pushes to `main` and on manual dispatch. The repo's `github-pages` environment only accepts `main`.

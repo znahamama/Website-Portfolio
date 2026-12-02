@@ -1,9 +1,9 @@
-# Source: Ziad's brief. Describe in general terms only: no internal details, names or screenshots.
-title: "TODO: your role title"
+# Source: Ziad (title, start date, still ongoing) and his brief. Describe in general terms only: no internal
+# details, names or screenshots.
+title: Intern
 org: CAIR, Memorial University of Newfoundland
-kind: volunteer
-start: "TODO: start month (YYYY-MM)"
-end: "TODO: end month (YYYY-MM), or delete this line if the role is ongoing"
+kind: internship
+start: 2026-03
 summary: Built an AI platform that matches students with employer opportunities.
 bullets: []
-status: draft
+status: ready

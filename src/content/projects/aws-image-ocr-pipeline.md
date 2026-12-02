@@ -1,5 +1,6 @@
 ---
-# Sources: legacy/AWS-projects.html and github.com/znahamama/aws-check-image-pipeline README.
+# Sources: legacy/AWS-projects.html and github.com/znahamama/aws-check-image-pipeline README; year from the
+# resume (Dec 2025); role from the repo's contributors list (znahamama only, 9 of 9 commits).
 title: AWS Serverless Image Ingestion & OCR Pipeline
 slug: aws-image-ocr-pipeline
 tagline: Event-driven AWS pipeline for secure image uploads, OCR extraction and metadata storage
@@ -10,8 +11,13 @@ summary: >-
   A secure, serverless image ingestion pipeline on AWS. Clients upload images using short-lived presigned
   URLs, images are processed asynchronously, OCR text is extracted, and structured metadata is exposed
   through a REST API.
-problem: "TODO: the problem in your words. From the README: the design mirrors real-world document and check-image processing systems used in fraud detection and financial platforms, with a focus on security, scalability and auditability."
-role: "TODO: your role (solo?). Neither the legacy page nor the README says."
+problem: >-
+  Fraud-detection and financial platforms take in document and check images that must be uploaded securely,
+  read with OCR and kept auditable. This project builds that ingestion step on AWS without a public bucket or
+  long-lived client credentials.
+role: >-
+  Solo project. Built the upload and read API Lambda, the S3-triggered processor Lambda (SHA-256 hashing,
+  Rekognition OCR, DynamoDB records) and the AWS setup around them.
 highlights:
   - >-
     Clients upload straight to a private S3 bucket with short-lived presigned PUT URLs (5 minutes by
@@ -38,7 +44,7 @@ architecture:
     OCR results to the DynamoDB ImageRecords table. Read flow: API Gateway GET /images and GET
     /images/{imageId} call the image-api Lambda, which reads DynamoDB and returns a presigned GET URL with a
     300-second TTL. Both Lambdas log to CloudWatch.
-status: draft
+status: ready
 ---
 
 ## How it works

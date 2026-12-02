@@ -1,5 +1,7 @@
 ---
-# Sources: legacy/app-projects.html and github.com/znahamama/JobDone-App- README.
+# Sources: legacy/app-projects.html and github.com/znahamama/JobDone-App- README; year from the resume
+# (May 2025); role from the repo's contributors and commits (5 contributors; Ziad's commits are 5d678bf and
+# f94b182 "Final Code", 160c37d, c7e54a4 README, be41473 LICENSE).
 title: JobDone
 slug: jobdone
 tagline: A Flutter and Firebase marketplace that connects people who need tasks done with local fixers
@@ -9,8 +11,12 @@ year: 2025
 summary: >-
   A Flutter and Firebase mobile marketplace where people post tasks they need help with and receive offers
   from local service providers (fixers), with job posting, real-time chat, offers and a map-based search.
-problem: "TODO: the problem in your words. From the legacy card: connecting users who need tasks done with local service providers."
-role: "TODO: your role (solo or team? course project?). Neither the legacy page nor the README says."
+problem: >-
+  People need help with tasks, and local service providers (fixers) need a way to find that work. JobDone
+  lets people post the tasks they need help with and receive offers from fixers, all in one app.
+role: >-
+  Team of 5. Brought in the final integrated version of the app (uploaded and merged with the team's history
+  in April 2025), and added the README and the licence.
 highlights:
   - Role-based accounts for customers and fixers, with email/password sign-up and password reset.
   - >-
@@ -47,7 +53,7 @@ media:
     alt: >-
       The My Account screen listing the user's job postings; one posting has a pending $100 offer with Accept
       and Reject buttons.
-status: draft
+status: ready
 ---
 
 ## Features

@@ -1,9 +1,10 @@
-# Sources: Ziad's brief and the legacy bio.
+# Sources: resume (Drive link in site.yaml): "Bachelor of Science, Computer Science, September 2021-May 2025",
+# Ziad's brief and the legacy bio.
 title: BSc, Computer Science
 org: Memorial University of Newfoundland
 kind: education
-start: "TODO: start month (YYYY-MM)"
+start: 2021-09
 end: 2025-05
 summary: Bachelor of Science in Computer Science.
 bullets: []
-status: draft
+status: ready

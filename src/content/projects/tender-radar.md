@@ -1,5 +1,6 @@
 ---
-# Sources: github.com/znahamama/tender-radar README (2026-11-25).
+# Sources: github.com/znahamama/tender-radar README (2026-11-25); role from its contributors list
+# (znahamama only, 60 of 60 commits).
 title: NL Public Tender Radar
 slug: tender-radar
 tagline: Eligibility triage for federal IT tenders, with the exact quote behind every answer
@@ -15,7 +16,10 @@ problem: >-
   security clearances, or on-site work outside Newfoundland and Labrador. These are written as free text,
   often only in attached documents. Keyword alerts can match "security clearance" but can't tell "you can't
   bid" from "the notice doesn't say".
-role: 'TODO: your role (solo or team?). The README says results were checked by "the person who built the tool" but never says solo.'
+role: >-
+  Solo project. Built the whole system: the daily ingest and redaction worker, the LLM extraction with its
+  grounding checks and evals, the eligibility rules, the Django site and review queue, and the AWS
+  infrastructure in Terraform with its CI/CD.
 highlights:
   - >-
     The LLM never makes the decision: it fills six eligibility gates, each with an exact quote that code
@@ -58,7 +62,7 @@ architecture:
     notices, extracts the gates with Claude Haiku 5.5, decides in code and stores everything in Neon
     Postgres; a Django API Lambda behind API Gateway serves the public pages and the review queue. Secrets
     come from SSM, images from ECR, and CloudWatch alarms alert through SNS.
-status: draft
+status: ready
 ---
 
 ## What it does

@@ -1,5 +1,7 @@
 ---
-# Sources: the Flame Frontier README (supplied by Ziad; not yet pushed to GitHub) and his brief.
+# Sources: the Flame Frontier README (supplied by Ziad; not yet pushed to GitHub) and his brief; role from
+# the repo's contributors list (znahamama only, 46 of 46 commits); media from the public repo
+# (web/public/og.png and docs/ui/shots/stage/*-1920x1080-light-after.jpg).
 title: Flame Frontier
 slug: flame-frontier
 tagline: Where NASA's space-fire evidence ends
@@ -14,7 +16,9 @@ problem: >-
   making materials much more flammable, and NASA's data holds no fire tests at all in Moon or Mars gravity.
   Before crews move in, someone has to ask how many real fire tests have been run in the air they will
   breathe.
-role: Solo developer, built for the NASA Space Apps Challenge 2026 in St. John's.
+role: >-
+  Solo project, built for the NASA Space Apps Challenge 2026 in St. John's: the Python data pipeline, the
+  Vite front end with ECharts and Three.js, and the cited Q&A server function.
 highlights:
   - >-
     The finding: of the 134 solid-material space fire tests in its sources, only 2 burned in Moon-base air
@@ -33,9 +37,34 @@ stack: [python, javascript, vite, echarts, three-js, llm-integration, rag, verce
 links:
   repo: https://github.com/znahamama/flame-frontier
   live: https://flame-frontier.vercel.app
-media: "TODO: screenshots or a short clip. The README's images (docs/readme/) aren't in the public repo yet."
+media:
+  - kind: image
+    src: ../../assets/projects/flame-frontier/headline-chart.png
+    alt: >-
+      The headline chart: oxygen before ignition against total pressure, with the Moon-base air box shaded.
+      Only two solid-material tests fall inside it, Saffire VI-2 and VI-3, both at 20 cm/s; BASS-II tests
+      cluster at sea-level pressure and SSCE appears as unpaired ranges. Above it: "Of the solid-material space
+      fire tests in our sources, only 2 burned in Moon-base air (Saffire VI-2 and VI-3), both at one airflow
+      (20 cm/s), none in partial gravity."
+  - kind: image
+    src: ../../assets/projects/flame-frontier/story-moon-base-air.jpg
+    alt: >-
+      Story step 5 of 10, "Moon-base air": the 134 solid-material tests as dots in four groups by the air they
+      burned in (104 no crew-air window, 28 ISS cabin, 2 Moon base and rover, 0 spacesuit), with the Moon-base
+      group highlighted as Saffire VI-2 and VI-3.
+  - kind: image
+    src: ../../assets/projects/flame-frontier/evidence-map-moon-base-box.jpg
+    alt: >-
+      The Evidence Map with the Moon-base box hovered. Its card reads "Inside: 2 solid tests. Missing: one
+      airflow only (20 cm/s), 2 materials only, no flammability boundary, no partial-gravity test."
+  - kind: image
+    src: ../../assets/projects/flame-frontier/ask-keyword-search.jpg
+    alt: >-
+      The Ask section's keyword-search step: a grid of all 246 passages with the 6 picked for a question
+      highlighted (NASA and challenge text in blue, the site's own summaries in orange and ranked lower), and
+      the six passages listed below.
 award: 2nd place, St. John's local event, NASA Space Apps Challenge 2026
-status: draft
+status: ready
 ---
 
 ## The finding

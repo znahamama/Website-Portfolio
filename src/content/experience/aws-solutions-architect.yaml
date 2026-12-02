@@ -1,8 +1,10 @@
-# Source: Ziad's brief.
-title: AWS Certified Solutions Architect
+# Source: resume (Drive link in site.yaml): "AWS Certified Solutions Architect – Associate (SAA-C03), Dec 2025",
+# with its "View Credentials" link.
+title: AWS Certified Solutions Architect – Associate (SAA-C03)
 org: Amazon Web Services
 kind: certification
-start: "TODO: month earned (YYYY-MM)"
-summary: "TODO: level (Associate or Professional) and, if you want one, a credential link."
+start: 2025-12
+summary: Associate-level certification (exam SAA-C03), earned in December 2025.
 bullets: []
-status: draft
+link: https://www.credly.com/badges/5d0b785b-4648-443f-8fcc-099bba7c3d76/public_url
+status: ready

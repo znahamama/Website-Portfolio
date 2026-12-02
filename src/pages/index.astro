@@ -113,6 +113,7 @@ const projectTitle = new Map(projects.map((p) => [p.id, p.data.title]));
             <br />
             {e.summary}
             {e.relatedProject && <> (related: {projectTitle.get(e.relatedProject.id)})</>}
+            {e.link && <> · <a href={e.link}>link</a></>}
           </li>
         ))
       }
