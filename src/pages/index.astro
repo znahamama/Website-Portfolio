@@ -1,0 +1,22 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import HouseIsland from '../components/three/HouseIsland';
+import { withBase } from '../lib/url';
+---
+
+<BaseLayout title="Ziad Hamama | Portfolio (rebuild)">
+  <main class="mx-auto flex max-w-3xl flex-col items-center gap-6 px-4 py-16 text-center">
+    <h1 class="text-3xl font-semibold">Ziad Hamama</h1>
+    <p class="text-slate-600">Placeholder: portfolio rebuild in progress.</p>
+
+    <div class="aspect-[4/3] w-full max-w-md">
+      <HouseIsland
+        client:visible
+        label="A low-poly red jellybean row house with a gabled roof"
+        fallbackSrc={withBase('media/house-fallback.svg')}
+      />
+    </div>
+
+    <a class="text-blue-700 underline" href={withBase('no-such-page/')}>Base-path link check (should show the 404 page)</a>
+  </main>
+</BaseLayout>

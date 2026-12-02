@@ -1,0 +1,4 @@
+@import "tailwindcss";
+
+/* legacy/ is the old site, kept only as source material. Don't scan it for classes. */
+@source not "../../legacy";
