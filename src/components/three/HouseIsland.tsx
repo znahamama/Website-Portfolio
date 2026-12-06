@@ -48,8 +48,38 @@ export default function HouseIsland({ label, fallbackSrc }: HouseIslandProps) {
   const reducedMotion = usePrefersReducedMotion();
   const root = useRef<HTMLDivElement>(null);
 
+  // Upgrade to 3D only once the page is settled: on the visitor's first
+  // interaction, or when the main thread has been idle for a while after load.
+  // The static image already fills the slot, so the hero never waits on three.js,
+  // and the R3F boot (the heaviest script on the page) stays out of first load.
   useEffect(() => {
-    if (hasWebGL()) setMode('scene');
+    if (!hasWebGL()) return;
+    let done = false;
+    let timer: number | undefined;
+    let idle: number | undefined;
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
+    const start = () => {
+      if (done) return;
+      done = true;
+      cleanup();
+      setMode('scene');
+    };
+    const cleanup = () => {
+      events.forEach((e) => window.removeEventListener(e, start));
+      window.removeEventListener('load', onLoad);
+      if (timer !== undefined) clearTimeout(timer);
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+    };
+    const onLoad = () => {
+      timer = window.setTimeout(() => {
+        if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(start, { timeout: 2000 });
+        else start();
+      }, 3000);
+    };
+    events.forEach((e) => window.addEventListener(e, start, { once: true, passive: true }));
+    if (document.readyState === 'complete') onLoad();
+    else window.addEventListener('load', onLoad, { once: true });
+    return cleanup;
   }, []);
 
   // Pause rendering while the scene is scrolled out of view.

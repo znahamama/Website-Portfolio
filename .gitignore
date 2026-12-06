@@ -18,3 +18,6 @@ npm-debug.log*
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# local review output (P3 screenshots, Lighthouse reports)
+screenshots/

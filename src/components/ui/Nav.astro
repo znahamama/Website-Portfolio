@@ -1,0 +1,118 @@
+---
+import { getContent } from '../../lib/content';
+import { withBase } from '../../lib/url';
+
+const { site } = await getContent();
+const home = withBase('');
+const links = [
+  { href: `${home}#work`, label: 'Work' },
+  { href: `${home}#experience`, label: 'Experience' },
+  { href: `${home}#skills`, label: 'Skills' },
+  { href: `${home}#about`, label: 'About' },
+];
+const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
+---
+
+<header class="sticky top-0 z-40 border-b border-line bg-night" data-nav>
+  <nav aria-label="Main" class="container-site flex h-16 items-center justify-between gap-6">
+    <a href={home} class="font-display text-lg font-bold tracking-tight text-fog hover:text-mustard">
+      {site.name}
+    </a>
+
+    <button
+      type="button"
+      class="nav-toggle -mr-2 inline-flex h-11 items-center gap-2 rounded-full px-3 text-sm font-semibold text-fog hover:bg-raised md:hidden"
+      aria-expanded="false"
+      aria-controls="nav-panel"
+      data-nav-toggle
+    >
+      <span data-nav-label>Menu</span>
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" class="shrink-0">
+        <path class="nav-icon-open" d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
+        <path class="nav-icon-close" d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
+      </svg>
+    </button>
+
+    <div
+      id="nav-panel"
+      class="nav-panel absolute inset-x-0 top-16 border-b border-line bg-night px-5 pt-2 pb-6 sm:px-8 md:static md:flex md:items-center md:gap-8 md:border-0 md:bg-transparent md:p-0"
+      data-nav-panel
+    >
+      <ul class="flex flex-col md:flex-row md:items-center md:gap-7">
+        {
+          links.map(({ href, label }) => (
+            <li>
+              <a
+                href={href}
+                class="block border-b border-line py-3.5 text-lead font-medium text-fog hover:text-mustard md:border-0 md:py-2 md:text-sm md:text-muted md:hover:text-fog"
+              >
+                {label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <a
+        href={resume}
+        class="mt-5 inline-flex h-11 items-center gap-1.5 rounded-full border border-mustard px-5 text-sm font-semibold text-mustard hover:bg-mustard hover:text-night md:mt-0 md:h-10"
+      >
+        Resume <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </nav>
+</header>
+
+<style>
+  /* Without JS the mobile panel is always open (and the toggle hidden). */
+  :global(html:not(.js)) .nav-toggle {
+    display: none;
+  }
+  :global(html:not(.js)) .nav-panel {
+    position: static;
+  }
+  @media (max-width: 47.99rem) {
+    :global(html.js) .nav-panel:not(.is-open) {
+      display: none;
+    }
+  }
+  .nav-icon-close {
+    display: none;
+  }
+  [aria-expanded='true'] .nav-icon-open {
+    display: none;
+  }
+  [aria-expanded='true'] .nav-icon-close {
+    display: inline;
+  }
+</style>
+
+<script>
+  const toggle = document.querySelector<HTMLButtonElement>('[data-nav-toggle]');
+  const panel = document.querySelector<HTMLElement>('[data-nav-panel]');
+  const label = document.querySelector<HTMLElement>('[data-nav-label]');
+
+  if (toggle && panel && label) {
+    const setOpen = (open: boolean, returnFocus = false) => {
+      panel.classList.toggle('is-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      label.textContent = open ? 'Close' : 'Menu';
+      if (!open && returnFocus) toggle.focus();
+    };
+
+    toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
+    panel.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('a')) setOpen(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && panel.classList.contains('is-open')) setOpen(false, true);
+    });
+    // Close when focus or a click leaves the open menu.
+    document.addEventListener('click', (e) => {
+      const t = e.target as Node;
+      if (panel.classList.contains('is-open') && !panel.contains(t) && !toggle.contains(t)) setOpen(false);
+    });
+    matchMedia('(min-width: 48rem)').addEventListener('change', (e) => {
+      if (e.matches) setOpen(false);
+    });
+  }
+</script>

@@ -53,6 +53,8 @@ media:
     alt: >-
       The My Account screen listing the user's job postings; one posting has a pending $100 offer with Accept
       and Reject buttons.
+scene:
+  color: green
 status: ready
 ---
 

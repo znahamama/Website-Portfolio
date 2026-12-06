@@ -1,0 +1,14 @@
+---
+/** A text-only skill chip (no icons, by design). */
+interface Props {
+  class?: string;
+}
+const { class: className = '' } = Astro.props;
+---
+
+<span
+  class:list={[
+    'inline-flex items-center rounded-sm border border-line bg-raised px-2.5 py-1 text-xs font-medium whitespace-nowrap text-fog',
+    className,
+  ]}><slot /></span
+>

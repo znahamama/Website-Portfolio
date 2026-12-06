@@ -2,3 +2,215 @@
 
 /* legacy/ is the old site, kept only as source material. Don't scan it for classes. */
 @source not "../../legacy";
+
+/* ── Design tokens ──────────────────────────────────────────────────────────
+   "St. John's harbour at dusk". The ONLY place colours, type, spacing and
+   radii are defined. The colour hexes are mirrored in src/lib/palette.ts for
+   three.js; astro.config.ts fails the build if they drift.
+   `static`: always emit every token as a CSS variable, even if no utility uses
+   it (project accents are set at runtime via --accent: var(--color-…)). */
+@theme static {
+  --color-*: initial;
+  --color-night: #0E1A27;
+  --color-surface: #152435;
+  --color-raised: #1C2F44;
+  --color-line: #2B4058;
+  --color-fog: #ECE7DF;
+  --color-muted: #A9B4C2;
+  --color-subtle: #8693A4;
+  --color-red: #EF6B5E;
+  --color-mustard: #EDB73E;
+  --color-teal: #4DB3D4;
+  --color-green: #74C686;
+  --color-purple: #B399EA;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --text-display: clamp(2.75rem, 6vw + 1rem, 5.5rem);
+  --text-display--line-height: 1;
+  --text-display--letter-spacing: -0.025em;
+  --text-h1: clamp(2.25rem, 3.5vw + 1rem, 3.75rem);
+  --text-h1--line-height: 1.05;
+  --text-h1--letter-spacing: -0.02em;
+  --text-h2: clamp(1.75rem, 2vw + 1rem, 2.5rem);
+  --text-h2--line-height: 1.1;
+  --text-h2--letter-spacing: -0.015em;
+  --text-h3: clamp(1.375rem, 0.4vw + 1.25rem, 1.5rem);
+  --text-h3--line-height: 1.2;
+  --text-lead: 1.25rem;
+  --text-lead--line-height: 1.55;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.65;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.4;
+
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --container-site: 72rem;
+  --spacing-section: clamp(5rem, 10vw, 9rem);
+}
+
+/* Fonts come from Astro's Fonts API (<Font /> in BaseLayout), which defines
+   --font-bricolage and --font-inter with metric-matched fallbacks. */
+@theme inline {
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  --dur-fast: 150ms;
+  --dur-base: 300ms;
+  --dur-reveal: 600ms;
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-reveal: 0ms;
+  }
+}
+
+/* ── Base ─────────────────────────────────────────────────────────────────── */
+@layer base {
+  html {
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+  body {
+    @apply bg-night font-sans text-base text-fog antialiased;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display text-balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  ::selection {
+    @apply bg-mustard text-night;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-mustard);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+}
+
+/* ── Components ───────────────────────────────────────────────────────────── */
+@layer components {
+  .container-site {
+    @apply mx-auto w-full max-w-site px-5 sm:px-8;
+  }
+
+  .kicker {
+    @apply font-sans text-xs font-semibold tracking-[0.08em] uppercase;
+  }
+
+  /* Text link: mustard by default, or the project accent inside [style*=--accent]. */
+  .link,
+  .prose a {
+    color: var(--accent, var(--color-mustard));
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    transition: text-decoration-thickness var(--dur-fast);
+  }
+  .link:hover,
+  .prose a:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /* Markdown write-up. */
+  .prose {
+    @apply max-w-[68ch] text-base text-fog;
+  }
+  .prose > * + * {
+    margin-top: 1.1em;
+  }
+  .prose h2 {
+    @apply mt-14 font-display text-h2 font-bold;
+  }
+  .prose h3 {
+    @apply mt-10 font-display text-h3 font-semibold;
+  }
+  .prose h2 + *,
+  .prose h3 + * {
+    margin-top: 0.75em;
+  }
+  .prose strong {
+    @apply font-semibold text-fog;
+  }
+  .prose ul,
+  .prose ol {
+    @apply space-y-2 pl-6;
+  }
+  .prose ul {
+    list-style: none;
+  }
+  .prose ul > li {
+    position: relative;
+  }
+  .prose ul > li::before {
+    content: "";
+    position: absolute;
+    left: -1.1rem;
+    top: 0.72em;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 2px;
+    background: var(--accent, var(--color-mustard));
+  }
+  .prose ol {
+    list-style: decimal;
+  }
+  .prose ol > li::marker {
+    @apply font-display font-semibold;
+    color: var(--accent, var(--color-mustard));
+  }
+  .prose code {
+    @apply rounded-sm bg-raised px-1.5 py-0.5 text-[0.9em];
+  }
+}
+
+/* ── Reveal on scroll ──────────────────────────────────────────────────────
+   Visible by default. Only hidden once the reveal script has run (it adds
+   .js-reveal to <html>, and never does under reduced motion). */
+.js-reveal [data-reveal]:not(.is-visible) {
+  opacity: 0;
+  transform: translateY(12px);
+}
+.js-reveal [data-reveal] {
+  transition:
+    opacity var(--dur-reveal) var(--ease-out),
+    transform var(--dur-reveal) var(--ease-out);
+}
+
+/* ── View transitions (native, cross-document; no JS router) ────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+::view-transition-group(*) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+}

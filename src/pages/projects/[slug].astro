@@ -1,0 +1,308 @@
+---
+import type { GetStaticPaths } from 'astro';
+import { Picture, getImage } from 'astro:assets';
+import { render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Chip from '../../components/ui/Chip.astro';
+import {
+  accentStyle,
+  coverOf,
+  getContent,
+  imagesOf,
+  isTodo,
+  neighbours,
+  projectPath,
+  roleSummary,
+  shapeOf,
+  type Cover,
+  type Project,
+} from '../../lib/content';
+import { withBase } from '../../lib/url';
+
+export const getStaticPaths = (async () => {
+  const { featured } = await getContent();
+  return featured.map((project) => ({ params: { slug: project.data.slug }, props: { project } }));
+}) satisfies GetStaticPaths;
+
+interface Props {
+  project: Project;
+}
+
+const { project } = Astro.props;
+const { site, featured, skills } = await getContent();
+const { Content } = await render(project);
+const p = project.data;
+const skillName = new Map(skills.map(({ skill }) => [skill.id, skill.data.name]));
+const { prev, next } = neighbours(featured, project);
+
+const cover = coverOf(project);
+const coverShape = cover ? shapeOf(cover.src) : undefined;
+const coverIsDiagram = cover !== undefined && cover === p.architecture;
+const images = imagesOf(project);
+
+// Phone screenshots lead as a row of up to 3 screens; anything else leads with the single cover.
+const headerImages: Cover[] = coverShape === 'phone' ? images.filter((m) => shapeOf(m.src) === 'phone').slice(0, 3) : cover ? [cover] : [];
+const shownInHeader = new Set(headerImages.map((m) => m.src.src));
+const gallery = images.filter((m) => !shownInHeader.has(m.src.src));
+const galleryShape = gallery[0] ? shapeOf(gallery[0].src) : undefined;
+
+/** A large WebP of the image, for "open full size" links. */
+const full = async (img: Cover['src']) =>
+  img.format === 'svg' ? img.src : (await getImage({ src: img, format: 'webp', width: Math.min(img.width, 2400) })).src;
+const coverFull = cover ? await full(cover.src) : undefined;
+const galleryFull = await Promise.all(gallery.map((m) => full(m.src)));
+const archFull = p.architecture && !coverIsDiagram ? await full(p.architecture.src) : undefined;
+
+const linkList = [
+  p.links.repo && { href: p.links.repo, label: 'Code on GitHub' },
+  p.links.live && { href: p.links.live, label: 'Live site' },
+  p.links.demo && { href: p.links.demo, label: 'Demo video' },
+].filter((l): l is { href: string; label: string } => Boolean(l));
+
+const description = `${p.title}: ${p.tagline}. ${p.summary}`.slice(0, 300);
+---
+
+<BaseLayout title={`${p.title} | ${site.name}`} description={description}>
+  <article style={accentStyle(project)}>
+    <header class="border-b border-line">
+      <div class="h-1.5 bg-(--accent)" aria-hidden="true"></div>
+      <div class="container-site pt-10 pb-12 md:pt-14 md:pb-16">
+        <a href={`${withBase('')}#work`} class="link text-sm font-semibold">
+          <span aria-hidden="true">←</span> All work
+        </a>
+
+        <div class="mt-10 grid gap-10 lg:grid-cols-12 lg:items-end">
+          <div class:list={[coverShape === 'phone' ? 'lg:col-span-6' : 'lg:col-span-10']}>
+            <p class="kicker flex flex-wrap items-center gap-3 text-(--accent)">
+              <span>Featured project</span>
+              {!isTodo(p.year) && <><span aria-hidden="true" class="h-1 w-1 rounded-full bg-(--accent)" /><span>{p.year}</span></>}
+            </p>
+            <h1 class="mt-4 text-h1 font-bold">{p.title}</h1>
+            <p class="mt-5 max-w-[48ch] text-lead text-muted">{p.tagline}</p>
+            {
+              p.award && (
+                <p class="mt-6 inline-flex rounded-full bg-(--accent) px-3.5 py-1.5 text-sm font-semibold text-night">
+                  <span aria-hidden="true">★&nbsp;</span>
+                  {p.award}
+                </p>
+              )
+            }
+
+            <dl class="mt-8 grid grid-cols-2 gap-x-10 gap-y-5 text-sm sm:grid-cols-[auto_auto_1fr]">
+              {
+                roleSummary(p.role) && (
+                  <div>
+                    <dt class="kicker text-muted">Role</dt>
+                    <dd class="mt-1 font-medium">{roleSummary(p.role)}</dd>
+                  </div>
+                )
+              }
+              {
+                !isTodo(p.year) && (
+                  <div>
+                    <dt class="kicker text-muted">Year</dt>
+                    <dd class="mt-1 font-medium">{p.year}</dd>
+                  </div>
+                )
+              }
+              {
+                linkList.length > 0 && (
+                  <div class="col-span-2 sm:col-span-1">
+                    <dt class="kicker text-muted">Links</dt>
+                    <dd class="mt-1 flex flex-wrap gap-x-5 gap-y-1 font-semibold">
+                      {linkList.map((l) => (
+                        <a class="link" href={l.href}>
+                          {l.label} <span aria-hidden="true">↗</span>
+                        </a>
+                      ))}
+                    </dd>
+                  </div>
+                )
+              }
+            </dl>
+            <div class="mt-6">
+              <h2 class="sr-only">Built with</h2>
+              <ul class="flex flex-wrap gap-2">
+                {p.stack.map((s) => <li><Chip>{skillName.get(s.id)}</Chip></li>)}
+              </ul>
+            </div>
+          </div>
+
+          {
+            coverShape === 'phone' && (
+              <div class="lg:col-span-6">
+                <ul class="flex items-end justify-center gap-3 rounded-lg border border-line bg-surface px-4 pt-8 sm:gap-5 lg:justify-end lg:px-8">
+                  {headerImages.map((m, i) => (
+                    <li class:list={['w-1/3 max-w-[200px]', i === 1 && 'pb-6']}>
+                      <Picture
+                        src={m.src}
+                        alt={m.alt}
+                        formats={['avif', 'webp']}
+                        widths={[m.src.width]}
+                        sizes="(min-width: 64rem) 12.5rem, 30vw"
+                        loading="eager"
+                        fetchpriority={i === 0 ? 'high' : 'auto'}
+                        class="h-auto w-full rounded-t-md border border-b-0 border-line"
+                        style={i === 0 ? `view-transition-name: cover-${p.slug}` : undefined}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
+          }
+        </div>
+
+        {
+          cover && coverShape !== 'phone' && (
+            <figure class="mt-12">
+              <a
+                href={coverFull}
+                class:list={[
+                  'block overflow-hidden rounded-md border border-line',
+                  coverIsDiagram || cover.src.format === 'svg' ? 'bg-fog p-2 sm:p-4' : 'bg-surface',
+                  coverShape === 'tall' && 'aspect-[16/9]',
+                ]}
+              >
+                <Picture
+                  src={cover.src}
+                  alt={cover.alt}
+                  formats={['avif', 'webp']}
+                  widths={[640, 960, 1280, 1600, 2000].filter((w) => w <= cover.src.width)}
+                  sizes="(min-width: 72rem) 68rem, 94vw"
+                  loading="eager"
+                  fetchpriority="high"
+                  class:list={['h-auto w-full', coverShape === 'tall' && 'h-full object-cover object-top']}
+                  style={`view-transition-name: cover-${p.slug}`}
+                />
+              </a>
+            </figure>
+          )
+        }
+      </div>
+    </header>
+
+    <div class="container-site">
+      <div class="mx-auto max-w-[46rem] pt-16 md:pt-20">
+        <div class="grid gap-10 md:grid-cols-2" data-reveal>
+          <section aria-labelledby="problem">
+            <h2 id="problem" class="kicker text-(--accent)">The problem</h2>
+            <p class="mt-3">{p.problem}</p>
+          </section>
+          <section aria-labelledby="role">
+            <h2 id="role" class="kicker text-(--accent)">My role</h2>
+            <p class="mt-3">{p.role}</p>
+          </section>
+        </div>
+
+        <section aria-labelledby="highlights" class="mt-16" data-reveal>
+          <h2 id="highlights" class="text-h2 font-bold">Highlights</h2>
+          <ol class="mt-8 space-y-6">
+            {
+              p.highlights.map((h, i) => (
+                <li class="grid grid-cols-[2.5rem_1fr] gap-3 border-t border-line pt-6">
+                  <span class="font-display text-lead font-bold text-(--accent)" aria-hidden="true">
+                    {String(i + 1).padStart(2, '0')}
+                  </span>
+                  <span>{h}</span>
+                </li>
+              ))
+            }
+          </ol>
+        </section>
+      </div>
+
+      {
+        p.architecture && !coverIsDiagram && (
+          <section aria-labelledby="architecture" class="mx-auto mt-20 max-w-[60rem]" data-reveal>
+            <h2 id="architecture" class="mx-auto max-w-[46rem] text-h2 font-bold">Architecture</h2>
+            <figure class="mt-8">
+              <a href={archFull} class="block overflow-hidden rounded-md border border-line bg-fog p-2 sm:p-4">
+                {p.architecture.src.format === 'svg' ? (
+                  <img
+                    src={p.architecture.src.src}
+                    alt={p.architecture.alt}
+                    width={p.architecture.src.width}
+                    height={p.architecture.src.height}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-auto w-full"
+                  />
+                ) : (
+                  <Picture
+                    src={p.architecture.src}
+                    alt={p.architecture.alt}
+                    formats={['avif', 'webp']}
+                    widths={[640, 960, 1280, 1600].filter((w) => w <= p.architecture!.src.width)}
+                    sizes="(min-width: 60rem) 56rem, 92vw"
+                    loading="lazy"
+                    class="h-auto w-full"
+                  />
+                )}
+              </a>
+              <figcaption class="mt-3 text-sm text-muted">
+                <a class="link" href={archFull}>Open the diagram full size</a>
+              </figcaption>
+            </figure>
+          </section>
+        )
+      }
+
+      <div class="prose mx-auto mt-20 max-w-[46rem]" data-reveal>
+        <Content />
+      </div>
+
+      {
+        gallery.length > 0 && (
+          <section aria-labelledby="gallery" class="mt-20">
+            <h2 id="gallery" class="mx-auto max-w-[46rem] text-h2 font-bold">Gallery</h2>
+            <ul
+              class:list={[
+                'mt-8 grid gap-6',
+                galleryShape === 'phone' && 'grid-cols-2 sm:grid-cols-4',
+                galleryShape === 'tall' && 'sm:grid-cols-2',
+                galleryShape === 'wide' && 'md:grid-cols-2',
+              ]}
+            >
+              {gallery.map((m, i) => (
+                <li data-reveal class:list={[galleryShape === 'wide' && gallery.length % 2 === 1 && i === 0 && 'md:col-span-2']}>
+                  <a
+                      href={galleryFull[i]}
+                      class:list={[
+                        'block overflow-hidden rounded-md border border-line bg-surface',
+                        shapeOf(m.src) === 'tall' && 'aspect-[4/5]',
+                      ]}
+                    >
+                      <Picture
+                        src={m.src}
+                        alt={m.alt}
+                        formats={['avif', 'webp']}
+                        widths={[320, 480, 720, 960, 1280].filter((w) => w <= m.src.width).concat(m.src.width < 320 ? [m.src.width] : [])}
+                        sizes={galleryShape === 'phone' ? '(min-width: 40rem) 16rem, 46vw' : '(min-width: 72rem) 34rem, (min-width: 40rem) 46vw, 92vw'}
+                        loading="lazy"
+                        class:list={['h-auto w-full', shapeOf(m.src) === 'tall' && 'h-full object-cover object-top']}
+                      />
+                    </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+
+      <nav aria-label="More projects" class="mt-section grid gap-4 border-t border-line pt-10 md:grid-cols-3 md:items-center">
+        <a href={withBase(projectPath(prev))} class="group rounded-md border border-line p-5 hover:border-(--accent)" style={accentStyle(prev)}>
+          <span class="kicker text-muted">← Previous</span>
+          <span class="mt-1 block font-display text-lead font-semibold text-(--accent)">{prev.data.title}</span>
+        </a>
+        <a href={`${withBase('')}#work`} class="link order-last justify-self-center text-sm font-semibold md:order-none">
+          Back to all work
+        </a>
+        <a href={withBase(projectPath(next))} class="group rounded-md border border-line p-5 text-right hover:border-(--accent)" style={accentStyle(next)}>
+          <span class="kicker text-muted">Next →</span>
+          <span class="mt-1 block font-display text-lead font-semibold text-(--accent)">{next.data.title}</span>
+        </a>
+      </nav>
+    </div>
+  </article>
+</BaseLayout>

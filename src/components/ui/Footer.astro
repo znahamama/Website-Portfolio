@@ -1,0 +1,19 @@
+---
+import { getContent } from '../../lib/content';
+
+const { site } = await getContent();
+const REPO = 'https://github.com/znahamama/Website-Portfolio';
+const year = new Date().getFullYear();
+---
+
+<footer class="mt-section border-t border-line bg-surface">
+  <div class="container-site flex flex-col gap-6 py-10 text-sm text-muted md:flex-row md:items-center md:justify-between">
+    <p>© {year} {site.name} · Built with Astro and Three.js</p>
+    <ul class="flex flex-wrap gap-x-6 gap-y-2" aria-label="Elsewhere">
+      <li><a class="hover:text-fog" href={site.socials.github}>GitHub</a></li>
+      <li><a class="hover:text-fog" href={site.socials.linkedin}>LinkedIn</a></li>
+      <li><a class="hover:text-fog" href={`mailto:${site.socials.email}`}>Email</a></li>
+      <li><a class="hover:text-fog" href={REPO}>Source on GitHub <span aria-hidden="true">↗</span></a></li>
+    </ul>
+  </div>
+</footer>

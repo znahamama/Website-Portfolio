@@ -62,6 +62,8 @@ architecture:
     notices, extracts the gates with Claude Haiku 5.5, decides in code and stores everything in Neon
     Postgres; a Django API Lambda behind API Gateway serves the public pages and the review queue. Secrets
     come from SSM, images from ECR, and CloudWatch alarms alert through SNS.
+scene:
+  color: teal
 status: ready
 ---
 

@@ -1,14 +1,15 @@
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import { ExtrudeGeometry, Shape, type Group } from 'three';
+import { palette } from '../../lib/palette';
 
-// Placeholder colours. The fixed palette arrives with the design task.
+// From the site palette (src/lib/palette.ts).
 const COLORS = {
-  body: '#d9483b',
-  roof: '#2f3a4a',
-  trim: '#f4efe6',
-  window: '#ffd27a',
-  door: '#1f6f8b',
+  body: palette.red,
+  roof: palette.line,
+  trim: palette.fog,
+  window: palette.mustard,
+  door: palette.teal,
 } as const;
 
 // Body dimensions (x = width at the gable end, z = depth).

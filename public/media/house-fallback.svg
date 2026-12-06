@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
-  <!-- Static stand-in for the 3D house (no WebGL / scene failed). Placeholder art. -->
+  <!-- Static stand-in for the 3D house (no WebGL / scene failed). Colours from the site palette. -->
   <g transform="translate(-75 0)">
-  <polygon points="260,250 400,160 540,250" fill="#2f3a4a"/>
-  <polygon points="540,250 400,160 610,200 690,270" fill="#262f3c"/>
-  <rect x="280" y="250" width="240" height="220" fill="#d9483b"/>
-  <polygon points="520,250 670,270 670,450 520,470" fill="#b83a2f"/>
-  <rect x="307" y="300" width="60" height="68" fill="#f4efe6"/>
-  <rect x="315" y="308" width="44" height="52" fill="#ffd27a"/>
-  <rect x="433" y="300" width="60" height="68" fill="#f4efe6"/>
-  <rect x="441" y="308" width="44" height="52" fill="#ffd27a"/>
-  <rect x="433" y="388" width="60" height="68" fill="#f4efe6"/>
-  <rect x="441" y="396" width="44" height="52" fill="#ffd27a"/>
-  <rect x="311" y="370" width="52" height="100" fill="#1f6f8b"/>
+  <polygon points="260,250 400,160 540,250" fill="#0E1A27"/>
+  <polygon points="540,250 400,160 610,200 690,270" fill="#0A131D"/>
+  <rect x="280" y="250" width="240" height="220" fill="#EF6B5E"/>
+  <polygon points="520,250 670,270 670,450 520,470" fill="#C9554A"/>
+  <rect x="307" y="300" width="60" height="68" fill="#ECE7DF"/>
+  <rect x="315" y="308" width="44" height="52" fill="#EDB73E"/>
+  <rect x="433" y="300" width="60" height="68" fill="#ECE7DF"/>
+  <rect x="441" y="308" width="44" height="52" fill="#EDB73E"/>
+  <rect x="433" y="388" width="60" height="68" fill="#ECE7DF"/>
+  <rect x="441" y="396" width="44" height="52" fill="#EDB73E"/>
+  <rect x="311" y="370" width="52" height="100" fill="#4DB3D4"/>
   </g>
 </svg>

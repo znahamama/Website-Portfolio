@@ -1,0 +1,108 @@
+---
+/**
+ * Skills by area. Each skill is a text chip with one dot per project that uses
+ * it (in that project's house colour; grey for "more" projects). Opening a chip
+ * (click, tap, Enter/Space) lists those projects as links. Native <details>,
+ * so it works without JS and with a keyboard and screen reader; `name` makes
+ * them exclusive, so only one is open at a time.
+ */
+import { getContent, houseColor, projectPath, type Project } from '../../lib/content';
+import { withBase } from '../../lib/url';
+
+const { skills } = await getContent();
+const GROUPS = ['Backend', 'Cloud', 'AI', 'Data', 'Frontend'] as const;
+// Within a group, the most-used skills come first.
+const grouped = GROUPS.map((g) => ({
+  group: g,
+  items: skills
+    .filter(({ skill }) => skill.data.group === g)
+    .sort((a, b) => b.projects.length - a.projects.length || a.skill.data.name.localeCompare(b.skill.data.name)),
+})).filter((g) => g.items.length > 0);
+
+const href = (p: Project) => (p.data.tier === 'featured' ? withBase(projectPath(p)) : (p.data.links.repo ?? '#'));
+const dot = (p: Project) => {
+  const c = houseColor(p);
+  return c ? `var(--color-${c})` : 'var(--color-subtle)';
+};
+---
+
+<div class="border-b border-line">
+  {
+    grouped.map(({ group, items }) => (
+      <section
+        aria-labelledby={`skills-${group}`}
+        class="grid gap-4 border-t border-line py-7 md:grid-cols-[11rem_1fr] md:gap-8"
+        data-reveal
+      >
+        <h3 id={`skills-${group}`} class="kicker pt-2 text-muted">
+          {group}
+        </h3>
+        <ul class="flex flex-wrap gap-2.5">
+          {items.map(({ skill, projects }) => (
+            <li class="sm:relative">
+              <details name="skill" class="skill">
+                <summary class="skill-chip inline-flex cursor-pointer list-none items-center gap-2.5 rounded-sm border border-line bg-raised py-1.5 pr-3 pl-3 text-sm font-medium text-fog select-none hover:border-subtle">
+                  {skill.data.name}
+                  {projects.length > 0 && (
+                    <span class="flex gap-1" aria-hidden="true">
+                      {projects.map((p) => (
+                        <span class="h-1.5 w-1.5 rounded-full" style={`background:${dot(p)}`} />
+                      ))}
+                    </span>
+                  )}
+                  <span class="sr-only">
+                    , used in {projects.length} {projects.length === 1 ? 'project' : 'projects'}
+                  </span>
+                </summary>
+                <div class="skill-pop mt-2 w-full rounded-md border border-line bg-surface p-4 sm:absolute sm:top-full sm:left-0 sm:z-20 sm:w-max sm:max-w-[20rem]">
+                  <p class="kicker text-muted">Used in</p>
+                  <ul class="mt-2 space-y-1.5 text-sm">
+                    {projects.map((p) => (
+                      <li class="flex items-center gap-2">
+                        <span class="h-1.5 w-1.5 shrink-0 rounded-full" style={`background:${dot(p)}`} aria-hidden="true" />
+                        <a href={href(p)} class="link">
+                          {p.data.title}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </details>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))
+  }
+</div>
+
+<style>
+  .skill-chip::-webkit-details-marker {
+    display: none;
+  }
+  .skill[open] > .skill-chip {
+    border-color: var(--color-mustard);
+  }
+  /* On phones the list opens inline, full width, below its chip row. */
+  @media (max-width: 39.99rem) {
+    li:has(> .skill[open]) {
+      flex-basis: 100%;
+    }
+  }
+</style>
+
+<script>
+  // Close an open skill on Escape or a click elsewhere (details doesn't do this itself).
+  const close = (returnFocus: boolean) => {
+    const open = document.querySelector<HTMLDetailsElement>('details.skill[open]');
+    if (!open) return;
+    open.open = false;
+    if (returnFocus) open.querySelector('summary')?.focus();
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') close(true);
+  });
+  document.addEventListener('click', (e) => {
+    if (!(e.target as Element).closest('details.skill')) close(false);
+  });
+</script>

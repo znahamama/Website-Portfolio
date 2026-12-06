@@ -1,133 +1,59 @@
 ---
-import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import HouseIsland from '../components/three/HouseIsland';
-import { withBase } from '../lib/url';
-import { getContent, isTodo } from '../lib/content';
+import Hero from '../components/ui/Hero.astro';
+import SectionHeading from '../components/ui/SectionHeading.astro';
+import ProjectCard from '../components/ui/ProjectCard.astro';
+import MoreCard from '../components/ui/MoreCard.astro';
+import Timeline from '../components/ui/Timeline.astro';
+import SkillsGrid from '../components/ui/SkillsGrid.astro';
+import About from '../components/ui/About.astro';
+import { getContent } from '../lib/content';
 
-const { site, projects, experience, skills } = await getContent();
-const skillName = new Map(skills.map(({ skill }) => [skill.id, skill.data.name]));
-const projectTitle = new Map(projects.map((p) => [p.id, p.data.title]));
+const { site, featured, more } = await getContent();
 ---
 
-<BaseLayout title="Ziad Hamama | Portfolio (rebuild)">
-  <main class="mx-auto flex max-w-3xl flex-col items-center gap-6 px-4 py-16 text-center">
-    <h1 class="text-3xl font-semibold">Ziad Hamama</h1>
-    <p class="text-slate-600">Placeholder: portfolio rebuild in progress.</p>
+<BaseLayout title={`${site.name} | Software developer`} description={`${site.headline}. ${site.intro}`}>
+  <Hero />
 
-    <div class="aspect-[4/3] w-full max-w-md">
-      <HouseIsland
-        client:visible
-        label="A low-poly red jellybean row house with a gabled roof"
-        fallbackSrc={withBase('media/house-fallback.svg')}
-      />
+  <section aria-labelledby="work-title" id="work" class="container-site scroll-mt-20 pt-section">
+    <SectionHeading id="work-title" kicker="01 · Work" title="Selected work" />
+    <div class="grid gap-6 md:grid-cols-2 lg:gap-8">
+      {
+        featured.map((p) => (
+          <div data-reveal>
+            <ProjectCard project={p} />
+          </div>
+        ))
+      }
     </div>
 
-    <a class="text-blue-700 underline" href={withBase('no-such-page/')}>Base-path link check (should show the 404 page)</a>
-  </main>
-
-  <!-- TEMP: content dump to check that every collection loads. Replaced in the layout task. -->
-  <section class="mx-auto max-w-3xl px-4 pb-16">
-    <h2>Site</h2>
-    <ul>
-      <li>name: {site.name}</li>
-      <li>headline: {site.headline}</li>
-      <li>location: {site.location}</li>
-      <li>bio: {site.bio.map((p) => <p>{p}</p>)}</li>
-      <li>
-        socials: <a href={site.socials.github}>GitHub</a> · <a href={site.socials.linkedin}>LinkedIn</a> ·
-        <a href={`mailto:${site.socials.email}`}>{site.socials.email}</a>
-      </li>
-      <li>resume: <a href={site.resume.startsWith('http') ? site.resume : withBase(site.resume)}>{site.resume}</a></li>
-    </ul>
-
-    <h2>Projects ({projects.length})</h2>
-    <ol>
-      {
-        projects.map(({ data: p }) => (
-          <li>
-            <strong>{p.title}</strong> [{p.tier} #{p.order}, {p.status}, {p.year}]
-            <ul>
-              <li>tagline: {p.tagline}</li>
-              <li>summary: {p.summary}</li>
-              {p.problem && <li>problem: {p.problem}</li>}
-              {p.role && <li>role: {p.role}</li>}
-              {p.award && <li>award: {p.award}</li>}
-              {p.highlights.length > 0 && (
-                <li>
-                  highlights:
-                  <ul>{p.highlights.map((h) => <li>{h}</li>)}</ul>
-                </li>
-              )}
-              <li>stack: {p.stack.map((s) => skillName.get(s.id)).join(', ')}</li>
-              <li>
-                links:{' '}
-                {Object.entries(p.links).map(([kind, url]) => (
-                  <>
-                    <a href={url}>{kind}</a>{' '}
-                  </>
-                ))}
-              </li>
-              {p.architecture && (
-                <li>
-                  architecture:
-                  <Image src={p.architecture.src} alt={p.architecture.alt} width={480} />
-                </li>
-              )}
-              <li>
-                media:{' '}
-                {isTodo(p.media)
-                  ? p.media
-                  : p.media.map((m) =>
-                      m.kind === 'image' ? (
-                        <Image src={m.src} alt={m.alt} width={240} />
-                      ) : (
-                        <video
-                          controls
-                          muted
-                          playsinline
-                          preload="none"
-                          width="480"
-                          poster={withBase(m.poster)}
-                          aria-label={m.alt}
-                        >
-                          <source src={withBase(m.src.webm)} type="video/webm" />
-                          <source src={withBase(m.src.mp4)} type="video/mp4" />
-                        </video>
-                      ),
-                    )}
-              </li>
-            </ul>
-          </li>
-        ))
-      }
-    </ol>
-
-    <h2>Experience ({experience.length})</h2>
-    <ul>
-      {
-        experience.map(({ data: e }) => (
-          <li>
-            <strong>{e.title}</strong>, {e.org} [{e.kind}, {e.status}] {e.start}
-            {e.end && ` → ${e.end}`}
-            <br />
-            {e.summary}
-            {e.relatedProject && <> (related: {projectTitle.get(e.relatedProject.id)})</>}
-            {e.link && <> · <a href={e.link}>link</a></>}
-          </li>
-        ))
-      }
-    </ul>
-
-    <h2>Skills ({skills.length})</h2>
-    <ul>
-      {
-        skills.map(({ skill, projects: used }) => (
-          <li>
-            {skill.data.group} / {skill.data.name}: {used.map((p) => p.data.title).join(', ') || '(no project)'}
-          </li>
-        ))
-      }
-    </ul>
+    {
+      more.length > 0 && (
+        <div class="mt-20">
+          <h3 class="mb-6 text-h3 font-semibold">More work</h3>
+          <div class="grid gap-6 lg:grid-cols-2 lg:gap-8">
+            {more.map((p) => (
+              <div data-reveal>
+                <MoreCard project={p} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )
+    }
   </section>
+
+  <section aria-labelledby="experience-title" id="experience" class="container-site scroll-mt-20 pt-section">
+    <SectionHeading id="experience-title" kicker="02 · Experience" title="Experience" />
+    <Timeline />
+  </section>
+
+  <section aria-labelledby="skills-title" id="skills" class="container-site scroll-mt-20 pt-section">
+    <SectionHeading id="skills-title" kicker="03 · Skills" title="Skills">
+      <p class="mt-4 max-w-[56ch] text-muted">Grouped by area. Each dot is a project that uses the skill, in its colour; open a skill to see which.</p>
+    </SectionHeading>
+    <SkillsGrid />
+  </section>
+
+  <About />
 </BaseLayout>

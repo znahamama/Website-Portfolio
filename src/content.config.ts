@@ -15,6 +15,7 @@ import { resolve } from 'node:path';
 import { defineCollection, reference } from 'astro:content';
 import { file, glob } from 'astro/loaders';
 import { z } from 'astro/zod';
+import { HOUSE_COLORS } from './lib/palette';
 
 // ── Shared helpers ──────────────────────────────────────────────────────────
 
@@ -97,14 +98,18 @@ const projects = defineCollection({
         media: orTodo(z.array(z.discriminatedUnion('kind', [imageMedia, videoMedia]))),
         architecture: z.strictObject({ src: image(), alt: z.string().min(1) }).optional(),
         award: z.string().min(1).optional(),
-        /** Reserved for the 3D harbour (house colour, position, …). Not designed yet. */
-        scene: z.record(z.string(), z.unknown()).optional(),
+        /**
+         * The project's house in the 3D harbour. `color` is its jellybean house colour, also its accent on the
+         * card and project page (required for featured projects). P4 adds position etc. here.
+         */
+        scene: z.strictObject({ color: z.enum(HOUSE_COLORS) }).optional(),
         status,
       })
       .superRefine((data, ctx) => {
         if (data.tier !== 'featured') return;
         if (!data.problem) ctx.addIssue({ code: 'custom', path: ['problem'], message: 'required for featured projects' });
         if (!data.role) ctx.addIssue({ code: 'custom', path: ['role'], message: 'required for featured projects' });
+        if (!data.scene) ctx.addIssue({ code: 'custom', path: ['scene'], message: 'featured projects need scene.color' });
         if (data.highlights.length === 0) {
           ctx.addIssue({ code: 'custom', path: ['highlights'], message: 'featured projects need at least one highlight' });
         }
@@ -153,20 +158,25 @@ const skills = defineCollection({
 
 const site = defineCollection({
   loader: glob({ base: './src/content', pattern: 'site.yaml' }),
-  schema: z.strictObject({
-    name: z.string().min(1),
-    headline: z.string().min(1),
-    /** Paragraphs. */
-    bio: z.array(z.string().min(1)).min(1),
-    location: z.literal("St. John's, NL"),
-    socials: z.strictObject({
-      github: z.url(),
-      linkedin: z.url(),
-      email: z.email(),
+  schema: ({ image }) =>
+    z.strictObject({
+      name: z.string().min(1),
+      headline: z.string().min(1),
+      /** One sentence under the headline in the hero. */
+      intro: z.string().min(1).max(200),
+      /** Paragraphs. */
+      bio: z.array(z.string().min(1)).min(1),
+      location: z.literal("St. John's, NL"),
+      /** Headshot in src/assets/site/, relative to site.yaml. */
+      photo: z.strictObject({ src: image(), alt: z.string().min(1) }),
+      socials: z.strictObject({
+        github: z.url(),
+        linkedin: z.url(),
+        email: z.email(),
+      }),
+      /** An external URL, or a file in public/ (link it with withBase()). */
+      resume: z.union([z.url(), publicFile]),
     }),
-    /** An external URL, or a file in public/ (link it with withBase()). */
-    resume: z.union([z.url(), publicFile]),
-  }),
 });
 
 export const collections = { projects, experience, skills, site };

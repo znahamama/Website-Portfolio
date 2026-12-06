@@ -64,6 +64,8 @@ media:
       highlighted (NASA and challenge text in blue, the site's own summaries in orange and ranked lower), and
       the six passages listed below.
 award: 2nd place, St. John's local event, NASA Space Apps Challenge 2026
+scene:
+  color: red
 status: ready
 ---
 

@@ -44,6 +44,8 @@ architecture:
     OCR results to the DynamoDB ImageRecords table. Read flow: API Gateway GET /images and GET
     /images/{imageId} call the image-api Lambda, which reads DynamoDB and returns a presigned GET URL with a
     300-second TTL. Both Lambdas log to CloudWatch.
+scene:
+  color: purple
 status: ready
 ---
 

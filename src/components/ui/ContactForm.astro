@@ -1,0 +1,128 @@
+---
+import { getContent } from '../../lib/content';
+
+const { site } = await getContent();
+const mailto = `mailto:${site.socials.email}?subject=${encodeURIComponent('Hello from your portfolio')}`;
+const field =
+  'mt-2 block w-full rounded-sm border border-subtle bg-night px-4 py-3 text-fog placeholder:text-subtle hover:border-muted focus:border-mustard focus-visible:outline-2 focus-visible:outline-offset-0 aria-invalid:border-red';
+---
+
+<form class="contact-form relative" method="post" action={mailto} enctype="text/plain" novalidate data-contact-form>
+  <div class="grid gap-5 sm:grid-cols-2">
+    <div>
+      <label for="cf-name" class="text-sm font-semibold">Name</label>
+      <input id="cf-name" name="name" type="text" required autocomplete="name" maxlength="100" class={field} aria-describedby="cf-name-error" />
+      <p id="cf-name-error" class="field-error invisible mt-1.5 min-h-5 text-sm text-red">Please enter your name.</p>
+    </div>
+    <div>
+      <label for="cf-email" class="text-sm font-semibold">Email</label>
+      <input id="cf-email" name="email" type="email" required autocomplete="email" maxlength="200" class={field} aria-describedby="cf-email-error" />
+      <p id="cf-email-error" class="field-error invisible mt-1.5 min-h-5 text-sm text-red">Please enter a valid email address.</p>
+    </div>
+  </div>
+  <div class="mt-5">
+    <label for="cf-message" class="text-sm font-semibold">Message</label>
+    <textarea id="cf-message" name="message" required rows="6" maxlength="5000" class:list={[field, 'resize-y']} aria-describedby="cf-message-error"></textarea>
+    <p id="cf-message-error" class="field-error invisible mt-1.5 min-h-5 text-sm text-red">Please write a message.</p>
+  </div>
+
+  <!-- Honeypot: hidden from people and assistive tech; bots that fill it are ignored. -->
+  <div class="absolute -left-[9999px] h-px w-px overflow-hidden" aria-hidden="true">
+    <label for="cf-company">Company</label>
+    <input id="cf-company" name="company" type="text" tabindex="-1" autocomplete="off" />
+  </div>
+
+  <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+    <button
+      type="submit"
+      class="inline-flex h-12 items-center rounded-full bg-mustard px-7 font-semibold text-night hover:bg-fog disabled:cursor-wait disabled:opacity-70"
+      data-submit
+    >
+      Send message
+    </button>
+    <p class="text-sm text-muted">
+      or email <a class="link" href={mailto}>{site.socials.email}</a>
+    </p>
+  </div>
+
+  <p class="mt-5 min-h-6 text-sm font-medium" role="status" aria-live="polite" data-status></p>
+</form>
+
+<script>
+  // Wire the form up only when it's near the viewport. Without JS the form's
+  // action is a mailto: link, and the plain mailto link is always shown.
+  const form = document.querySelector<HTMLFormElement>('[data-contact-form]');
+
+  async function wire(form: HTMLFormElement) {
+    const { sendContactMessage } = await import('../../lib/contact');
+    const status = form.querySelector<HTMLElement>('[data-status]')!;
+    const button = form.querySelector<HTMLButtonElement>('[data-submit]')!;
+    const fields = ['name', 'email', 'message'].map((n) => form.elements.namedItem(n) as HTMLInputElement);
+    const label = button.textContent?.trim() ?? 'Send message';
+
+    const check = (el: HTMLInputElement) => {
+      el.value = el.value.trimStart();
+      const ok = el.value.trim() !== '' && el.checkValidity();
+      el.setAttribute('aria-invalid', String(!ok));
+      // Toggle visibility, not display: the reserved line keeps the layout still, so
+      // a blur-triggered check can't move the submit button out from under a click.
+      document.getElementById(`${el.id}-error`)!.classList.toggle('invisible', ok);
+      return ok;
+    };
+    fields.forEach((el) =>
+      el.addEventListener('blur', () => {
+        if (el.value !== '' || el.hasAttribute('aria-invalid')) check(el);
+      }),
+    );
+
+    const setStatus = (text: string, tone: 'ok' | 'error' | 'info') => {
+      status.textContent = text;
+      status.className = `mt-5 min-h-6 text-sm font-medium ${tone === 'ok' ? 'text-green' : tone === 'error' ? 'text-red' : 'text-muted'}`;
+    };
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (button.disabled) return;
+      const invalid = fields.filter((el) => !check(el));
+      if (invalid.length > 0) {
+        invalid[0]!.focus();
+        setStatus('Please fix the highlighted fields.', 'error');
+        return;
+      }
+
+      button.disabled = true;
+      button.textContent = 'Sending…';
+      setStatus('', 'info');
+      try {
+        const honeypot = (form.elements.namedItem('company') as HTMLInputElement).value;
+        if (honeypot === '') {
+          const [name, email, message] = fields.map((el) => el.value.trim()) as [string, string, string];
+          await sendContactMessage({ name, email, message }, AbortSignal.timeout(15000));
+        }
+        form.reset();
+        fields.forEach((el) => el.removeAttribute('aria-invalid'));
+        setStatus("Thanks, your message was sent.", 'ok');
+      } catch {
+        setStatus('Sorry, the message could not be sent. Please try again, or email me directly using the link above.', 'error');
+      } finally {
+        button.disabled = false;
+        button.textContent = label;
+      }
+    });
+  }
+
+  if (form) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          void wire(form);
+        }
+      },
+      { rootMargin: '600px 0px' },
+    );
+    io.observe(form);
+    // With JS, never fall through to the no-JS mailto action.
+    form.addEventListener('submit', (e) => e.preventDefault());
+  }
+</script>

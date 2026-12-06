@@ -4,8 +4,17 @@ import { withBase } from '../lib/url';
 ---
 
 <BaseLayout title="Page not found | Ziad Hamama" indexable={false}>
-  <main class="mx-auto max-w-3xl px-4 py-16 text-center">
-    <h1 class="text-3xl font-semibold">Page not found</h1>
-    <p class="mt-4"><a class="text-blue-700 underline" href={withBase('')}>Back to the home page</a></p>
-  </main>
+  <section class="container-site flex min-h-[60dvh] flex-col justify-center py-24" aria-labelledby="nf-title">
+    <p class="kicker text-mustard">404</p>
+    <h1 id="nf-title" class="mt-4 text-h1 font-bold">This page drifted out of the harbour.</h1>
+    <p class="mt-5 max-w-[48ch] text-lead text-muted">The link may be old, or the page has moved.</p>
+    <p class="mt-10 flex flex-wrap gap-3">
+      <a href={withBase('')} class="inline-flex h-12 items-center rounded-full bg-mustard px-6 font-semibold text-night hover:bg-fog">
+        Back to the home page
+      </a>
+      <a href={`${withBase('')}#work`} class="inline-flex h-12 items-center rounded-full border border-subtle px-6 font-semibold text-fog hover:border-fog">
+        See the work
+      </a>
+    </p>
+  </section>
 </BaseLayout>

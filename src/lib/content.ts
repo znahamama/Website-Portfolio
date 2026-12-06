@@ -3,7 +3,9 @@
  * collections and checks what Zod can't (references, slugs, ordering), and it
  * throws one error listing every problem, so `astro build` fails on a typo.
  */
+import type { ImageMetadata } from 'astro';
 import { getCollection, getEntry, type CollectionEntry } from 'astro:content';
+import type { HouseColor } from './palette';
 
 export type Project = CollectionEntry<'projects'>;
 export type Experience = CollectionEntry<'experience'>;
@@ -20,6 +22,8 @@ export interface Content {
   site: Site;
   /** Featured first, then "more"; each tier sorted by `order`. */
   projects: Project[];
+  featured: Project[];
+  more: Project[];
   experience: Experience[];
   skills: SkillWithProjects[];
 }
@@ -82,6 +86,15 @@ async function load(): Promise<Content> {
     }
   }
 
+  const colours = new Map<string, string>();
+  for (const p of projectEntries) {
+    const colour = p.data.scene?.color;
+    if (!colour || p.data.tier !== 'featured') continue;
+    const clash = colours.get(colour);
+    if (clash) problems.push(`projects/${p.id}: scene.color "${colour}" is already used by ${clash}`);
+    colours.set(colour, p.id);
+  }
+
   for (const e of experienceEntries) {
     const ref = e.data.relatedProject;
     if (ref && !projectIds.has(ref.id)) problems.push(`experience/${e.id}: relatedProject "${ref.id}" is not a project`);
@@ -107,5 +120,81 @@ async function load(): Promise<Content> {
     [data.end, data.start].find((d): d is string => typeof d === 'string' && !isTodo(d)) ?? '';
   const experience = [...experienceEntries].sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
 
-  return { site: siteEntry.data, projects, experience, skills };
+  return {
+    site: siteEntry.data,
+    projects,
+    featured: projects.filter((p) => p.data.tier === 'featured'),
+    more: projects.filter((p) => p.data.tier === 'more'),
+    experience,
+    skills,
+  };
+}
+
+// ── View helpers ────────────────────────────────────────────────────────────
+
+/** URL path (without base) of a featured project's page. Use with withBase(). */
+export function projectPath(p: Project): string {
+  return `projects/${p.data.slug}/`;
+}
+
+/** The project's house colour, or undefined for "more" projects. */
+export function houseColor(p: Project): HouseColor | undefined {
+  return p.data.scene?.color;
+}
+
+/** Inline style that sets --accent to the project's house colour (for .link, prose markers, cards). */
+export function accentStyle(p: Project): string | undefined {
+  const c = houseColor(p);
+  return c ? `--accent: var(--color-${c})` : undefined;
+}
+
+export interface Cover {
+  src: ImageMetadata;
+  alt: string;
+}
+
+/** The image a card and the project header lead with: the first screenshot, else the architecture diagram. */
+export function coverOf(p: Project): Cover | undefined {
+  if (!isTodo(p.data.media)) {
+    const first = p.data.media.find((m) => m.kind === 'image');
+    if (first?.kind === 'image') return { src: first.src, alt: first.alt };
+  }
+  return p.data.architecture;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "2026-03" → "Mar 2026". TODO strings come back empty. */
+export function formatMonth(ym: string | undefined): string {
+  if (!ym || ym.startsWith('TODO:')) return '';
+  const [y, m] = ym.split('-');
+  return `${MONTHS[Number(m) - 1]} ${y}`;
+}
+
+/** Previous and next featured project, wrapping around. */
+export function neighbours(featured: Project[], p: Project): { prev: Project; next: Project } {
+  const i = featured.findIndex((f) => f.id === p.id);
+  const n = featured.length;
+  return { prev: featured[(i - 1 + n) % n]!, next: featured[(i + 1) % n]! };
+}
+
+export type MediaShape = 'phone' | 'tall' | 'wide';
+
+/** Layout class of an image, from its intrinsic size: a phone screenshot, a tall web page, or wide. */
+export function shapeOf(img: ImageMetadata): MediaShape {
+  const ratio = img.height / img.width;
+  if (ratio > 1.6 && img.width < 800) return 'phone';
+  if (ratio > 1.05) return 'tall';
+  return 'wide';
+}
+
+/** Images (not videos) in a project's media list. */
+export function imagesOf(p: Project): Cover[] {
+  if (isTodo(p.data.media)) return [];
+  return p.data.media.flatMap((m) => (m.kind === 'image' ? [{ src: m.src, alt: m.alt }] : []));
+}
+
+/** "Solo project. Built …" → "Solo project". */
+export function roleSummary(role: string | undefined): string | undefined {
+  return role?.split(/[.,]/)[0]?.trim();
 }
