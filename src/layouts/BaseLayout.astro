@@ -4,6 +4,7 @@ import { Font } from 'astro:assets';
 import Nav from '../components/ui/Nav.astro';
 import Footer from '../components/ui/Footer.astro';
 import { withBase } from '../lib/url';
+import { palette } from '../lib/palette';
 
 interface Props {
   title: string;
@@ -24,10 +25,10 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <title>{title}</title>
     <meta name="description" content={description} />
     {indexable ? <link rel="canonical" href={canonical} /> : <meta name="robots" content="noindex" />}
-    <meta name="theme-color" content="#08090b" />
+    <meta name="theme-color" content={palette.night} />
     <link rel="icon" type="image/svg+xml" href={withBase('favicon.svg')} />
-    <Font cssVariable="--font-geist" preload={[{ weight: 400, style: 'normal', subset: 'latin' }]} />
-    <Font cssVariable="--font-geist-mono" />
+    <Font cssVariable="--font-bricolage" preload={[{ weight: 700, style: 'normal', subset: 'latin' }]} />
+    <Font cssVariable="--font-inter" />
     <script is:inline>
       // Runs before paint: lets CSS know JS is available, and turns on scroll reveals
       // unless the visitor prefers reduced motion.

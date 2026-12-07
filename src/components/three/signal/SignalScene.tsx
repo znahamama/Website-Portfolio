@@ -49,8 +49,6 @@ export interface SignalSceneProps {
   terrainUrl: string;
   meta: TerrainMeta;
   initialP: number | undefined;
-  /** 'lab': the lab's path and fog, scroll owned by the scene. 'home': homepage path; the page owns scroll. */
-  variant: 'lab' | 'home';
   onLoadProgress: (fraction: number) => void;
   onReady: () => void;
   onError: (e: unknown) => void;
@@ -79,12 +77,7 @@ export async function mountSignal(
   context: WebGL2RenderingContext,
   props: SignalSceneProps,
 ) {
-  const raw = await loadHeightfield(props.terrainUrl, props.meta, props.onLoadProgress);
-  // Build the terrain before React renders, and give the main thread back between the big steps,
-  // so input and scrolling stay responsive while the scene starts (one long task becomes several).
-  await yieldToMain();
-  const prepared = prepareTerrain(raw);
-  await yieldToMain();
+  const hf = await loadHeightfield(props.terrainUrl, props.meta, props.onLoadProgress);
   extend({ Mesh, Points, Group, PlaneGeometry });
   const root = createRoot(canvas);
   await root.configure({
@@ -96,7 +89,7 @@ export async function mountSignal(
   });
   const store = root.render(
     <SceneBoundary onError={props.onError}>
-      <SignalWorld prepared={prepared} {...props} />
+      <SignalWorld hf={hf} {...props} />
     </SceneBoundary>,
   );
   const observer = new ResizeObserver(() => {
@@ -111,7 +104,7 @@ export async function mountSignal(
   });
 }
 
-function SignalWorld({ prepared, initialP, variant, onReady }: SignalSceneProps & { prepared: Prepared }) {
+function SignalWorld({ hf, initialP, onReady }: SignalSceneProps & { hf: Heightfield }) {
   // ?motion=on overrides the OS preference, for review only.
   const forced = useMemo(motionForced, []);
   const prefersReduced = usePrefersReducedMotion();
@@ -136,12 +129,12 @@ function SignalWorld({ prepared, initialP, variant, onReady }: SignalSceneProps 
     if (reduced) signal.pointer.active = false;
     // Scrolling is direct interaction, so it moves the camera under reduced motion
     // too: no smoothing, no damping, one rendered frame per scroll event.
-    const stop = variant === 'lab' ? startScroll({ mode: 'lab', initialP, smooth: !reduced }) : undefined;
+    const stop = startScroll(initialP, !reduced);
     signal.snap = true;
     invalidate();
     return stop;
-  }, [reduced, initialP, variant, invalidate]);
-  return <World prepared={prepared} reduced={reduced} variant={variant} onReady={onReady} />;
+  }, [reduced, initialP, invalidate]);
+  return <World hf={hf} reduced={reduced} onReady={onReady} />;
 }
 
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
@@ -166,53 +159,30 @@ const FOG: [number, number][] = [
   [1, 0],
 ];
 
-/** Next macrotask: lets the browser handle input and paint before the next heavy step. */
-const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-interface Prepared {
-  hf: Heightfield;
-  ground: number;
-  origin: Vector3;
-  terrainGeo: ReturnType<typeof buildTerrainGeometry>['geometry'];
-  pointsGeo: ReturnType<typeof buildTerrainGeometry>['points'];
-}
-
-function prepareTerrain(hfIn: Heightfield): Prepared {
-  // Floor level: highest ground under the footprint, so the plinth never floats.
-  // The summit around the tower is levelled (as it is on site): the terrain is
-  // blended to the tower's floor level within ~10 m, then eased back to the data by 26 m.
-  const ground = hfIn.at(0, 0);
-  const rawAt = hfIn.at;
-  const hf: Heightfield = {
-    ...hfIn,
-    at: (x: number, z: number) => {
-      const t = MathUtils.smoothstep(Math.hypot(x, z), 10, 26);
-      return MathUtils.lerp(ground - 0.4, rawAt(x, z), t);
-    },
-  };
-  const { geometry, points } = buildTerrainGeometry(hf, 380, 300);
-  return { hf, ground, origin: new Vector3(0, ground, 0), terrainGeo: geometry, pointsGeo: points };
-}
-
-function World({
-  prepared,
-  reduced,
-  variant,
-  onReady,
-}: {
-  prepared: Prepared;
-  reduced: boolean;
-  variant: 'lab' | 'home';
-  onReady: () => void;
-}) {
+function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boolean; onReady: () => void }) {
   const { gl, size, invalidate } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
 
   const scene = useMemo(() => {
-    const { hf, ground, origin, terrainGeo, pointsGeo } = prepared;
+    let hf = hfIn;
     const tokens = readTokens();
     const shared = createShared(tokens);
     const tower = buildTower();
+    // Floor level: highest ground under the footprint, so the plinth never floats.
+    // The summit around the tower is levelled (as it is on site): the terrain is
+    // blended to the tower's floor level within ~10 m, then eased back to the data by 26 m.
+    const ground = hf.at(0, 0);
+    const rawAt = hf.at;
+    hf = {
+      ...hf,
+      at: (x: number, z: number) => {
+        const t = MathUtils.smoothstep(Math.hypot(x, z), 10, 26);
+        return MathUtils.lerp(ground - 0.4, rawAt(x, z), t);
+      },
+    };
+    const origin = new Vector3(0, ground, 0);
+    const { geometry: terrainGeo, points: pointsGeo } = buildTerrainGeometry(hf, 380, 300);
+
     const terrainMat = structureMaterial(shared, tokens.land, { vertical: false, shade: false });
     terrainMat.uniforms.uOrigin!.value.copy(origin);
     const towerMat = structureMaterial(shared, tokens.stone, { vertical: true, shade: true });
@@ -261,9 +231,9 @@ function World({
       sector,
       fog,
       mastTop,
-      sample: createPath(keys(ground, variant), hf.at),
+      sample: createPath(keys(ground), hf.at),
     };
-  }, [prepared, camera, variant]);
+  }, [hfIn, camera]);
 
   // Token refresh (debug accent buttons).
   useEffect(() => {
@@ -272,17 +242,11 @@ function World({
       invalidate();
     };
     signal.invalidate = invalidate;
-    signal.pulse = () => {
-      if (reduced) return;
-      st.current.pulseAt = st.current.clock;
-      invalidate();
-    };
     return () => {
       signal.refreshTokens = () => {};
       signal.invalidate = () => {};
-      signal.pulse = () => {};
     };
-  }, [scene, invalidate, reduced]);
+  }, [scene, invalidate]);
 
   useEffect(() => {
     gl.info.autoReset = false;
@@ -300,8 +264,6 @@ function World({
     ready: false,
     emissionStart: -1,
     reveal: -1,
-    clock: 0,
-    pulseAt: -100,
   });
   const desired = useMemo(
     () => ({ pos: new Vector3(), target: new Vector3(), right: new Vector3(), up: new Vector3() }),
@@ -316,7 +278,6 @@ function World({
     const sh = scene.shared;
     const dt = Math.min(dtRaw, 1 / 20);
     const now = state.clock.elapsedTime;
-    s.clock = now;
     if (s.t0 < 0) s.t0 = now;
 
     // Damp the camera independently of native scroll.
@@ -339,11 +300,9 @@ function World({
       const reach = Math.min(desired.pos.distanceTo(scene.mastTop) * 0.035, 22);
       desired.right.setFromMatrixColumn(camera.matrix, 0);
       desired.up.setFromMatrixColumn(camera.matrix, 1);
-      // The home page's reading view drifts slowly (a few metres, no scroll needed).
-      const sway = variant === 'home' ? smooth(0.85, 0.9, q) * (1 - smooth(0.96, 1, q)) : 0;
       camera.position
-        .addScaledVector(desired.right, s.par.x * reach + Math.sin(now * 0.07) * 9 * sway)
-        .addScaledVector(desired.up, s.par.y * reach * 0.6 + Math.sin(now * 0.05 + 1) * 3 * sway);
+        .addScaledVector(desired.right, s.par.x * reach)
+        .addScaledVector(desired.up, s.par.y * reach * 0.6);
       camera.lookAt(desired.target);
     }
     // Portrait screens: widen the vertical FOV so the horizontal framing roughly matches
@@ -401,17 +360,9 @@ function World({
     const strength = smooth(0.72, 0.77, q) * (1 - smooth(0.94, 0.99, q));
     if (strength === 0) s.emissionStart = -1;
     else if (s.emissionStart < 0) s.emissionStart = now;
-    // One pulse on request (row hover): a single sweep that fades in and out over 2.6 s.
-    const pulseT = (now - s.pulseAt) / 2.6;
-    const pulse = pulseT >= 0 && pulseT < 1 ? Math.sin(pulseT * Math.PI) : 0;
-    const waveStrength = Math.max(strength, pulse);
-    scene.wave.uniforms.uStrength!.value = waveStrength;
-    scene.wave.uniforms.uPhase!.value = reduced
-      ? 1.7
-      : strength > 0
-        ? (now - s.emissionStart) % 2.56
-        : Math.min(pulseT, 1) * 2.56;
-    if (waves.current) waves.current.visible = waveStrength > 0;
+    scene.wave.uniforms.uStrength!.value = strength;
+    scene.wave.uniforms.uPhase!.value = reduced ? 1.7 : (now - s.emissionStart) % 2.56;
+    if (waves.current) waves.current.visible = strength > 0;
   });
 
   // After the composer: stats, and the ready signal once real frames are on screen.

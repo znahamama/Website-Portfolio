@@ -1,0 +1,64 @@
+---
+import { Picture } from 'astro:assets';
+import ContactForm from './ContactForm.astro';
+import SectionHeading from './SectionHeading.astro';
+import { getContent } from '../../lib/content';
+
+const { site } = await getContent();
+const socials = [
+  { label: 'GitHub', href: site.socials.github, text: site.socials.github.replace(/^https:\/\/(www\.)?/, '') },
+  { label: 'LinkedIn', href: site.socials.linkedin, text: site.socials.linkedin.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '') },
+  { label: 'Email', href: `mailto:${site.socials.email}`, text: site.socials.email },
+];
+---
+
+<section aria-labelledby="about-title" id="about" class="container-site scroll-mt-20 pt-section">
+  <SectionHeading id="about-title" kicker="04 · About" title="About me" />
+  <div class="grid gap-12 lg:grid-cols-12 lg:gap-16">
+    <div class="lg:col-span-4" data-reveal>
+      <div class="mx-auto max-w-xs overflow-hidden rounded-lg border border-line lg:mx-0 lg:max-w-none">
+        <Picture
+          src={site.photo.src}
+          alt={site.photo.alt}
+          formats={['avif', 'webp']}
+          widths={[320, 480, 640, 800]}
+          sizes="(min-width: 72rem) 22rem, (min-width: 64rem) 30vw, 20rem"
+          loading="lazy"
+          class="aspect-[4/5] h-auto w-full object-cover object-top"
+        />
+      </div>
+      <dl class="mt-8 space-y-4 text-sm">
+        <div>
+          <dt class="kicker text-muted">Based in</dt>
+          <dd class="mt-1 text-fog">{site.location}</dd>
+        </div>
+        {
+          socials.map((s) => (
+            <div>
+              <dt class="kicker text-muted">{s.label}</dt>
+              <dd class="mt-1 break-words">
+                <a class="link" href={s.href}>
+                  {s.text}
+                </a>
+              </dd>
+            </div>
+          ))
+        }
+      </dl>
+    </div>
+
+    <div class="lg:col-span-8">
+      <div class="max-w-[64ch] space-y-5 text-lead text-fog" data-reveal>
+        {site.bio.map((para, i) => <p class:list={[i > 0 && 'text-base text-muted']}>{para}</p>)}
+      </div>
+
+      <div id="contact" class="mt-14 scroll-mt-24 rounded-lg border border-line bg-surface p-6 sm:p-8 md:p-10" data-reveal>
+        <h3 class="text-h2 font-bold">Get in touch</h3>
+        <p class="mt-3 mb-8 max-w-[52ch] text-muted">
+          Hiring, or have a question about one of these projects? Send me a note.
+        </p>
+        <ContactForm />
+      </div>
+    </div>
+  </div>
+</section>

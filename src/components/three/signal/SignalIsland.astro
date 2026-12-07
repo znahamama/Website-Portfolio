@@ -5,36 +5,18 @@ interface Props {
   terrainUrl: string;
   terrainMeta: TerrainMeta;
   stillSrc: string;
-  /** Optional portrait still, used under 48rem wide. */
-  stillMobileSrc?: string;
-  /** Lab: describes the scene to assistive tech. Home: omit; the scene is decorative (aria-hidden). */
-  label?: string;
-  /** 'lab': full-screen loader, scene owns scroll. 'home': no loader, page text first, scene deferred until idle. */
-  variant?: 'lab' | 'home';
+  label: string;
 }
-const { terrainUrl, terrainMeta, stillSrc, stillMobileSrc, label, variant = 'lab' } = Astro.props;
+const {terrainUrl, terrainMeta, stillSrc, label} = Astro.props;
 ---
-<div
-  class="stage"
-  data-variant={variant}
-  role={label ? 'img' : undefined}
-  aria-label={label}
-  aria-hidden={label ? undefined : 'true'}
-  data-terrain={terrainUrl}
-  data-meta={JSON.stringify(terrainMeta)}
->
-  <picture>
-    {stillMobileSrc && <source media="(max-width: 47.99rem)" srcset={stillMobileSrc} />}
-    <img src={stillSrc} alt="" width="1440" height="900" decoding="async" />
-  </picture>
-  <canvas style={variant === 'lab' ? 'position:absolute;inset:0;visibility:hidden' : 'position:absolute;inset:0'}></canvas>
+<div class="stage" role="img" aria-label={label} data-terrain={terrainUrl} data-meta={JSON.stringify(terrainMeta)}>
+  <img src={stillSrc} alt="" decoding="async" />
+  <canvas style="position:absolute;inset:0;visibility:hidden"></canvas>
 </div>
-{variant === 'lab' && (
-  <div class="loader" data-done="false" role="status" aria-live="polite">
-    <div><p class="mono" style="margin:0"><span class="accent">●</span> Receiving… <span data-loaded>000%</span></p>
-      <div class="loader-line"><span></span></div></div>
-  </div>
-)}
+<div class="loader" data-done="false" role="status" aria-live="polite">
+  <div><p class="mono" style="margin:0"><span class="accent">●</span> Receiving… <span data-loaded>000%</span></p>
+    <div class="loader-line"><span></span></div></div>
+</div>
 <div class="debug mono" hidden>
   <label>progress <output>0.00</output><input type="range" min="0" max="1" step="0.005" value="0" /></label>
   <div>{BEATS.map(b => <button type="button" data-jump={b}>{b.toFixed(1)}</button>)}</div>
@@ -47,50 +29,24 @@ const { terrainUrl, terrainMeta, stillSrc, stillMobileSrc, label, variant = 'lab
   // preamble". The virtual module is empty in production builds.
   import '@vitejs/plugin-react/preamble';
   import { initialProgressFromUrl, motionForced, signal } from './state';
-  import { startScroll } from './scroll';
   const stage = document.querySelector<HTMLElement>('.stage')!;
-  const home = stage.dataset.variant === 'home';
   const canvas = stage.querySelector('canvas')!;
-  const loader = document.querySelector<HTMLElement>('.loader');
+  const loader = document.querySelector<HTMLElement>('.loader')!;
   const panel = document.querySelector<HTMLElement>('.debug')!;
-  const receiving = document.querySelectorAll<HTMLElement>('[data-receiving]');
   const params = new URLSearchParams(location.search);
-  const root = document.documentElement;
-  const done = (ok: boolean) => {
-    if (loader) {
-      loader.dataset.done = 'true';
-      loader.setAttribute('aria-hidden', 'true');
-    }
-    stage.dataset.state = ok ? 'ready' : 'still';
-    receiving.forEach((el) => (el.hidden = true));
+  const done = () => {
+    loader.dataset.done = 'true';
+    loader.setAttribute('aria-hidden','true');
   };
   const fallback = (error: unknown) => {
-    console.warn('[signal] Using the still image', error);
+    console.warn('[signal] Using the still image',error);
     canvas.style.visibility = 'hidden';
     stage.querySelector('img')!.hidden = false;
-    root.classList.remove('js-motion');
-    done(false);
+    document.documentElement.classList.remove('js-motion');
+    done();
   };
-
-  // Home: the page owns scroll. It starts at once, so text, nav and progress work before
-  // the scene exists; the scene (when it arrives) just reads signal.progress.
-  if (home) {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let stop = () => {};
-    const begin = () => {
-      stop();
-      stop = startScroll({ mode: 'home', initialP: initialProgressFromUrl(), smooth: !reduce.matches || motionForced() });
-    };
-    begin();
-    reduce.addEventListener('change', begin);
-  }
-
-  const SETTLE_MS = 5000;
-  const makeContext = () => canvas.getContext('webgl2', { alpha: true, antialias: false, stencil: false, powerPreference: 'high-performance' });
-  // Lab: the context is made up front. Home: not until the scene starts (after load and idle),
-  // because creating it is a synchronous round trip to the GPU process.
-  const gl = home ? null : makeContext();
-  if (home || gl) {
+  const gl = canvas.getContext('webgl2',{alpha:true, antialias:false, stencil:false, powerPreference:'high-performance'});
+  if (gl) {
     const pointer = window.matchMedia('(pointer:fine)');
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
     const forced = motionForced();
@@ -100,62 +56,35 @@ const { terrainUrl, terrainMeta, stillSrc, stillMobileSrc, label, variant = 'lab
       signal.pointer.x = 2 * e.clientX / innerWidth - 1;
       signal.pointer.y = 1 - 2 * e.clientY / innerHeight;
       signal.pointer.active = true;
-    }, { passive: true });
+    }, {passive:true});
     document.documentElement.addEventListener('pointerleave', () => signal.pointer.active = false);
-    canvas.addEventListener('webglcontextlost', fallback);
-    const start = () => {
-      receiving.forEach((el) => (el.hidden = false));
-      const context = gl ?? makeContext();
-      if (!context) return fallback('WebGL unavailable');
-      return import('./SignalScene').then(({ mountSignal }) => mountSignal(canvas, context, {
-      terrainUrl: stage.dataset.terrain!, meta: JSON.parse(stage.dataset.meta!), initialP: home ? undefined : initialProgressFromUrl(),
-      variant: home ? 'home' : 'lab',
+    canvas.addEventListener('webglcontextlost',fallback);
+    import('./SignalScene').then(({ mountSignal }) => mountSignal(canvas, gl, {
+      terrainUrl:stage.dataset.terrain!, meta:JSON.parse(stage.dataset.meta!), initialP:initialProgressFromUrl(),
       onLoadProgress(f) {
-        const pct = String(Math.round(f * 100)).padStart(3, '0') + '%';
-        document.querySelectorAll('[data-loaded]').forEach((el) => (el.textContent = pct));
-        const bar = loader?.querySelector<HTMLElement>('.loader-line span');
-        if (bar) bar.style.transform = 'scaleX(' + f + ')';
+        loader.querySelector('[data-loaded]')!.textContent = String(Math.round(f*100)).padStart(3,'0')+'%';
+        loader.querySelector<HTMLElement>('.loader-line span')!.style.transform = 'scaleX('+f+')';
       },
       onReady() {
-        if (!home) {
-          stage.querySelector('img')!.hidden = true;
-          canvas.style.visibility = 'visible';
-        }
-        done(true);
+        stage.querySelector('img')!.hidden = true;
+        canvas.style.visibility = 'visible';
+        done();
       },
-      onError: fallback,
+      onError:fallback,
     })).catch(fallback);
-    };
-    // Home: never compete with first paint or input. The scene starts on the first sign of
-    // interaction (scroll, touch, pointer, key), or after a settle period if the visitor just reads,
-    // then when the browser is idle. Until then the still image (the same first frame) is shown.
-    if (home) {
-      let started = false;
-      const go = () => {
-        if (started) return;
-        started = true;
-        events.forEach((name) => removeEventListener(name, go));
-        'requestIdleCallback' in window ? requestIdleCallback(() => void start(), { timeout: 1500 }) : setTimeout(() => void start(), 100);
-      };
-      const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-      events.forEach((name) => addEventListener(name, go, { passive: true, once: true }));
-      const settle = () => setTimeout(go, SETTLE_MS);
-      if (document.readyState === 'complete') settle();
-      else addEventListener('load', settle, { once: true });
-    } else void start();
     if (params.has('debug')) {
       panel.hidden = false;
       const range = panel.querySelector('input')!;
-      const go = (p: number) => { signal.scrollTo(p, true); signal.snap = true; signal.invalidate(); };
+      const go = (p:number) => { signal.scrollTo(p,true); signal.snap = true; signal.invalidate(); };
       range.oninput = () => go(range.valueAsNumber);
       panel.onclick = (e) => {
         const data = (e.target as HTMLElement).closest('button')?.dataset;
         if (data?.jump !== undefined) go(Number(data.jump));
         if (data?.accent) {
-          document.documentElement.style.setProperty('--signal-accent', 'var(--signal-accent-' + data.accent + ')');
+          document.documentElement.style.setProperty('--signal-accent','var(--signal-accent-'+data.accent+')');
           const url = new URL(location.href);
-          url.searchParams.set('accent', data.accent);
-          history.replaceState(null, '', url);
+          url.searchParams.set('accent',data.accent);
+          history.replaceState(null,'',url);
           signal.refreshTokens();
         }
       };
@@ -164,11 +93,11 @@ const { terrainUrl, terrainMeta, stillSrc, stillMobileSrc, label, variant = 'lab
         range.value = String(signal.progress);
         panel.querySelector('output')!.value = signal.progress.toFixed(2);
         panel.querySelector('pre')!.textContent = [
-          'fps   ' + s.fps.toFixed(0), 'calls ' + s.calls, 'tris  ' + s.triangles.toLocaleString('en'),
-          'pts   ' + s.points.toLocaleString('en'), 'dpr   ' + s.dpr.toFixed(2), 'p     ' + signal.progress.toFixed(3),
-          'motion ' + (s.forced ? 'forced' : s.reduced ? 'reduced' : 'full'), 'loop  ' + s.frameloop
+          'fps   '+s.fps.toFixed(0), 'calls '+s.calls, 'tris  '+s.triangles.toLocaleString('en'),
+          'pts   '+s.points.toLocaleString('en'), 'dpr   '+s.dpr.toFixed(2), 'p     '+signal.progress.toFixed(3),
+          'motion '+(s.forced ? 'forced' : s.reduced ? 'reduced' : 'full'), 'loop  '+s.frameloop
         ].join('\n');
-      }, 200);
+      },200);
     }
   } else fallback('WebGL unavailable');
 </script>

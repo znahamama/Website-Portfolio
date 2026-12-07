@@ -6,8 +6,9 @@ const { site } = await getContent();
 const home = withBase('');
 const links = [
   { href: `${home}#work`, label: 'Work' },
-  { href: `${home}#log`, label: 'Log' },
-  { href: `${home}#contact`, label: 'Contact' },
+  { href: `${home}#experience`, label: 'Experience' },
+  { href: `${home}#skills`, label: 'Skills' },
+  { href: `${home}#about`, label: 'About' },
 ];
 const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
 ---
