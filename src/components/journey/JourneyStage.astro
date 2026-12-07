@@ -1,0 +1,176 @@
+---
+/**
+ * The journey's stage and boot: the fixed canvas (aria-hidden) with a still image
+ * that stands in only if the scene fails after WebGL started; the ?debug panel;
+ * and the boot script. The page (scroll, chapters, map) starts at once; the R3F
+ * scene chunk is imported only once a WebGL2 context exists and the page is idle.
+ * Without WebGL the visitor goes to /list/.
+ */
+import { pacing, type Timeline } from '../../journey/route';
+import { withBase } from '../../lib/url';
+import meta from '../../../public/journey/terrain.json';
+
+interface Props {
+  timeline: Timeline;
+}
+const { timeline } = Astro.props;
+const stops = timeline.entries.filter((t) => t.entry.kind === 'stop');
+---
+
+<div
+  class="stage"
+  aria-hidden="true"
+  data-core={withBase(`journey/${meta.core.file}`)}
+  data-outer={withBase(`journey/${meta.outer}`)}
+  data-meta={JSON.stringify(meta)}
+  data-list={withBase('list/')}
+>
+  <img src={withBase("journey/still.webp")} alt="" decoding="async" loading="lazy" hidden />
+  <canvas></canvas>
+</div>
+
+<div class="debug mono" hidden>
+  <label>progress <output>0.00</output><input type="range" min="0" max="1" step="0.001" value="0" /></label>
+  <div>
+    {stops.map((s) => <button type="button" data-debug-u={s.land}>stop {s.entry.kind === 'stop' ? s.entry.number : ''}</button>)}
+    <button type="button" data-debug-u={timeline.entries.at(-1)!.land}>end</button>
+  </div>
+  <div>{['amber', 'lime', 'cyan'].map((a) => <button type="button" data-accent={a}>{a}</button>)}</div>
+  <p style="margin: 0.4rem 0 0; text-transform: none; letter-spacing: 0.02em">{pacing(timeline)}</p>
+  <pre style="margin: 0.5rem 0 0; font: inherit; text-transform: none"></pre>
+</div>
+
+<script>
+  // Dev only: there is no React island on this page, so Astro doesn't add React
+  // Fast Refresh's preamble (the lab's fix). Empty in production builds.
+  import '@vitejs/plugin-react/preamble';
+  import { journey, motionForced, progressFromUrl, stopFromUrl, hashTarget } from './state';
+  import { startScroll } from './scroll';
+  import { startChapters } from './chapters';
+
+  const root = document.documentElement;
+  const stage = document.querySelector<HTMLElement>('.stage')!;
+  const canvas = stage.querySelector('canvas')!;
+  const still = stage.querySelector('img')!;
+  const params = new URLSearchParams(location.search);
+
+  const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, stencil: false, powerPreference: 'high-performance' });
+  if (!gl && !params.has('debug')) {
+    // No WebGL: the plain list carries everything.
+    location.replace(stage.dataset.list!);
+  } else {
+    const smooth = root.classList.contains('js-motion');
+    const chapters = startChapters();
+    startScroll(smooth, chapters.onEntry);
+
+    // Where to start: ?stop=, ?p=, #hash (in that order).
+    const startU = stopFromUrl() ?? (() => {
+      const p = progressFromUrl();
+      return p === undefined ? undefined : p * journey.timeline.total;
+    })() ?? (location.hash && location.hash !== '#map' ? hashTarget() : undefined);
+    if (startU !== undefined) {
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+      requestAnimationFrame(() => {
+        journey.scrollTo(startU, true);
+        journey.snap = true;
+      });
+    }
+    chapters.initialHash();
+
+    // Pointer parallax (fine pointers, full motion only).
+    const fine = matchMedia('(pointer: fine)');
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const forced = motionForced();
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        journey.pointer.clientX = e.clientX;
+        journey.pointer.clientY = e.clientY;
+        if (!fine.matches || e.pointerType !== 'mouse' || (reduce.matches && !forced)) return;
+        journey.pointer.x = (2 * e.clientX) / innerWidth - 1;
+        journey.pointer.y = 1 - (2 * e.clientY) / innerHeight;
+        journey.pointer.active = true;
+      },
+      { passive: true },
+    );
+    root.addEventListener('pointerleave', () => (journey.pointer.active = false));
+
+    const loaded = document.querySelector<HTMLElement>('[data-loaded]');
+    const fallback = (error: unknown) => {
+      console.warn('[journey] Using the still image', error);
+      canvas.hidden = true;
+      still.hidden = false;
+      root.classList.remove('scene-live');
+      if (loaded) loaded.textContent = '';
+    };
+
+    if (gl) {
+      canvas.addEventListener('webglcontextlost', fallback);
+      const boot = () =>
+        import('../three/journey/JourneyScene')
+          .then(({ mountJourney }) =>
+            mountJourney(canvas, gl, {
+              coreUrl: stage.dataset.core!,
+              outerUrl: stage.dataset.outer!,
+              meta: JSON.parse(stage.dataset.meta!),
+              onLoadProgress(f) {
+                if (loaded) loaded.textContent = ' · ' + String(Math.round(f * 100)).padStart(3, '0') + '%';
+              },
+              onReady() {
+                stage.dataset.live = 'true';
+                root.classList.add('scene-live');
+                if (loaded) loaded.textContent = '';
+              },
+              onError: fallback,
+            }),
+          )
+          .catch(fallback);
+      const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1));
+      if (document.readyState === 'complete') idle(boot, { timeout: 1500 });
+      else window.addEventListener('load', () => idle(boot, { timeout: 1500 }), { once: true });
+    } else fallback('WebGL unavailable (debug)');
+
+    if (params.has('debug')) {
+      const panel = document.querySelector<HTMLElement>('.debug')!;
+      panel.hidden = false;
+      // For scripted review (screenshots, FPS runs): the shared state on window.
+      (window as unknown as { journey: typeof journey }).journey = journey;
+      const range = panel.querySelector('input')!;
+      const go = (u: number) => {
+        journey.scrollTo(u, true);
+        journey.snap = true;
+        journey.invalidate();
+      };
+      range.oninput = () => go(range.valueAsNumber * journey.timeline.total);
+      panel.onclick = (e) => {
+        const data = (e.target as HTMLElement).closest('button')?.dataset;
+        if (data?.debugU !== undefined) go(Number(data.debugU));
+        if (data?.accent) {
+          root.style.setProperty('--signal-accent', 'var(--signal-accent-' + data.accent + ')');
+          const url = new URL(location.href);
+          url.searchParams.set('accent', data.accent);
+          history.replaceState(null, '', url);
+          journey.refreshTokens();
+        }
+      };
+      setInterval(() => {
+        const s = journey.stats;
+        const e = journey.timeline.entries.find((x) => journey.u < x.end) ?? journey.timeline.entries.at(-1)!;
+        range.value = String(journey.progress);
+        panel.querySelector('output')!.value = journey.progress.toFixed(3);
+        panel.querySelector('pre')!.textContent = [
+          'fps   ' + s.fps.toFixed(0),
+          'calls ' + s.calls,
+          'tris  ' + s.triangles.toLocaleString('en'),
+          'pts   ' + s.points.toLocaleString('en'),
+          'dpr   ' + s.dpr.toFixed(2),
+          'u     ' + journey.u.toFixed(0) + ' / ' + journey.timeline.total + ' vh',
+          'entry ' + e.entry.id,
+          'tiles ' + s.tiles,
+          'motion ' + (s.forced ? 'forced' : s.reduced ? 'reduced' : 'full'),
+          'loop  ' + s.frameloop,
+        ].join('\n');
+      }, 200);
+    }
+  }
+</script>

@@ -3,7 +3,14 @@
  * Regenerates the lab terrain heightmap (public/lab/signal/terrain.png + terrain.json)
  * for Signal Hill and the Narrows, St. John's, from Natural Resources Canada open data.
  *
- *   npm run lab:terrain
+ *   npm run lab:terrain                 # the lab: public/lab/signal/
+ *   npm run lab:terrain -- --region journey   # the homepage journey: public/journey/
+ *
+ * The journey region uses the lab's pixel grid (same 4.396 m pixels, aligned), widened
+ * west to Memorial University, north and south. It writes the full grid with the lab's
+ * window zero-filled (terrain-outer.png); the homepage loads the lab's own heightmap
+ * (copied to terrain-core.png) for that window, so stop 0 is the lab's terrain exactly.
+ * Every landmark in src/journey/route.ts that stands on land must be land in the data.
  *
  * Source: the NRCan Data Cube STAC API. Tries HRDEM Mosaic 1 m (DTM, bare earth),
  * then HRDEM Mosaic 2 m, then CDEM. Only the needed window is read from the
@@ -20,14 +27,31 @@
  *
  * If no source yields usable data the script exits non-zero: it never invents terrain.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fromUrl } from 'geotiff';
 import proj4 from 'proj4';
 import sharp from 'sharp';
 
-const BBOX = { west: -52.715, south: 47.555, east: -52.655, north: 47.585 };
-const OUT_W = 1024;
+const LAB_BBOX = { west: -52.715, south: 47.555, east: -52.655, north: 47.585 };
+const LAB_W = 1024;
+const LAB_H = 759;
+const region = process.argv.includes('--region') ? process.argv[process.argv.indexOf('--region') + 1] : 'lab';
+if (region !== 'lab' && region !== 'journey') throw new Error(`Unknown --region ${region} (lab | journey)`);
+const JOURNEY = region === 'journey';
+// Journey: whole lab pixels added on each side, so both grids share pixel centres.
+const PX_LON = (LAB_BBOX.east - LAB_BBOX.west) / LAB_W;
+const PX_LAT = (LAB_BBOX.north - LAB_BBOX.south) / LAB_H;
+const GROW = { west: 597, north: 127, south: 177, east: 0 };
+const BBOX = JOURNEY
+  ? {
+      west: +(LAB_BBOX.west - GROW.west * PX_LON).toFixed(8),
+      south: +(LAB_BBOX.south - GROW.south * PX_LAT).toFixed(8),
+      east: LAB_BBOX.east,
+      north: +(LAB_BBOX.north + GROW.north * PX_LAT).toFixed(8),
+    }
+  : LAB_BBOX;
+const OUT_W = JOURNEY ? LAB_W + GROW.west + GROW.east : LAB_W;
 const STAC = 'https://datacube.services.geo.ca/stac/api/search';
 const SOURCES = [
   { collection: 'hrdem-mosaic-1m', asset: 'dtm', name: 'HRDEM Mosaic 1 m (DTM)' },
@@ -40,7 +64,7 @@ proj4.defs(
   '+proj=lcc +lat_0=49 +lon_0=-95 +lat_1=49 +lat_2=77 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs',
 );
 
-const OUT_DIR = fileURLToPath(new URL('../public/lab/signal/', import.meta.url));
+const OUT_DIR = fileURLToPath(new URL(JOURNEY ? '../public/journey/' : '../public/lab/signal/', import.meta.url));
 const R = 6371008.8;
 const lat0 = (BBOX.south + BBOX.north) / 2;
 const lon0 = (BBOX.west + BBOX.east) / 2;
@@ -48,16 +72,16 @@ const mPerDegLat = (Math.PI / 180) * R;
 const mPerDegLon = mPerDegLat * Math.cos((lat0 * Math.PI) / 180);
 const widthM = (BBOX.east - BBOX.west) * mPerDegLon;
 const heightM = (BBOX.north - BBOX.south) * mPerDegLat;
-const OUT_H = Math.round((OUT_W * heightM) / widthM);
+const OUT_H = JOURNEY ? LAB_H + GROW.north + GROW.south : Math.round((OUT_W * heightM) / widthM);
 const metresPerPixel = widthM / OUT_W;
 
-async function stacItem(collection) {
-  const url = `${STAC}?collections=${collection}&bbox=${BBOX.west},${BBOX.south},${BBOX.east},${BBOX.north}&limit=1`;
+async function stacItems(collection) {
+  const url = `${STAC}?collections=${collection}&bbox=${BBOX.west},${BBOX.south},${BBOX.east},${BBOX.north}&limit=${JOURNEY ? 10 : 1}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`STAC ${collection}: HTTP ${res.status}`);
-  const item = (await res.json()).features?.[0];
-  if (!item) throw new Error(`STAC ${collection}: no item covers the bbox`);
-  return item;
+  const items = (await res.json()).features ?? [];
+  if (!items.length) throw new Error(`STAC ${collection}: no item covers the bbox`);
+  return items;
 }
 
 function epsgOf(image) {
@@ -65,8 +89,19 @@ function epsgOf(image) {
   return k.ProjectedCSTypeGeoKey ?? k.GeographicTypeGeoKey;
 }
 
-async function readSource({ collection, asset, name }) {
-  const item = await stacItem(collection);
+async function readSource(source) {
+  const items = await stacItems(source.collection);
+  let first;
+  for (const item of items) {
+    const r = await readItem(source, item, first?.heights);
+    first ??= r;
+    if (!r.missing) break;
+  }
+  return first;
+}
+
+/** Reads one STAC item into the output grid. With `into`, only fills cells still missing (0) there. */
+async function readItem({ collection, asset, name }, item, into) {
   const href = item.assets?.[asset]?.href;
   if (!href) throw new Error(`${collection}: item ${item.id} has no ${asset} asset`);
   console.log(`· ${name}: ${item.id}\n  ${href}`);
@@ -126,12 +161,13 @@ async function readSource({ collection, asset, name }) {
     return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
   };
 
-  const heights = new Float32Array(OUT_W * OUT_H);
+  const heights = into ?? new Float32Array(OUT_W * OUT_H);
   let missing = 0;
   for (let j = 0; j < OUT_H; j++) {
     const lat = BBOX.north - ((j + 0.5) / OUT_H) * (BBOX.north - BBOX.south);
     for (let i = 0; i < OUT_W; i++) {
       const lon = BBOX.west + ((i + 0.5) / OUT_W) * (BBOX.east - BBOX.west);
+      if (into && into[j * OUT_W + i] > 0) continue;
       const [X, Y] = proj4('EPSG:4326', 'EPSG:3979', [lon, lat]);
       const h = sample(X, Y);
       if (Number.isNaN(h)) missing++;
@@ -153,6 +189,14 @@ const CHECKS = [
   { name: 'Signal Hill (Cabot Tower, OSM relation 7531386)', lon: -52.6820528, lat: 47.5701133, min: 100 },
   { name: 'Downtown (Water St)', lon: -52.7075, lat: 47.5645, min: 2 },
 ];
+if (JOURNEY) {
+  // Every route landmark that stands on land (not the harbour water, the piers or the sky).
+  const { ROUTE } = await import('../src/journey/route.ts');
+  const ON_LAND = new Set(['cabot-tower', 'queens-battery', 'jellybean-row', 'george-street', 'memorial-university']);
+  for (const e of ROUTE) {
+    if (ON_LAND.has(e.id)) CHECKS.push({ name: `${e.name} (${e.place.source})`, lon: e.place.lon, lat: e.place.lat, min: 2 });
+  }
+}
 
 let result;
 for (const source of SOURCES) {
@@ -201,9 +245,15 @@ for (let k = 0; k < heights.length; k++) {
   rgb[k * 3 + 1] = dm & 255;
 }
 mkdirSync(OUT_DIR, { recursive: true });
+const core = JOURNEY ? { col: GROW.west, row: GROW.north, width: LAB_W, height: LAB_H } : null;
+if (core) {
+  for (let j = core.row; j < core.row + core.height; j++)
+    for (let i = core.col; i < core.col + core.width; i++) rgb[(j * OUT_W + i) * 3] = rgb[(j * OUT_W + i) * 3 + 1] = 0;
+  copyFileSync(fileURLToPath(new URL('../public/lab/signal/terrain.png', import.meta.url)), `${OUT_DIR}terrain-core.png`);
+}
 await sharp(rgb, { raw: { width: OUT_W, height: OUT_H, channels: 3 } })
   .png({ compressionLevel: 9, palette: false })
-  .toFile(`${OUT_DIR}terrain.png`);
+  .toFile(`${OUT_DIR}${JOURNEY ? 'terrain-outer.png' : 'terrain.png'}`);
 
 const meta = {
   bbox: BBOX,
@@ -214,6 +264,16 @@ const meta = {
   heightMetres: +heightM.toFixed(2),
   metresPerPixel: +metresPerPixel.toFixed(3),
   encoding: 'height_dm = R*256 + G; metres = height_dm / 10; row 0 = north',
+  ...(core
+    ? {
+        core: {
+          ...core,
+          file: 'terrain-core.png',
+          note: 'Byte copy of public/lab/signal/terrain.png; in terrain-outer.png these cells are 0.',
+        },
+        outer: 'terrain-outer.png',
+      }
+    : {}),
   filter: '3x3 Gaussian, positive land samples only',
   maxMetres: +max.toFixed(1),
   checks: Object.fromEntries(CHECKS.map((c) => [c.name, +heightAt(heights, c.lon, c.lat).toFixed(1)])),

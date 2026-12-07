@@ -1,0 +1,62 @@
+---
+/**
+ * Stop 0: the lab's beats (3a9dfb4), with a quiet first screen. RECEIVING and
+ * the coordinates, plus a scroll cue; the name arrives at the tower beat with the
+ * kicker and three quiet actions. Positions come from route.ts marks.
+ */
+import { getContent } from '../../lib/content';
+import { withBase } from '../../lib/url';
+import type { TimelineEntry } from '../../journey/route';
+
+interface Props {
+  entry: TimelineEntry;
+  coord: string;
+}
+const { entry, coord } = Astro.props;
+const { site } = await getContent();
+const m = entry.marks;
+const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
+const mailto = `mailto:${site.socials.email}`;
+const style = (k: string) => `--at: ${m[k]!.at}`;
+---
+
+<section class="beat" id={entry.entry.id} style={style('receiving')} data-at={m.receiving!.at} data-hold={m.receiving!.hold} aria-label="Receiving">
+  <div class="beat-inner">
+    <p class="mono"><span class="accent">●</span> Receiving<span data-loaded></span></p>
+    <p class="mono" style="margin-top: 0.5rem">Signal Hill, St. John's — {coord}</p>
+    <p class="mono cue" aria-hidden="true">Scroll to receive ↓</p>
+  </div>
+</section>
+
+<section class="beat" style={style('tower')} data-at={m.tower!.at} data-hold={m.tower!.hold}>
+  <div class="beat-inner">
+    <p class="mono"><span class="rule"></span>{site.location} · {site.availability}</p>
+    <h1 class="headline">{site.name}</h1>
+    <p class="subline">{site.headline}</p>
+    <p class="actions">
+      <a class="act" href="#queens-battery" data-follow>
+        <span class="b">[</span>&nbsp;Follow the signal ↓&nbsp;<span class="b">]</span>
+      </a>
+      <a class="act" href={resume} rel="noopener">
+        <span class="b">[</span>&nbsp;Résumé ↗&nbsp;<span class="b">]</span>
+      </a>
+      <a class="act" href={mailto}>
+        <span class="b">[</span>&nbsp;Email&nbsp;<span class="b">]</span>
+      </a>
+    </p>
+  </div>
+</section>
+
+<section class="beat" style={`${style('marconi')}; align-items: flex-end; text-align: right`} data-at={m.marconi!.at} data-hold={m.marconi!.hold}>
+  <div class="beat-inner">
+    <p class="mono">12 Dec 1901 <span class="rule" style="margin: 0 0 0 0.75rem"></span></p>
+    <p class="caption">The first transatlantic wireless signal was received here, on Signal Hill.</p>
+  </div>
+</section>
+
+<section class="beat" style={style('poldhu')} data-at={m.poldhu!.at} data-hold={m.poldhu!.hold}>
+  <div class="beat-inner">
+    <p class="mono accent">● Receiving ← Poldhu</p>
+    <p class="caption">Three dots: the letter S, sent across the Atlantic from Poldhu, Cornwall.</p>
+  </div>
+</section>

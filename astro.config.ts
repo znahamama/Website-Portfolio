@@ -21,6 +21,23 @@ for (const [name, hex] of Object.entries(palette)) {
   }
 }
 
+// The Signal tokens live twice: tokens.css (the journey) and lab-signal.css (the
+// lab, kept exactly as it is). Fail fast if a value they share drifts apart.
+const signalTokens = (file: string) =>
+  new Map(
+    [...readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/(--signal-[a-z-]+):\s*([^;]+);/g)].map((m) => [
+      m[1]!,
+      m[2]!.replace(/\/\*.*?\*\//g, '').trim(),
+    ]),
+  );
+const journeyTokens = signalTokens('./src/styles/tokens.css');
+for (const [name, value] of signalTokens('./src/styles/lab-signal.css')) {
+  const ours = journeyTokens.get(name);
+  if (ours !== undefined && ours !== value) {
+    throw new Error(`Signal token drift: ${name} is ${ours} in tokens.css but ${value} in lab-signal.css`);
+  }
+}
+
 export default defineConfig({
   site: SITE,
   base: BASE,
@@ -46,7 +63,7 @@ export default defineConfig({
       subsets: ['latin'],
       fallbacks: ['sans-serif'],
     },
-    // Lab only (/lab/signal/): loaded by LabLayout's <Font>, never by the main site.
+    // The journey (/, /list/) and the lab: loaded by JourneyLayout's and LabLayout's <Font>.
     {
       provider: fontProviders.fontsource(),
       name: 'Geist',

@@ -2,18 +2,18 @@
 
 ## Context
 - Ziad: CS grad (Memorial University of Newfoundland), applying for junior software and AI roles. AWS Certified Solutions Architect. Strongest in Python, Django, REST APIs, LLM integration and AWS.
-- The site is a low-poly St. John's harbour: jellybean-row houses and boats, each one opening a project.
-  - **Phase 1:** a fast, complete site with an interactive 3D harbour hero. It must stand on its own.
-  - **Phase 2 (later):** an optional explorable 3D world at its own route, reading the same content.
+- The homepage is a scroll journey through St. John's, in the dark Signal look of the lab (`/lab/signal/` at 3a9dfb4): Cabot Tower (intro) → Queen's Battery (Flame Frontier) → Harbour (Tender Radar) → Port terminal (AWS OCR pipeline) → Jellybean Row (JobDone) → George Street, a passing moment (Playlist Migrator) → Memorial University (CAIR internship, BSc, AWS certification) → the night sky, a passing moment (Satellite Launch dashboard) → back to Cabot Tower (contact). `/list/` holds everything as one plain document.
+  - **J1 (built):** the engine, stop 0 (intro) and stop 1 (Queen's Battery), then a temporary end marker. **J2–J4** add the remaining stops as route data and landmark modules.
+  - **Never** open on the name, put dark scrims or backdrops behind text (the only exception is the lab's soft radial gradient behind phone beat text), or put a band behind the top bar.
 - Live today: the old static site at https://znahamama.github.io/Website-Portfolio/, served from `main`. It stays live until the `rebuild` branch is merged. The old site's source is in `legacy/`.
 
 ## Principles
 1. Phase 1 is a finished product, not a placeholder.
 2. One content source: projects, experience and skills live in typed content files (`src/content/`), and every view reads from them.
-3. 3D is progressive enhancement. The site works fully without WebGL and on low-end phones. A static image stands in for the scene **only** when WebGL is unavailable or the scene fails to load. With `prefers-reduced-motion`, the 3D scene still renders, but with all automatic motion off: no rotation, no camera drift, instant transitions. Hover and click still work. Use `usePrefersReducedMotion()` from `src/lib/motion.ts`.
+3. 3D is progressive enhancement. All text is DOM; the canvas is `aria-hidden`. Without WebGL the homepage sends visitors to `/list/`; if the scene fails after WebGL started, a still image stands in and the DOM journey carries on. With `prefers-reduced-motion`, the scene still renders, but with all automatic motion off: the camera snaps to scroll, no parallax, still frames for one-shot effects (the cannon), instant jumps and dialogs. Hover and click still work. `?motion=on` overrides it for review. Use `usePrefersReducedMotion()` from `src/lib/motion.ts`.
 4. Everything clickable in 3D is also a normal link, reachable by keyboard and screen reader.
 5. Performance budget: Lighthouse 90+ on mobile, LCP under 2.5 s on 4G, hero scene under 2 MB compressed. No large GIFs: convert to MP4/WebM.
-6. One low-poly, flat-shaded art style with a fixed palette.
+6. One look: the lab's luminous wireframe → scan → solid structures on real NRCan terrain, in fog, with the `--signal-*` tokens (`src/styles/tokens.css`; the lab keeps its own copy and the build fails if they drift). Landmarks are modelled from photographs and placed at their OpenStreetMap positions; nothing the sources don't show.
 7. Strongest work first, organised by impact, not technology.
 
 ## Stack
@@ -35,27 +35,34 @@ npm run content:todo  # list every TODO field and draft entry in src/content/
 src/content.config.ts   collection schemas (Zod, strict)
 src/content/            content entries (single source of truth), see Content below
 src/assets/projects/    project images, one folder per slug (Astro optimizes them)
-src/components/ui/      Astro/React UI components (no three.js)
-src/components/three/   R3F scenes and islands; three.js is only imported here
+src/journey/route.ts    the journey as data: stops, real positions, camera shots, every scroll length (vh)
+src/components/journey/ the journey's page side: top bar, beats, teaser, chapter panel, map, boot, scroll, state (no three.js)
+src/components/ui/      Astro UI for the case-study pages (no three.js)
+src/components/three/   R3F scenes; three.js is only imported here
+  journey/              the journey scene: camera, terrain worker + LOD tiles, fog bank, landmarks/<id>.ts
+  signal/               the lab (/lab/signal/); the journey imports from it but never edits it
 src/layouts/            page layouts (BaseLayout imports global.css)
 src/pages/              routes
-src/styles/global.css   Tailwind entry
+src/styles/global.css   Tailwind entry (case-study pages)
+src/styles/journey.css  the journey and /list/ (imports tokens.css)
 src/lib/                small shared helpers (url.ts, motion.ts, content.ts)
 public/models/          glTF/GLB models fetched at runtime
 public/media/           static images/video fetched by URL (fallbacks, MP4/WebM, posters)
-scripts/                dev scripts (content-todo.mjs)
+public/journey/         terrain-core.png (= the lab's heightmap), terrain-outer.png, terrain.json, still.webp
+scripts/                dev scripts (content-todo.mjs; signal-terrain.mjs, `--region journey` regenerates public/journey/)
+screenshots/            review screenshots (j1/, with the lab baseline in j1/baseline/)
 legacy/                 old site. Source material only, never built or imported
 .github/workflows/      GitHub Pages deploy
 ```
 
 ### Rules
 - **Base path.** `site` and `base` are set once, at the top of `astro.config.ts`. Never hard-code a leading `/`. Internal links and `public/` URLs (including model URLs passed to three.js loaders) use `withBase()` from `src/lib/url.ts`. Assets imported from `src/` are prefixed automatically.
-- **3D islands:**
-  - Load with `client:visible`.
-  - Server-render the static fallback inside the island, and lazy-import the R3F scene so three.js only downloads when WebGL is available.
-  - Wrap the scene in an error boundary that falls back to the image.
-  - Pause the render loop when off-screen.
-  - Under reduced motion, use `frameloop="demand"`.
+- **The journey:**
+  - Pacing lives **only** in `src/journey/route.ts` (segment lengths, shot `at`s, text marks). CSS, Astro and the scene read offsets from `timeline()`; never hard-code a vh value elsewhere.
+  - Adding a stop: set its entry to `status: 'built'` with an `approach`, a `dwell` (shots, marks, `land`) and a `panel` framing; write `src/components/three/journey/landmarks/<id>.ts` (a `LandmarkFactory`) and register it in `landmarks/index.ts`; add a branch to `ChapterPanel.astro` only for a new content kind (experience, contact). Engine, scroll, terrain LOD, map, list and `?stop=` pick it up.
+  - The scene is imported only after a WebGL2 context exists and the page is idle; terrain geometry is built in a worker. Pause the loop when hidden; `frameloop="demand"` under reduced motion.
+  - Review aids: `?stop=N`, `?p=0..1`, `?debug` (stats, stop jumps, pacing, `window.journey`), `?accent=`, `?motion=on`.
+  - `/lab/signal/` stays exactly as it is (lab files untouched; compare with `screenshots/j1/baseline/`).
 - `legacy/` is excluded from TypeScript (`tsconfig.json`) and from Tailwind scanning (`@source not` in `global.css`). Don't import from it. Copy what you need into `src/` or `public/`.
 
 ## Content
@@ -64,10 +71,10 @@ Schemas are in `src/content.config.ts`. Pages read content only through `getCont
 **Where entries live**
 | Collection | Files | Notes |
 |---|---|---|
-| `projects` | `src/content/projects/<slug>.md` | Frontmatter + Markdown write-up. `slug` must equal the file name. `tier: featured` needs `problem`, `role`, ≥1 highlight and a write-up; `tier: more` is a small card. `order` is the position within its tier. `scene` is reserved for the 3D harbour. |
+| `projects` | `src/content/projects/<slug>.md` | Frontmatter + Markdown write-up. `slug` must equal the file name. `tier: featured` needs `problem`, `role`, ≥1 highlight and a write-up; `tier: more` is a small card. `order` is the position within its tier. `scene.color` sets the case-study page accent. |
 | `experience` | `src/content/experience/<id>.yaml` | `kind`: internship, volunteer, award, certification or education. Dates are `YYYY-MM`. Optional `link` (e.g. a credential page). |
 | `skills` | `src/content/skills.yaml` | `group`: Backend, Cloud, AI, Data or Frontend. Never store which projects use a skill: it's derived from `projects.stack`. |
-| `site` | `src/content/site.yaml` | Name, headline, bio, location, socials (GitHub, LinkedIn, email only), resume. |
+| `site` | `src/content/site.yaml` | Name, headline, bio, location, availability, socials (GitHub, LinkedIn, email only), resume. |
 
 Only 6 projects are on the site, by decision: Tender Radar, Flame Frontier, AWS OCR pipeline and JobDone (featured), and Satellite Launch Visualizations and Playlist Migrator (more). Everything else stays in `legacy/` and on GitHub.
 
@@ -77,7 +84,7 @@ Only 6 projects are on the site, by decision: Tender Radar, Flame Frontier, AWS 
 - An entry with any TODO has `status: draft`. A `ready` entry with a TODO in its frontmatter or write-up **fails the build**.
 - `npm run content:todo` lists every TODO with file:line, plus the draft entries.
 
-**References.** `stack` → skills and `relatedProject` → projects use `reference()`. Astro 7 only logs an unknown id and still exits 0, so `getContent()` re-checks every reference, slug and tier order and throws, which fails `astro build`.
+**References.** `stack` → skills and `relatedProject` → projects use `reference()`. Astro 7 only logs an unknown id and still exits 0, so `getContent()` re-checks every reference, slug and tier order, and every project/experience id `src/journey/route.ts` opens, and throws, which fails `astro build`.
 
 **Media**
 - Kebab-case file names, no spaces or colons, one folder per project slug.

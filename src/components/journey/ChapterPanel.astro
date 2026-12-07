@@ -1,0 +1,131 @@
+---
+/**
+ * The chapter panel: one native <dialog> (focus trap, Esc, inert background via
+ * showModal) holding one <article> per built project stop. Everything comes from
+ * the projects collection. No fill: the scene's fog bank thickens behind it.
+ * J2+: a stop with experience or contact content adds a branch here.
+ */
+import { Picture } from 'astro:assets';
+import { getContent, isTodo, projectPath } from '../../lib/content';
+import { withBase } from '../../lib/url';
+import type { Stop, TimelineEntry } from '../../journey/route';
+
+interface Props {
+  entries: TimelineEntry[];
+}
+const { entries } = Astro.props;
+const { projects, skills } = await getContent();
+const skillName = new Map(skills.map(({ skill }) => [skill.id, skill.data.name]));
+const chapters = entries.flatMap((te) => {
+  const e = te.entry;
+  if (e.kind !== 'stop' || e.content.kind !== 'project') return [];
+  const slug = e.content.slug;
+  const project = projects.find((p) => p.data.slug === slug)!;
+  return [{ stop: e as Stop, project }];
+});
+---
+
+<dialog id="chapter" class="hud-dialog chapter-dialog" aria-labelledby="chapter-label">
+  <span class="ticks" aria-hidden="true"></span>
+  <div class="dialog-body" data-lenis-prevent>
+    {
+      chapters.map(({ stop, project }) => {
+        const p = project.data;
+        const num = String(stop.number).padStart(2, '0');
+        const media = isTodo(p.media) ? undefined : p.media[0];
+        const id = `chapter-${stop.id}`;
+        return (
+          <article class="chapter" data-chapter={stop.id} hidden aria-labelledby={`${id}-title`}>
+            <div class="dialog-head">
+              <p class="mono" id={stop.id === chapters[0]!.stop.id ? 'chapter-label' : undefined}>
+                Chapter {num} · {stop.name}
+              </p>
+              <button type="button" class="act dialog-close" data-close aria-label="Close chapter">
+                <span class="b">[</span>&nbsp;Esc&nbsp;<span class="b">]</span>
+              </button>
+            </div>
+            <h2 class="chapter-title" id={`${id}-title`}>{p.title}</h2>
+            {p.award && (
+              <p class="mono award">
+                <span class="accent">●</span>
+                {p.award}
+              </p>
+            )}
+            <p class="lead">{p.summary}</p>
+            {p.role && (
+              <section class="chapter-section">
+                <h3 class="mono">Role</h3>
+                <p class="text">{p.role}</p>
+              </section>
+            )}
+            {p.highlights.length > 0 && (
+              <section class="chapter-section">
+                <h3 class="mono">Highlights</h3>
+                <ul class="highlights">
+                  {p.highlights.map((h) => (
+                    <li>{h}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <section class="chapter-section">
+              <h3 class="mono">Stack</h3>
+              <ul class="stack">
+                {p.stack.map((s) => (
+                  <li>{skillName.get(s.id) ?? s.id}</li>
+                ))}
+              </ul>
+            </section>
+            {media && (
+              <section class="chapter-section">
+                <figure class="media">
+                  {media.kind === 'image' ? (
+                    <Picture
+                      src={media.src}
+                      alt={media.alt}
+                      widths={[480, 720, 1080]}
+                      sizes="(max-width: 640px) 100vw, 36rem"
+                      formats={['avif', 'webp']}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  ) : (
+                    <video
+                      muted
+                      loop
+                      playsinline
+                      preload="none"
+                      poster={withBase(media.poster)}
+                      aria-label={media.alt}
+                      data-chapter-video
+                    >
+                      <source src={withBase(media.src.webm)} type="video/webm" />
+                      <source src={withBase(media.src.mp4)} type="video/mp4" />
+                    </video>
+                  )}
+                </figure>
+              </section>
+            )}
+            <p class="chapter-links">
+              {p.tier === 'featured' && (
+                <a class="act" href={withBase(projectPath(project))}>
+                  Case study&nbsp;<span aria-hidden="true">→</span>
+                </a>
+              )}
+              {p.links.live && (
+                <a class="act" href={p.links.live} rel="noopener">
+                  Live demo&nbsp;<span aria-hidden="true">↗</span>
+                </a>
+              )}
+              {p.links.repo && (
+                <a class="act" href={p.links.repo} rel="noopener">
+                  Code&nbsp;<span aria-hidden="true">↗</span>
+                </a>
+              )}
+            </p>
+          </article>
+        );
+      })
+    }
+  </div>
+</dialog>

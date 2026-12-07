@@ -16,6 +16,8 @@ bio:
     serverless pipelines to user-facing applications, and I'm actively seeking opportunities where I can
     continue growing as a software developer while contributing to real-world systems.
 location: "St. John's, NL"
+# Availability: from Ziad's J1 brief ("St. John's, NL · Open to junior software & AI roles").
+availability: Open to junior software & AI roles
 # Photo: legacy/images/Ziad Photo.jpg.
 photo:
   src: ../assets/site/headshot.jpg

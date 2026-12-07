@@ -1,0 +1,65 @@
+---
+/**
+ * [ Map ]: every entry on the route, in order, on a hairline rail. Built entries
+ * jump there (a fog retune); the others are listed as "in progress".
+ */
+import { getContent } from '../../lib/content';
+import { ROUTE, type Entry, type Timeline } from '../../journey/route';
+
+interface Props {
+  timeline: Timeline;
+}
+const { timeline } = Astro.props;
+const { projects } = await getContent();
+const built = new Map(timeline.entries.map((t) => [t.entry.id, t]));
+const what = (e: Entry): string => {
+  const c = e.content;
+  if (c.kind === 'intro') return 'Intro';
+  if (c.kind === 'contact') return 'Contact';
+  if (c.kind === 'experience') return 'Internship, BSc and AWS certification';
+  return projects.find((p) => p.data.slug === c.slug)?.data.title ?? c.slug;
+};
+---
+
+<dialog id="route-map" class="hud-dialog map-dialog" aria-labelledby="route-map-title">
+  <span class="ticks" aria-hidden="true"></span>
+  <div class="dialog-body" data-lenis-prevent>
+    <div class="dialog-head">
+      <h2 class="mono" id="route-map-title" style="margin: 0; font-weight: 400">Route · St. John's</h2>
+      <button type="button" class="act dialog-close" data-close aria-label="Close map">
+        <span class="b">[</span>&nbsp;Esc&nbsp;<span class="b">]</span>
+      </button>
+    </div>
+    <ol class="route">
+      {
+        ROUTE.map((e) => {
+          const t = built.get(e.id);
+          const num = e.kind === 'stop' ? String(e.number).padStart(2, '0') : '··';
+          return (
+            <li class={e.kind === 'moment' ? 'moment' : undefined} data-route-item={e.id}>
+              <button
+                type="button"
+                class="act"
+                data-jump={t ? String(t.land) : undefined}
+                aria-disabled={t ? undefined : 'true'}
+                aria-describedby={t ? undefined : `${e.id}-status`}
+              >
+                <span>
+                  <span class="where">
+                    {num}&nbsp;&nbsp;{e.name}
+                  </span>
+                  <span class="what">{what(e)}</span>
+                </span>
+                {!t && (
+                  <span class="tag" id={`${e.id}-status`}>
+                    In progress
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })
+      }
+    </ol>
+  </div>
+</dialog>

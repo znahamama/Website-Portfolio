@@ -167,6 +167,8 @@ const site = defineCollection({
       /** Paragraphs. */
       bio: z.array(z.string().min(1)).min(1),
       location: z.literal("St. John's, NL"),
+      /** What Ziad is looking for, shown with the location on the journey's tower beat and the list page. */
+      availability: z.string().min(1).max(60),
       /** Headshot in src/assets/site/, relative to site.yaml. */
       photo: z.strictObject({ src: image(), alt: z.string().min(1) }),
       socials: z.strictObject({

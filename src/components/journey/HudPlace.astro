@@ -1,0 +1,23 @@
+---
+/**
+ * Bottom-left HUD: the current place and its coordinates (updated as the journey
+ * moves between entries), and on phones the TRANSMISSION readout. Decorative:
+ * the same information is in the beats and the map.
+ */
+import type { Timeline } from '../../journey/route';
+
+interface Props {
+  timeline: Timeline;
+}
+const { timeline } = Astro.props;
+const fmt = (lat: number, lon: number) => `${lat.toFixed(4)}° N ${Math.abs(lon).toFixed(4)}° W`;
+const places = timeline.entries.map((t) => ({ id: t.entry.id, name: t.entry.name, coord: fmt(t.entry.place.lat, t.entry.place.lon) }));
+const first = places[0]!;
+---
+
+<div class="hud hud--bl mono" aria-hidden="true" data-places={JSON.stringify(places)}>
+  <span class="place"><span data-place-name>{first.name}</span><span class="coords" data-place-coord>{first.coord}</span></span>
+  <span class="transmission--hud">
+    Transmission <span data-progress-text>000</span><span class="progress-track"><span class="progress-fill"></span></span>
+  </span>
+</div>

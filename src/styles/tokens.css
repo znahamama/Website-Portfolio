@@ -1,0 +1,33 @@
+/* ── Signal tokens ───────────────────────────────────────────────────────────
+   The only place the journey's colours, fonts and easing are defined. The
+   three.js scene reads these custom properties at mount
+   (src/components/three/signal/tokens.ts), and the accent can be swapped at
+   runtime with ?accent=amber|lime|cyan|<hex>.
+
+   The lab (/lab/signal/) keeps its own copy in lab-signal.css so it stays
+   exactly as it is; astro.config.ts fails the build if the shared values drift. */
+:root {
+  --signal-ink: #08090b;        /* page and sky zenith */
+  --signal-fog: #2c3035;        /* fog at the horizon */
+  --signal-haze: #555b62;       /* fog lit from behind, near the horizon line */
+  --signal-land: #3a3e43;       /* solid terrain */
+  --signal-stone: #66625c;      /* tower, parapet, barracks */
+  --signal-water: #050607;
+  --signal-wire: #b8bec5;       /* wireframe and points */
+  --signal-paper: #e7e5e0;      /* text */
+  --signal-dim: #8b9097;        /* secondary text: 6.1:1 on ink, 3.9:1 on fog */
+  --signal-muted: #a8adb3;      /* body text in panels: 8.9:1 on ink, 5.6:1 on fog */
+  --signal-line: color-mix(in srgb, var(--signal-dim) 35%, transparent); /* hairlines */
+
+  --signal-accent-amber: #ffb547;
+  --signal-accent-lime: #c6f432;
+  --signal-accent-cyan: #38e1ff;
+  --signal-accent: var(--signal-accent-amber);
+  /* The cannon's muzzle flash and shot only (stop 1). Never text, never a fill. */
+  --signal-fire: #ff7a3d;
+
+  --signal-font: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --signal-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --signal-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  color-scheme: dark;
+}

@@ -1,0 +1,89 @@
+/**
+ * Shared, mutable state between the page (scroll controller, chapters, map,
+ * debug panel) and the render loop. Plain object, no three.js: the boot script
+ * imports it, so it must stay out of the lazy scene chunk's dependencies.
+ * The render loop reads it every frame; nothing here triggers React renders.
+ */
+import { timeline, type Timeline } from '../../journey/route';
+
+export interface JourneyStats {
+  fps: number;
+  calls: number;
+  triangles: number;
+  points: number;
+  dpr: number;
+  tiles: number;
+  reduced: boolean;
+  forced: boolean;
+  frameloop: 'always' | 'demand' | 'never';
+}
+
+type Listener = (name: string, detail?: unknown) => void;
+const listeners = new Set<Listener>();
+
+export const journey = {
+  timeline: timeline() as Timeline,
+  /** Journey position, in vh of the route (0 … timeline.total). */
+  u: 0,
+  /** u / total, for the TRANSMISSION readout and ?p=. */
+  progress: 0,
+  /** Next frame: put the camera on the path instantly (no damping). */
+  snap: true,
+  /** 0..1: the fog "retune" that covers a jump (driven by the scroll controller). */
+  retune: 0,
+  /** A HUD dialog (chapter panel or map) is open: the fog bank thickens behind it. */
+  dialog: null as null | { kind: 'chapter' | 'map'; entry?: string },
+  /** Pointer in normalised device coords (-1..1), and whether it is a fine pointer over the page. */
+  pointer: { x: 0, y: 0, active: false, clientX: 0, clientY: 0 },
+  stats: { fps: 0, calls: 0, triangles: 0, points: 0, dpr: 1, tiles: 0, reduced: false, forced: false, frameloop: 'always' } as JourneyStats,
+  /** Set by the scroll controller: moves the native scroll to journey position u. */
+  scrollTo: (_u: number, _immediate?: boolean) => {},
+  /** Set by the scroll controller: a jump covered by a fog retune (instant under reduced motion). */
+  jumpTo: (_u: number) => {},
+  /** Set by the page: open a stop's chapter (from the teaser, Enter, or a click on the landmark). */
+  openChapter: (_entryId: string) => {},
+  /** Set by the scene: re-reads the CSS colour tokens (after an accent swap). */
+  refreshTokens: () => {},
+  /** Set by the scene under reduced motion (frameloop="demand"). */
+  invalidate: () => {},
+  /** Events between the scene and the page (e.g. 'fired'). */
+  emit(name: string, detail?: unknown) {
+    for (const l of listeners) l(name, detail);
+  },
+  on(l: Listener) {
+    listeners.add(l);
+    return () => listeners.delete(l);
+  },
+};
+
+/** ?p=0..1, clamped; undefined when absent or not a number. */
+export function progressFromUrl(): number | undefined {
+  const raw = new URLSearchParams(location.search).get('p');
+  if (raw === null || raw.trim() === '') return undefined;
+  const p = Number(raw);
+  return Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : undefined;
+}
+
+/** ?stop=N: the stop's landing position (vh); undefined when absent or not built. */
+export function stopFromUrl(): number | undefined {
+  const raw = new URLSearchParams(location.search).get('stop');
+  if (raw === null) return undefined;
+  const e = journey.timeline.entries.find((t) => t.entry.kind === 'stop' && String(t.entry.number) === raw);
+  return e?.land;
+}
+
+/** #<entry id>: that entry's landing position (vh). */
+export function hashTarget(hash = location.hash): number | undefined {
+  const id = decodeURIComponent(hash.replace(/^#/, ''));
+  if (!id) return undefined;
+  return journey.timeline.entries.find((t) => t.entry.id === id)?.land;
+}
+
+/** ?motion=on: full motion even under prefers-reduced-motion. Review aid only. */
+export function motionForced(): boolean {
+  return new URLSearchParams(location.search).get('motion') === 'on';
+}
+
+export function prefersReduced(): boolean {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches && !motionForced();
+}

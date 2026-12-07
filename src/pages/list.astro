@@ -1,0 +1,159 @@
+---
+/**
+ * /list/: everything on the journey as one plain, accessible document. It is
+ * also where visitors without WebGL land. No scene, no scroll effects, no JS needed.
+ */
+import JourneyLayout from '../layouts/JourneyLayout.astro';
+import TopBar from '../components/journey/TopBar.astro';
+import { formatMonth, getContent, isTodo, projectPath } from '../lib/content';
+import { withBase } from '../lib/url';
+
+const { site, featured, more, experience, skills } = await getContent();
+const skillName = new Map(skills.map(({ skill }) => [skill.id, skill.data.name]));
+const groups = [...new Set(skills.map(({ skill }) => skill.data.group))].map((g) => ({
+  group: g,
+  names: skills.filter(({ skill }) => skill.data.group === g).map(({ skill }) => skill.data.name),
+}));
+const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
+const KIND = {
+  internship: 'Internship',
+  volunteer: 'Volunteer',
+  award: 'Award',
+  certification: 'Certification',
+  education: 'Education',
+} as const;
+const dates = (start: string, end?: string) => {
+  const a = formatMonth(start);
+  const b = end ? formatMonth(end) : '';
+  return b && b !== a ? `${a} – ${b}` : a;
+};
+---
+
+<JourneyLayout title={`List: ${site.name}`} description={`${site.headline}. ${site.intro}`}>
+  <TopBar mode="list" />
+  <main class="doc" id="content">
+    <header>
+      <p class="mono"><span class="rule"></span>{site.location} · {site.availability}</p>
+      <h1>{site.name}</h1>
+      <p class="lead">{site.headline}</p>
+      {site.bio.map((para) => <p>{para}</p>)}
+    </header>
+
+    <section aria-labelledby="projects-title">
+      <h2 class="mono" id="projects-title">Projects</h2>
+      <ul class="items">
+        {
+          [...featured, ...more].map((project) => {
+            const p = project.data;
+            return (
+              <li>
+                <h3>{p.title}</h3>
+                <p class="mono meta">
+                  {!isTodo(p.year) && p.year}
+                  {p.award && (
+                    <>
+                      {' · '}
+                      <span class="accent">●</span> {p.award}
+                    </>
+                  )}
+                </p>
+                <p>{p.summary}</p>
+                <p class="mono meta">{p.stack.map((s) => skillName.get(s.id) ?? s.id).join(' · ')}</p>
+                <p class="links">
+                  {p.tier === 'featured' && (
+                    <a class="act" href={withBase(projectPath(project))}>
+                      Case study&nbsp;<span aria-hidden="true">→</span>
+                    </a>
+                  )}
+                  {p.links.live && (
+                    <a class="act" href={p.links.live} rel="noopener">
+                      Live&nbsp;<span aria-hidden="true">↗</span>
+                    </a>
+                  )}
+                  {p.links.demo && (
+                    <a class="act" href={p.links.demo} rel="noopener">
+                      Demo&nbsp;<span aria-hidden="true">↗</span>
+                    </a>
+                  )}
+                  {p.links.repo && (
+                    <a class="act" href={p.links.repo} rel="noopener">
+                      Code&nbsp;<span aria-hidden="true">↗</span>
+                    </a>
+                  )}
+                </p>
+              </li>
+            );
+          })
+        }
+      </ul>
+    </section>
+
+    <section aria-labelledby="experience-title">
+      <h2 class="mono" id="experience-title">Experience</h2>
+      <ul class="items">
+        {
+          experience.map(({ data: e }) => (
+            <li>
+              <h3>{e.title}</h3>
+              <p class="mono meta">
+                {KIND[e.kind]} · {e.org}
+                {!isTodo(e.start) && ` · ${dates(e.start, isTodo(e.end) ? undefined : e.end)}`}
+              </p>
+              <p>{e.summary}</p>
+              {e.bullets.length > 0 && (
+                <ul>
+                  {e.bullets.map((b) => (
+                    <li>
+                      <p>{b}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {e.link && (
+                <p class="links">
+                  <a class="act" href={e.link} rel="noopener">
+                    Credential&nbsp;<span aria-hidden="true">↗</span>
+                  </a>
+                </p>
+              )}
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section aria-labelledby="skills-title">
+      <h2 class="mono" id="skills-title">Skills</h2>
+      <div class="skills">
+        {
+          groups.map(({ group, names }) => (
+            <div>
+              <h3 class="mono">{group}</h3>
+              <ul>
+                {names.map((n) => (
+                  <li>{n}</li>
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section aria-labelledby="contact-title">
+      <h2 class="mono" id="contact-title">Contact</h2>
+      <p class="links">
+        <a class="act" href={`mailto:${site.socials.email}`}>{site.socials.email}</a>
+        <a class="act" href={site.socials.github} rel="noopener">GitHub&nbsp;<span aria-hidden="true">↗</span></a>
+        <a class="act" href={site.socials.linkedin} rel="noopener">LinkedIn&nbsp;<span aria-hidden="true">↗</span></a>
+        <a class="act" href={resume} rel="noopener">Résumé&nbsp;<span aria-hidden="true">↗</span></a>
+      </p>
+    </section>
+
+    <footer class="mono">
+      <a class="act" href={withBase('')}>
+        <span class="b">[</span>&nbsp;Back to the journey&nbsp;<span class="b">]</span>
+      </a>
+    </footer>
+  </main>
+</JourneyLayout>

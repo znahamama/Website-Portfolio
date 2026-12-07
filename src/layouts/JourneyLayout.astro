@@ -1,0 +1,50 @@
+---
+/**
+ * Layout for the journey (/) and the list (/list/): Signal tokens, Geist and
+ * Geist Mono, no global.css. The before-paint script is the lab's: ?accent= swaps
+ * the accent, and `js-motion` turns on scroll-driven fades unless reduced motion
+ * is preferred (?motion=on forces full motion, for review).
+ */
+import { Font } from 'astro:assets';
+import '../styles/journey.css';
+import { withBase } from '../lib/url';
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta name="theme-color" content="#08090b" />
+    <link rel="icon" type="image/svg+xml" href={withBase('favicon.svg')} />
+    <Font cssVariable="--font-geist" preload={[{ weight: 300, style: 'normal', subset: 'latin' }]} />
+    <Font cssVariable="--font-geist-mono" />
+    <script is:inline>
+      (function () {
+        var d = document.documentElement;
+        var q = new URLSearchParams(location.search);
+        d.classList.add('js');
+        var a = q.get('accent');
+        if (a) {
+          if (/^(amber|lime|cyan)$/.test(a)) d.style.setProperty('--signal-accent', 'var(--signal-accent-' + a + ')');
+          else if (/^#?[0-9a-f]{6}$/i.test(a)) d.style.setProperty('--signal-accent', '#' + a.replace('#', ''));
+        }
+        if (q.get('motion') === 'on' || !matchMedia('(prefers-reduced-motion: reduce)').matches) d.classList.add('js-motion');
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip mono" href="#content">Skip to content</a>
+    <slot />
+  </body>
+</html>

@@ -4,11 +4,11 @@ import { withBase } from '../../lib/url';
 
 const { site } = await getContent();
 const home = withBase('');
+// The homepage is the journey; the list holds everything in one document.
 const links = [
-  { href: `${home}#work`, label: 'Work' },
-  { href: `${home}#experience`, label: 'Experience' },
-  { href: `${home}#skills`, label: 'Skills' },
-  { href: `${home}#about`, label: 'About' },
+  { href: home, label: 'Route' },
+  { href: `${home}#map`, label: 'Map' },
+  { href: withBase('list/'), label: 'List' },
 ];
 const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
 ---

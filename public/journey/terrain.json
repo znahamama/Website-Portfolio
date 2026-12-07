@@ -1,0 +1,54 @@
+{
+  "bbox": {
+    "west": -52.74998047,
+    "south": 47.54800395,
+    "east": -52.655,
+    "north": 47.59001976
+  },
+  "origin": {
+    "lat": 47.569011855,
+    "lon": -52.702490235
+  },
+  "width": 1621,
+  "height": 1063,
+  "widthMetres": 7125.77,
+  "heightMetres": 4671.95,
+  "metresPerPixel": 4.396,
+  "encoding": "height_dm = R*256 + G; metres = height_dm / 10; row 0 = north",
+  "core": {
+    "col": 597,
+    "row": 127,
+    "width": 1024,
+    "height": 759,
+    "file": "terrain-core.png",
+    "note": "Byte copy of public/lab/signal/terrain.png; in terrain-outer.png these cells are 0."
+  },
+  "outer": "terrain-outer.png",
+  "filter": "3x3 Gaussian, positive land samples only",
+  "maxMetres": 232.8,
+  "checks": {
+    "Signal Hill (Cabot Tower, OSM relation 7531386)": 150.8,
+    "Downtown (Water St)": 16.1,
+    "Cabot Tower (OSM relation 7531386 (Cabot Tower))": 150.8,
+    "Queen’s Battery (OSM way 227052576 (Queen’s Battery) and its six historic=cannon nodes)": 109.3,
+    "Jellybean Row (OSM node 11118258222 (Jelly Bean Row))": 12.9,
+    "George Street (OSM way 154420813 (George Street))": 8.4,
+    "Memorial University (OSM way 843545518 (Memorial University, St. John’s campus))": 60.3
+  },
+  "noDataCells": 353441,
+  "source": {
+    "name": "HRDEM Mosaic 1 m (DTM)",
+    "collection": "hrdem-mosaic-1m",
+    "item": "11_4-mosaic-1m",
+    "datetime": "2024-09-23T12:00:00Z",
+    "href": "https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-mosaic-1m/11_4-mosaic-1m-dtm.tif",
+    "sampledAtMetres": 2,
+    "publisher": "Natural Resources Canada, CanElevation Series",
+    "dataset": "https://open.canada.ca/data/en/dataset/0fe65119-e96e-4a57-8bfe-9d9245fba06b"
+  },
+  "licence": {
+    "name": "Open Government Licence – Canada",
+    "url": "https://open.canada.ca/en/open-government-licence-canada",
+    "attribution": "Contains information licensed under the Open Government Licence – Canada."
+  }
+}

@@ -1,0 +1,643 @@
+import { createRoot, extend, useFrame, useThree } from '@react-three/fiber';
+import {
+  BloomEffect,
+  BlendFunction,
+  EffectComposer,
+  EffectPass,
+  NoiseEffect,
+  RenderPass,
+  ToneMappingEffect,
+  ToneMappingMode,
+  VignetteEffect,
+} from 'postprocessing';
+import { Component, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  HalfFloatType,
+  MathUtils,
+  Mesh,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Points,
+  Raycaster,
+  Sphere,
+  SphereGeometry,
+  Vector2,
+  Vector3,
+} from 'three';
+import { usePrefersReducedMotion } from '../../../lib/motion';
+import { ROUTE, toLocal, type Built, type TimelineEntry } from '../../../journey/route';
+import { journey, motionForced } from '../../journey/state';
+import { HarbourFog } from '../signal/fog';
+import { applyTokens, createShared, pointsMaterial, skyMaterial, structureMaterial, waterMaterial, type Shared } from '../signal/materials';
+import { readTokens } from '../signal/tokens';
+import { anchorOf, createCamera, resolveShot, track, type Anchor } from './camera';
+import { FogBank } from './fog-bank';
+import { gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
+import { createCabotTower } from './landmarks/cabot-tower';
+import { LANDMARKS } from './landmarks/index';
+import type { Landmark, LandmarkContext } from './landmarks/types';
+import type { FromWorker, MeshArrays, ToWorker } from './terrain.worker';
+import { TerrainTiles, type Focus } from './tiles';
+
+export interface JourneySceneProps {
+  coreUrl: string;
+  outerUrl: string;
+  meta: JourneyTerrainMeta;
+  onLoadProgress: (fraction: number) => void;
+  onReady: () => void;
+  onError: (e: unknown) => void;
+}
+
+const DPR: [number, number] = [1, 1.5];
+
+class SceneBoundary extends Component<{ onError: (error: unknown) => void; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** Levelling footprints, in route order (the tower's first: the intro mesh uses only that one). */
+function levelsOf(): Level[] {
+  const out: Level[] = [];
+  for (const e of ROUTE) {
+    if (e.status !== 'built' || !e.ground) continue;
+    const { x, z } = toLocal(e.place.lat, e.place.lon);
+    out.push({ x, z, radius: e.ground.radius, blend: e.ground.blend, offset: e.ground.offset ?? 0 });
+  }
+  return out;
+}
+
+interface Terrain {
+  worker: Worker;
+  meta: JourneyTerrainMeta;
+  intro: MeshArrays;
+  /** Raw and levelled height samplers over the main thread's copy of the grid. */
+  raw: (x: number, z: number) => number;
+  at: (x: number, z: number) => number;
+  setHeights(h: Float32Array): void;
+  on(l: (m: FromWorker) => void): () => void;
+}
+
+async function startTerrain(props: JourneySceneProps): Promise<Terrain> {
+  const worker = new Worker(new URL('./terrain.worker.ts', import.meta.url), { type: 'module' });
+  const listeners = new Set<(m: FromWorker) => void>();
+  const grid = gridOf(props.meta);
+  const levels = levelsOf();
+  let raw = sampler(grid);
+  let at = levelled(raw, levels);
+  const terrain = {} as Terrain;
+  const ready = new Promise<MeshArrays>((resolve, reject) => {
+    worker.onmessage = (e: MessageEvent<FromWorker>) => {
+      const m = e.data;
+      if (m.type === 'progress') props.onLoadProgress(m.f);
+      else if (m.type === 'core' || m.type === 'outer') terrain.setHeights(m.heights);
+      else if (m.type === 'intro') resolve(m.mesh);
+      else if (m.type === 'error') reject(new Error(m.message));
+      for (const l of listeners) l(m);
+    };
+    worker.onerror = (e) => reject(e);
+  });
+  Object.assign(terrain, {
+    worker,
+    meta: props.meta,
+    setHeights(h: Float32Array) {
+      grid.heights = h;
+      raw = sampler(grid);
+      at = levelled(raw, levels);
+    },
+    raw: (x: number, z: number) => raw(x, z),
+    at: (x: number, z: number) => at(x, z),
+    on(l: (m: FromWorker) => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  });
+  const msg: ToWorker = {
+    type: 'init',
+    coreUrl: props.coreUrl,
+    outerUrl: props.outerUrl,
+    meta: props.meta,
+    levels,
+    introLevels: 1,
+  };
+  worker.postMessage(msg);
+  terrain.intro = await ready;
+  return terrain;
+}
+
+export async function mountJourney(canvas: HTMLCanvasElement, context: WebGL2RenderingContext, props: JourneySceneProps) {
+  const terrain = await startTerrain(props);
+  extend({ Mesh, Points, Group, PlaneGeometry });
+  const root = createRoot(canvas);
+  await root.configure({
+    flat: true,
+    gl: { context, antialias: false, stencil: false },
+    dpr: DPR,
+    camera: { near: 1, far: 20000, fov: 38, position: [-560, 30, 470] },
+    size: { width: canvas.clientWidth, height: canvas.clientHeight, top: 0, left: 0 },
+  });
+  const store = root.render(
+    <SceneBoundary onError={props.onError}>
+      <JourneyWorld terrain={terrain} canvas={canvas} onReady={props.onReady} />
+    </SceneBoundary>,
+  );
+  const observer = new ResizeObserver(() => store.getState().setSize(canvas.clientWidth, canvas.clientHeight, 0, 0));
+  observer.observe(canvas);
+  window.addEventListener('pagehide', (e) => {
+    if (!e.persisted) {
+      observer.disconnect();
+      root.unmount();
+      terrain.worker.terminate();
+    }
+  });
+}
+
+function JourneyWorld({ terrain, canvas, onReady }: { terrain: Terrain; canvas: HTMLCanvasElement; onReady: () => void }) {
+  // ?motion=on overrides the OS preference, for review only.
+  const forced = useMemo(motionForced, []);
+  const prefersReduced = usePrefersReducedMotion();
+  const reduced = prefersReduced && !forced;
+  const setLoop = useThree((s) => s.setFrameloop);
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    journey.stats.reduced = reduced;
+    journey.stats.forced = forced && prefersReduced;
+    const visibility = () => {
+      const mode = document.hidden ? 'never' : reduced ? 'demand' : 'always';
+      setLoop(mode);
+      journey.stats.frameloop = mode;
+      if (!document.hidden) invalidate();
+    };
+    visibility();
+    document.addEventListener('visibilitychange', visibility);
+    return () => document.removeEventListener('visibilitychange', visibility);
+  }, [reduced, forced, prefersReduced, setLoop, invalidate]);
+  useEffect(() => {
+    if (reduced) journey.pointer.active = false;
+    journey.snap = true;
+    invalidate();
+  }, [reduced, invalidate]);
+  return <World terrain={terrain} canvas={canvas} reduced={reduced} onReady={onReady} />;
+}
+
+function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas: HTMLCanvasElement; reduced: boolean; onReady: () => void }) {
+  const { gl, size, invalidate } = useThree();
+  const camera = useThree((s) => s.camera) as PerspectiveCamera;
+  const t = journey.timeline;
+
+  const scene = useMemo(() => {
+    const tokens = readTokens();
+    const shared = createShared(tokens);
+    const towerEntry = t.entries[0]!;
+    const anchors = new Map<string, Anchor>();
+    for (const e of t.entries) anchors.set(e.entry.id, anchorOf(e.entry, terrain.raw));
+    const ta = anchors.get(towerEntry.entry.id)!;
+    const origin = new Vector3(ta.x, ta.ground, ta.z);
+
+    const land = structureMaterial(shared, tokens.land, { vertical: false, shade: false });
+    land.uniforms.uOrigin!.value.copy(origin);
+    const water = waterMaterial(shared, tokens.water);
+    water.uniforms.uOrigin!.value.copy(origin);
+    const points = pointsMaterial(shared);
+    points.uniforms.uOrigin!.value.copy(origin);
+
+    // Stop 0's terrain: the lab's warped mesh, built in the worker.
+    const m = terrain.intro;
+    const introGeo = new BufferGeometry();
+    introGeo.setAttribute('position', new BufferAttribute(m.position, 3));
+    introGeo.setAttribute('normal', new BufferAttribute(m.normal, 3, true));
+    introGeo.setAttribute('bary', new BufferAttribute(m.bary, 3));
+    introGeo.boundingSphere = new Sphere(new Vector3(m.sphere[0], m.sphere[1], m.sphere[2]), m.sphere[3]);
+    const pointsGeo = new BufferGeometry();
+    pointsGeo.setAttribute('position', new BufferAttribute(m.points!, 3));
+    pointsGeo.computeBoundingSphere();
+
+    const ctxFor = (e: TimelineEntry, previousExit?: Vector3): LandmarkContext => {
+      const a = anchors.get(e.entry.id)!;
+      return {
+        shared,
+        tokens,
+        anchor: new Vector3(a.x, a.ground, a.z),
+        groundAt: terrain.at,
+        toWorld: (lat, lon) => {
+          const p = toLocal(lat, lon);
+          return new Vector3(p.x, terrain.at(p.x, p.z), p.z);
+        },
+        previousExit,
+        emit: (name, detail) => journey.emit(name, { entry: e.entry.id, detail }),
+        terrain: { land, water, points },
+      };
+    };
+    const tower = createCabotTower(ctxFor(towerEntry));
+    const fog = new HarbourFog(camera, shared, tower.lamp.centre, tower.lamp.outward, tower.lamp.on);
+    const fogBank = new FogBank(shared);
+
+    const coarse = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700;
+    const g = gridOf(terrain.meta);
+    const tiles = new TerrainTiles(
+      (list) => terrain.worker.postMessage({ type: 'tiles', tiles: list } satisfies ToWorker),
+      land,
+      { x0: g.x0, z0: g.z0, sizeX: g.sizeX, sizeZ: g.sizeZ },
+      coarse,
+    );
+
+    const panels = new Map<string, { desktop: ReturnType<typeof resolveShot>; mobile: ReturnType<typeof resolveShot> }>();
+    for (const e of t.entries) {
+      const en = e.entry;
+      if (en.kind === 'stop' && en.panel) {
+        const a = anchors.get(en.id)!;
+        panels.set(en.id, { desktop: resolveShot(en.panel.desktop, a), mobile: resolveShot(en.panel.mobile, a) });
+      }
+    }
+    return {
+      tokens,
+      shared,
+      anchors,
+      land,
+      water,
+      points,
+      introGeo,
+      pointsGeo,
+      tower,
+      fog,
+      fogBank,
+      tiles,
+      panels,
+      ctxFor,
+      desktop: createCamera(t, anchors, false),
+      portrait: createCamera(t, anchors, true),
+    };
+  }, [terrain, camera, t]);
+
+  // Landmarks beyond the tower: loaded when the camera comes within one entry of them.
+  const loaded = useRef(new Map<string, Landmark | 'loading'>());
+  const group = useRef<Group>(null);
+  const loadAround = (index: number) => {
+    for (let i = Math.max(0, index - 1); i <= Math.min(t.entries.length - 1, index + 1); i++) {
+      const te = t.entries[i]!;
+      const id = te.entry.kind !== 'end' ? te.entry.landmark : undefined;
+      if (!id || id === 'cabot-tower' || loaded.current.has(te.entry.id)) continue;
+      loaded.current.set(te.entry.id, 'loading');
+      const prev = i > 0 ? landmarkOf(t.entries[i - 1]!.entry) : undefined;
+      LANDMARKS[id]()
+        .then((create) => {
+          const lm = create(scene.ctxFor(te, prev?.exit));
+          loaded.current.set(te.entry.id, lm);
+          group.current?.add(lm.root);
+          invalidate();
+        })
+        .catch((err) => console.warn('[journey] landmark failed to load', id, err));
+    }
+  };
+  const landmarkOf = (e: Built): Landmark | undefined => {
+    if (e.id === t.entries[0]!.entry.id) return scene.tower;
+    const l = loaded.current.get(e.id);
+    return l && l !== 'loading' ? l : undefined;
+  };
+
+  // Terrain tiles: once the outer heightmap is in (requested after the first frames).
+  const outerIn = useRef(false);
+  useEffect(() => {
+    const off = terrain.on((m) => {
+      if (m.type === 'outer') {
+        outerIn.current = true;
+        lastSelect.current.force = true;
+        invalidate();
+      } else if (m.type === 'tile') {
+        scene.tiles.receive(m.key, m.mesh, m.triangles);
+        invalidate();
+      }
+    });
+    return () => {
+      off();
+    };
+  }, [terrain, scene, invalidate]);
+
+  // Tokens refresh (debug accent buttons) and the demand-loop hook.
+  useEffect(() => {
+    journey.refreshTokens = () => {
+      applyTokens(scene.shared, readTokens());
+      invalidate();
+    };
+    journey.invalidate = invalidate;
+    return () => {
+      journey.refreshTokens = () => {};
+      journey.invalidate = () => {};
+    };
+  }, [scene, invalidate]);
+
+  useEffect(() => {
+    gl.info.autoReset = false;
+  }, [gl]);
+
+  // Picking: hover (cursor + the landmark's accent wire) and click → the stop's chapter.
+  const ray = useMemo(() => ({ caster: new Raycaster(), ndc: new Vector2(), hovered: '' as string, dirty: false }), []);
+  useEffect(() => {
+    const hit = (clientX: number, clientY: number): string => {
+      const r = canvas.getBoundingClientRect();
+      ray.ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+      ray.caster.setFromCamera(ray.ndc, camera);
+      const te = journey.timeline.entries.find((e) => journey.u >= e.start && journey.u < e.end);
+      if (!te || te.entry.kind !== 'stop' || te.entry.content.kind === 'intro') return '';
+      const lm = landmarkOf(te.entry);
+      if (!lm || !lm.picks.length || !lm.root.visible) return '';
+      return ray.caster.intersectObjects(lm.picks, false).length ? te.entry.id : '';
+    };
+    const move = () => {
+      ray.dirty = true;
+      invalidate();
+    };
+    const click = (e: MouseEvent) => {
+      const id = hit(e.clientX, e.clientY);
+      if (id) journey.openChapter(id);
+    };
+    const probe = () => {
+      if (!ray.dirty) return;
+      ray.dirty = false;
+      const id = journey.dialog ? '' : hit(journey.pointer.clientX, journey.pointer.clientY);
+      if (id !== ray.hovered) {
+        ray.hovered = id;
+        canvas.style.cursor = id ? 'pointer' : '';
+      }
+    };
+    window.addEventListener('pointermove', move, { passive: true });
+    canvas.addEventListener('click', click);
+    (ray as { probe?: () => void }).probe = probe;
+    return () => {
+      window.removeEventListener('pointermove', move);
+      canvas.removeEventListener('click', click);
+    };
+  }, [canvas, camera, ray, invalidate]);
+
+  const st = useRef({
+    u: journey.u,
+    index: -1,
+    mouse: { x: 0.5, y: 0.5, hole: 0 },
+    par: { x: 0, y: 0 },
+    frames: 0,
+    acc: 0,
+    readyFrames: 0,
+    ready: false,
+    panel: 0,
+    bank: 0,
+    /** The last panel framing, kept while the camera eases back out of it. */
+    lastPanel: undefined as undefined | { desktop: ReturnType<typeof resolveShot>; mobile: ReturnType<typeof resolveShot> },
+  });
+  const lastSelect = useRef({ x: Infinity, z: Infinity, index: -1, force: false });
+  const desired = useMemo(
+    () => ({ pos: new Vector3(), target: new Vector3(), right: new Vector3(), up: new Vector3(), focus: new Vector3() }),
+    [],
+  );
+  const introMesh = useRef<Mesh>(null);
+  const introPoints = useRef<Points>(null);
+
+  useFrame(() => gl.info.reset(), -1);
+
+  useFrame((state, dtRaw) => {
+    const s = st.current;
+    const sh = scene.shared;
+    const dt = Math.min(dtRaw, 1 / 20);
+    const now = state.clock.elapsedTime;
+
+    // Damp the camera independently of native scroll.
+    const target = journey.u;
+    if (journey.snap || reduced) {
+      s.u = target;
+      journey.snap = false;
+    } else s.u = MathUtils.damp(s.u, target, 4.5, dt);
+    const u = s.u;
+    const te = t.entries.find((e) => u < e.end) ?? t.entries[t.entries.length - 1]!;
+    if (te.index !== s.index) {
+      s.index = te.index;
+      loadAround(te.index);
+    }
+
+    // Camera on the path (portrait framing on tall screens), plus a small cursor parallax.
+    const aspect = size.width / size.height;
+    const path = aspect < 0.9 ? scene.portrait : scene.desktop;
+    let fov = path.sample(u, desired.pos, desired.target, terrain.at);
+    // The chapter panel's framing: the landmark moves into the clear part of the frame.
+    const open = journey.dialog?.kind === 'chapter' ? scene.panels.get(journey.dialog.entry ?? '') : undefined;
+    const k = reduced ? (open ? 1 : 0) : s.panel + ((open ? 1 : 0) - s.panel) * (1 - Math.exp(-dt * 2.4));
+    s.panel = k;
+    if (k > 0.001 && (open || s.lastPanel)) {
+      const p = open ?? s.lastPanel!;
+      const shot = aspect < 0.9 ? p.mobile : p.desktop;
+      if (open) s.lastPanel = open;
+      const e = k * k * (3 - 2 * k);
+      desired.pos.lerp(shot.pos, e);
+      desired.target.lerp(shot.target, e);
+      fov = MathUtils.lerp(fov, shot.fov, e);
+    }
+    const pointer = journey.pointer;
+    const pk = 1 - Math.exp(-dt * 2.2);
+    s.par.x += ((pointer.active && !reduced ? pointer.x : 0) - s.par.x) * pk;
+    s.par.y += ((pointer.active && !reduced ? pointer.y : 0) - s.par.y) * pk;
+    camera.position.copy(desired.pos);
+    camera.lookAt(desired.target);
+    if (!reduced) {
+      const a = scene.anchors.get(te.entry.id)!;
+      desired.focus.set(a.x, a.ground + 20, a.z);
+      const reach = Math.min(desired.pos.distanceTo(desired.focus) * 0.035, 22);
+      desired.right.setFromMatrixColumn(camera.matrix, 0);
+      desired.up.setFromMatrixColumn(camera.matrix, 1);
+      camera.position.addScaledVector(desired.right, s.par.x * reach).addScaledVector(desired.up, s.par.y * reach * 0.6);
+      camera.lookAt(desired.target);
+    }
+    // Portrait screens: widen the vertical FOV so the horizontal framing roughly matches
+    // a 16:10 desktop (capped, to avoid fisheye at very tall aspects). The lab's rule.
+    if (aspect < 1.6) {
+      const kk = 1.6 / Math.max(aspect, 0.78);
+      fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(fov) / 2) * kk));
+    }
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    camera.userData.height = size.height;
+
+    // Shared uniforms.
+    sh.uTime.value = reduced ? 12 : now;
+    gl.getDrawingBufferSize(sh.uResolution.value);
+    const mk = 1 - Math.exp(-dt * 3);
+    const mx = pointer.active ? pointer.x * 0.5 + 0.5 : s.mouse.x;
+    const my = pointer.active ? pointer.y * 0.5 + 0.5 : s.mouse.y;
+    s.mouse.x += (mx - s.mouse.x) * mk;
+    s.mouse.y += (my - s.mouse.y) * mk;
+    s.mouse.hole += ((pointer.active && !reduced ? 0.78 : 0) - s.mouse.hole) * (1 - Math.exp(-dt * 1.5));
+    sh.uMouse.value.set(s.mouse.x, s.mouse.y);
+    sh.uMouseHole.value = s.mouse.hole;
+    sh.uDrift.value.set(s.par.x * 0.35, -s.par.y * 0.2);
+    sh.uFogDensity.value = track(t.fog, u);
+
+    // The fog bank behind an open HUD dialog; the full-screen retune during a jump.
+    const bankTo = journey.dialog ? 1 : 0;
+    s.bank = reduced ? bankTo : s.bank + (bankTo - s.bank) * (1 - Math.exp(-dt * 3.2));
+    const side = size.width <= 640 || aspect < 0.9 ? 1 : 0;
+    scene.fogBank.set(s.bank, journey.retune, side, aspect);
+
+    // Hover probe (after the camera moved).
+    (ray as { probe?: () => void }).probe?.();
+
+    // Landmarks.
+    const settledBase = Math.abs(u - journey.u) < 3 && journey.retune === 0;
+    const frame = (e: TimelineEntry) => {
+      const approach = e.dwellStart > e.start ? MathUtils.clamp((u - e.start) / (e.dwellStart - e.start), 0, 1) : 1;
+      const dwell = MathUtils.clamp((u - e.dwellStart) / Math.max(1, e.end - e.dwellStart), 0, 1);
+      const active = u >= e.start && u < e.end;
+      return {
+        u,
+        entry: e,
+        approach,
+        dwell: u < e.dwellStart ? 0 : u >= e.end ? 1 : Math.min(dwell, 0.9999),
+        active,
+        settled: active && settledBase && u >= e.dwellStart + 10 && u <= e.end - 30,
+        time: now,
+        dt,
+        reduced,
+        hovered: ray.hovered === e.entry.id,
+        camera,
+        pixelRatio: gl.getPixelRatio(),
+      };
+    };
+    scene.tower.update(frame(t.entries[0]!));
+    for (const [id, lm] of loaded.current) {
+      if (lm === 'loading') continue;
+      const e = t.entries.find((x) => x.entry.id === id);
+      if (e) lm.update(frame(e));
+    }
+
+    // Terrain: the lab's mesh through the intro; the LOD tiles after it, once ready.
+    if (outerIn.current) {
+      const ls = lastSelect.current;
+      const moved = Math.hypot(camera.position.x - ls.x, camera.position.z - ls.z) > 60;
+      if (ls.force || ls.index !== te.index || moved) {
+        ls.force = false;
+        ls.index = te.index;
+        ls.x = camera.position.x;
+        ls.z = camera.position.z;
+        const foci: Focus[] = [];
+        for (let i = Math.max(0, te.index - 1); i <= Math.min(t.entries.length - 1, te.index + 1); i++) {
+          const en = t.entries[i]!.entry;
+          const a = scene.anchors.get(en.id)!;
+          const detail = en.kind !== 'end' ? en.detail : undefined;
+          foci.push({ x: a.x, z: a.z, spacing: detail === 'fine' ? 2 : 4 });
+        }
+        const lift = Math.max(0, camera.position.y - terrain.at(camera.position.x, camera.position.z) - 40);
+        foci.push({ x: camera.position.x, z: camera.position.z, spacing: 8, lift });
+        scene.tiles.select(foci);
+      }
+    }
+    const useTiles = scene.tiles.ready && u >= t.entries[0]!.end;
+    scene.tiles.group.visible = useTiles;
+    if (introMesh.current) introMesh.current.visible = !useTiles;
+    if (introPoints.current) introPoints.current.visible = !useTiles;
+    journey.stats.tiles = useTiles ? scene.tiles.group.children.length : 0;
+  });
+
+  // After the composer: stats, and the ready signal once real frames are on screen.
+  useFrame((_, dt) => {
+    const s = st.current;
+    const info = gl.info.render;
+    journey.stats.calls = info.calls;
+    journey.stats.triangles = info.triangles;
+    journey.stats.points = info.points;
+    journey.stats.dpr = gl.getPixelRatio();
+    s.frames++;
+    s.acc += dt;
+    if (s.acc >= 0.5) {
+      journey.stats.fps = s.frames / s.acc;
+      s.frames = 0;
+      s.acc = 0;
+    }
+    if (!s.ready && ++s.readyFrames >= 3) {
+      s.ready = true;
+      onReady();
+      // The rest of the city's terrain, now that the first screen is up.
+      const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 200));
+      idle(() => terrain.worker.postMessage({ type: 'outer' } satisfies ToWorker));
+    }
+    if (reduced && s.readyFrames < 3) invalidate();
+  }, 2);
+
+  return (
+    <>
+      <Sky shared={scene.shared} />
+      <mesh ref={introMesh} geometry={scene.introGeo} material={scene.land} frustumCulled={false} />
+      <points ref={introPoints} geometry={scene.pointsGeo} material={scene.points} frustumCulled={false} />
+      <primitive object={scene.tiles.group} />
+      <mesh rotation-x={-Math.PI / 2} position-y={0} material={scene.water} renderOrder={1}>
+        <planeGeometry args={[40000, 40000, 1, 1]} />
+      </mesh>
+      <primitive object={scene.tower.root} />
+      <group ref={group} />
+      <Atmosphere fog={scene.fog} bank={scene.fogBank} />
+      <Resize shared={scene.shared} size={size} />
+    </>
+  );
+}
+
+function Sky({ shared }: { shared: Shared }) {
+  const geo = useMemo(() => new SphereGeometry(1, 32, 16), []);
+  const mat = useMemo(() => skyMaterial(shared), [shared]);
+  return <mesh geometry={geo} material={mat} frustumCulled={false} renderOrder={-1} />;
+}
+
+/** Keeps uResolution right under demand rendering too. */
+function Resize({ shared, size }: { shared: Shared; size: { width: number; height: number } }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    gl.getDrawingBufferSize(shared.uResolution.value);
+  }, [gl, shared, size]);
+  return null;
+}
+
+/** The lab's post stack, with the fog bank composited alongside the harbour fog. */
+function Atmosphere({ fog, bank }: { fog: HarbourFog; bank: FogBank }) {
+  const { gl, scene, camera, size } = useThree();
+  const ref = useRef<EffectComposer | null>(null);
+  useEffect(() => {
+    const composer = new EffectComposer(gl, { multisampling: 0, frameBufferType: HalfFloatType });
+    const bloom = new BloomEffect({
+      mipmapBlur: true,
+      luminanceThreshold: 1,
+      luminanceSmoothing: 0.2,
+      intensity: 0.85,
+      radius: 0.72,
+      levels: 6,
+    });
+    const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY });
+    grain.blendMode.opacity.value = 0.05;
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new EffectPass(camera, fog, bank));
+    composer.addPass(
+      new EffectPass(
+        camera,
+        bloom,
+        new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL }),
+        new VignetteEffect({ offset: 0.28, darkness: 0.7 }),
+        grain,
+      ),
+    );
+    ref.current = composer;
+    return () => {
+      ref.current = null;
+      composer.dispose();
+    };
+  }, [gl, scene, camera, fog, bank]);
+  useEffect(() => {
+    ref.current?.setSize(size.width, size.height);
+  }, [size]);
+  useFrame((_, dt) => ref.current?.render(dt), 1);
+  return null;
+}

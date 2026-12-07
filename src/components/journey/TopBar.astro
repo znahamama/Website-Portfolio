@@ -1,0 +1,47 @@
+---
+/**
+ * The floating top bar (no band): name, [ Map ], [ List ], Résumé ↗, and the
+ * TRANSMISSION readout (decorative). At the lab HUD's corner positions and type.
+ * On /list/, [ Map ] links back to the journey and opens the map there.
+ */
+import { getContent } from '../../lib/content';
+import { withBase } from '../../lib/url';
+
+interface Props {
+  mode: 'home' | 'list';
+}
+const { mode } = Astro.props;
+const { site } = await getContent();
+const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
+---
+
+<header class="topbar">
+  <a class="act home" href={withBase('')} data-to-top={mode === 'home' ? '' : undefined}>{site.name}</a>
+  <nav aria-label="Main">
+    {
+      mode === 'home' ? (
+        <button type="button" class="act" data-open-map aria-haspopup="dialog" aria-controls="route-map">
+          <span class="b">[</span>&nbsp;Map&nbsp;<span class="b">]</span>
+        </button>
+      ) : (
+        <a class="act" href={withBase('#map')}>
+          <span class="b">[</span>&nbsp;Map&nbsp;<span class="b">]</span>
+        </a>
+      )
+    }
+    <a class="act" href={withBase('list/')} aria-current={mode === 'list' ? 'page' : undefined}>
+      <span class="b">[</span>&nbsp;List&nbsp;<span class="b">]</span>
+    </a>
+    <a class="act" href={resume} rel="noopener">Résumé&nbsp;<span aria-hidden="true">↗</span></a>
+    {
+      mode === 'home' && (
+        <span class="mono transmission--bar" aria-hidden="true">
+          Transmission <span data-progress-text>000</span>
+          <span class="progress-track">
+            <span class="progress-fill" />
+          </span>
+        </span>
+      )
+    }
+  </nav>
+</header>

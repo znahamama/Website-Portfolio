@@ -6,6 +6,7 @@
 import type { ImageMetadata } from 'astro';
 import { getCollection, getEntry, type CollectionEntry } from 'astro:content';
 import type { HouseColor } from './palette';
+import { ROUTE } from '../journey/route';
 
 export type Project = CollectionEntry<'projects'>;
 export type Experience = CollectionEntry<'experience'>;
@@ -98,6 +99,15 @@ async function load(): Promise<Content> {
   for (const e of experienceEntries) {
     const ref = e.data.relatedProject;
     if (ref && !projectIds.has(ref.id)) problems.push(`experience/${e.id}: relatedProject "${ref.id}" is not a project`);
+  }
+
+  // The journey (src/journey/route.ts) opens content by id: every one must exist.
+  const experienceIds = new Set(experienceEntries.map((e) => e.id));
+  for (const r of ROUTE) {
+    const c = r.content;
+    if (c.kind === 'project' && !projectIds.has(c.slug)) problems.push(`journey/route.ts: ${r.id} opens unknown project "${c.slug}"`);
+    if (c.kind === 'experience')
+      for (const id of c.ids) if (!experienceIds.has(id)) problems.push(`journey/route.ts: ${r.id} opens unknown experience "${id}"`);
   }
 
   if (problems.length > 0 || !siteEntry) {
