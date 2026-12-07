@@ -158,7 +158,7 @@ void main() {
   vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));
   if (dot(N, V) < 0.0) N = -N;
   #ifndef VERTICAL
-  N = normalize(mix(N,normalize(vGrade),0.80));
+  N = normalize(mix(N,normalize(vGrade),0.45));
   #endif
   float diff = max(dot(N, uLightDir), 0.0);
   float hemi = 0.5 + 0.5 * N.y;
@@ -174,7 +174,7 @@ void main() {
   vec2 inside = smoothstep(vec2(0.015) - aa * 0.5, vec2(0.045) + aa * 0.5, joint);
   float detail = (1.0 - smoothstep(0.28, 0.8, max(aa.x, aa.y))) * (1.0 - abs(N.y));
   base *= 1.0 + detail * smoothstep(0.62, 0.7, vShade) *
-    (0.07 * (hash13(vec3(floor(stone), 4.0)) - 0.5) - 0.25 * (1.0 - inside.x * inside.y));
+    (0.04 * (hash13(vec3(floor(stone), 4.0)) - 0.5) - 0.12 * (1.0 - inside.x * inside.y));
   #else
   // Terrain: steep faces read as darker rock, high ground slightly lighter.
   base *= mix(0.62, 1.0, smoothstep(0.55, 0.9, N.y)) * (0.85 + 0.3 * smoothstep(0.0, 180.0, wp.y));
@@ -184,8 +184,8 @@ void main() {
 
   #ifdef VERTICAL
   lit += uWire * line * 0.16 * (0.4 + diff);
+  lit += mix(uHaze, uWire, 0.4) * 0.22 * pow(1.0 - max(dot(N, V), 0.0), 3.0) * (0.35 + 0.65 * smoothstep(-0.2, 0.8, N.y));
   #else
-  lit += base * (0.16 + 0.12 * hemi);
   // Footprint in the tower's local frame (12 degrees west of north).
   vec2 local = mat2(0.97815, -0.20791, 0.20791, 0.97815) * (wp.xz - uOrigin.xz);
   float block = length(max(abs(local) - vec2(5.2,4.6), 0.0));
@@ -195,13 +195,18 @@ void main() {
   if (uContours > 0.0 && wp.y > 2.0) {
     float cy = wp.y / 10.0;
     float c = abs(fract(cy - 0.5) - 0.5) / max(fwidth(cy), 1e-4);
-    lit += uWire * 0.045 * uContours * (1.0 - smoothstep(0.0, 1.2, c));
+    lit += uWire * 0.14 * uContours * (1.0 - smoothstep(0.0, 1.2, c)) * (1.0 - smoothstep(1500.0, 4500.0, dist));
   }
 
   // Unbuilt faces take the sky colour: invisible against it, but they hide the back lines.
   vec3 face = mix(sky, lit, max(0.22 * scanned, solid));
-  vec3 wire = mix(uWire, uWire * 0.25 + lit * 0.4, solid);
-  float wireAmt = line * drawn * mix(0.75, 0.032, solid);
+  #ifdef VERTICAL
+  vec3 wire = mix(uWire, uWire * 0.5 + lit * 0.4, solid);
+  float wireAmt = line * drawn * mix(0.75, 0.2, solid);
+  #else
+  vec3 wire = mix(uWire, uWire * 0.9 + lit * 0.2, solid);
+  float wireAmt = line * drawn * mix(0.75, 0.22 * (1.0 - smoothstep(0.07, 0.2, fwidth(m))) * (1.0 - smoothstep(1800.0, 5000.0, dist)), solid);
+  #endif
   vec3 col = mix(face, wire, wireAmt);
   col += uWire * front * drawn * 0.85 * (1.0 - solid);
 
@@ -450,16 +455,17 @@ export function waveMaterial(shared: Shared) {
         for (int i = 0; i < 3; i++) {
           // Three onsets two dot lengths apart; three silent units after dot three.
           float age = mod(uPhase - float(i) * 0.64 + 2.56, 2.56);
-          float behind = (140.0 + age * SPEED) - r;   // > 0 behind the front
+          // Arcs arrive from the horizon (Poldhu) and roll in toward the hill.
+          float behind = r - (1500.0 - age * SPEED);  // > 0 behind the front (farther out)
           float w = behind > 0.0 ? 1.3 * px : 0.6 * px;
           float edge = exp(-(behind * behind) / (w * w));
-          float tail = behind > 0.0 ? 0.1 * exp(-behind / (9.0 * px)) : 0.0;
+          float tail = behind > 0.0 ? 0.22 * exp(-behind / (14.0 * px)) : 0.0;
           float envelope = smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(1.5, 2.4, age));
           sum += (edge + tail) * envelope;
         }
         // Fade in off the shore and out towards the horizon.
         float reach = smoothstep(150.0, 380.0, r) * (1.0 - smoothstep(900.0, 1500.0, r));
-        gl_FragColor = vec4(uAccent * (sum * cone * reach * uStrength * 0.38), 1.0);
+        gl_FragColor = vec4(uAccent * (sum * cone * reach * uStrength * 0.6), 1.0);
       }`,
     transparent: true,
     depthWrite: false,

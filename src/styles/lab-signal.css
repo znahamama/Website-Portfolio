@@ -7,8 +7,8 @@
   --signal-ink: #08090b;        /* page and sky zenith */
   --signal-fog: #2c3035;        /* fog at the horizon */
   --signal-haze: #555b62;       /* fog lit from behind, near the horizon line */
-  --signal-land: #626971;       /* solid terrain */
-  --signal-stone: #c4c9ce;      /* tower */
+  --signal-land: #3a3e43;       /* solid terrain */
+  --signal-stone: #66625c;      /* tower */
   --signal-water: #050607;
   --signal-wire: #b8bec5;       /* wireframe and points */
   --signal-paper: #e7e5e0;      /* text */

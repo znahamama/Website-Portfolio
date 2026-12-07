@@ -151,9 +151,9 @@ function track(stops: [number, number][], p: number) {
   return stops[stops.length - 1]![1];
 }
 const FOG: [number, number][] = [
-  [0, 0.0017],
-  [0.12, 0.004],
-  [0.2, 0.0065],
+  [0, 0.0010],
+  [0.12, 0.0020],
+  [0.2, 0.0026],
   [0.5, 0.00027],
   [0.8, 0.00015],
   [1, 0],
@@ -456,7 +456,7 @@ function Atmosphere({ fog }: { fog: HarbourFog }) {
         camera,
         bloom,
         new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL }),
-        new VignetteEffect({ offset: 0.28, darkness: 0.55 }),
+        new VignetteEffect({ offset: 0.28, darkness: 0.7 }),
         grain,
       ),
     );

@@ -38,7 +38,7 @@ function noiseVolume() {
 const march = /* glsl */ `
   uniform sampler2D sceneDepth;
   uniform highp sampler3D field;
-  uniform vec3 eye, lamp, outward, uHaze, uFog, uAccent;
+  uniform vec3 eye, lamp, outward, uHaze, uFog, uInk, uAccent;
   uniform mat4 inverseProjection, cameraWorld;
   uniform float uTime, uFogDensity, uMouseHole, lampOn;
   uniform vec2 uMouse, uResolution;
@@ -51,7 +51,8 @@ const march = /* glsl */ `
     vec2 cursor = (vUv - uMouse) * vec2(uResolution.x / uResolution.y, 1.0);
     float density = uFogDensity * (1.0 - uMouseHole * exp(-dot(cursor,cursor) / 0.025));
     vec3 drift = uTime * vec3(0.00035,0.00009,-0.00018);
-    vec3 sky = mix(uHaze * 1.22, uFog, smoothstep(0.0,0.65,ray.y));
+    vec3 sky = mix(uHaze * 0.8, uFog, smoothstep(0.0,0.2,ray.y));
+    sky = mix(sky, uInk, smoothstep(0.1,0.7,ray.y));
     float trans = 1.0;
     vec3 light = vec3(0.0);
     float start = 0.0;
@@ -80,7 +81,8 @@ const march = /* glsl */ `
     float chord = min(12.0, 1.77 * radius * inversesqrt(across));
     float visible = smoothstep(-radius,radius,end-nearBeam) * step(0.0,nearBeam);
     float beam = exp(-dot(miss,miss)/(radius*radius) - along/12.0);
-    light += uAccent * lampOn * density * chord * visible * beam * 16.0 * exp(-density * max(0.0,nearBeam));
+    float beamDensity = max(density, 0.0032 * (1.0 - uMouseHole * exp(-dot(cursor,cursor) / 0.025)));
+    light += uAccent * lampOn * beamDensity * chord * visible * beam * 28.0 * exp(-beamDensity * max(0.0,nearBeam));
     gl_FragColor = vec4(light,trans);
   }
 `;
