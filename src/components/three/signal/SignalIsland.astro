@@ -1,0 +1,103 @@
+---
+import { BEATS } from './state';
+import type { TerrainMeta } from './terrain';
+interface Props {
+  terrainUrl: string;
+  terrainMeta: TerrainMeta;
+  stillSrc: string;
+  label: string;
+}
+const {terrainUrl, terrainMeta, stillSrc, label} = Astro.props;
+---
+<div class="stage" role="img" aria-label={label} data-terrain={terrainUrl} data-meta={JSON.stringify(terrainMeta)}>
+  <img src={stillSrc} alt="" decoding="async" />
+  <canvas style="position:absolute;inset:0;visibility:hidden"></canvas>
+</div>
+<div class="loader" data-done="false" role="status" aria-live="polite">
+  <div><p class="mono" style="margin:0"><span class="accent">●</span> Receiving… <span data-loaded>000%</span></p>
+    <div class="loader-line"><span></span></div></div>
+</div>
+<div class="debug mono" hidden>
+  <label>progress <output>0.00</output><input type="range" min="0" max="1" step="0.005" value="0" /></label>
+  <div>{BEATS.map(b => <button type="button" data-jump={b}>{b.toFixed(1)}</button>)}</div>
+  <div>{['amber','lime','cyan'].map(a => <button type="button" data-accent={a}>{a}</button>)}</div>
+  <pre style="margin:0.5rem 0 0;font:inherit;text-transform:none"></pre>
+</div>
+<script>
+  // Dev only: this page has no React island, so Astro doesn't add React Fast
+  // Refresh's preamble, and the lazy .tsx scene would throw "can't detect
+  // preamble". The virtual module is empty in production builds.
+  import '@vitejs/plugin-react/preamble';
+  import { initialProgressFromUrl, motionForced, signal } from './state';
+  const stage = document.querySelector<HTMLElement>('.stage')!;
+  const canvas = stage.querySelector('canvas')!;
+  const loader = document.querySelector<HTMLElement>('.loader')!;
+  const panel = document.querySelector<HTMLElement>('.debug')!;
+  const params = new URLSearchParams(location.search);
+  const done = () => {
+    loader.dataset.done = 'true';
+    loader.setAttribute('aria-hidden','true');
+  };
+  const fallback = (error: unknown) => {
+    console.warn('[signal] Using the still image',error);
+    canvas.style.visibility = 'hidden';
+    stage.querySelector('img')!.hidden = false;
+    document.documentElement.classList.remove('js-motion');
+    done();
+  };
+  const gl = canvas.getContext('webgl2',{alpha:true, antialias:false, stencil:false, powerPreference:'high-performance'});
+  if (gl) {
+    const pointer = window.matchMedia('(pointer:fine)');
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const forced = motionForced();
+    window.addEventListener('pointermove', e => {
+      // No cursor parallax or fog hole under reduced motion (unless ?motion=on).
+      if (!pointer.matches || e.pointerType !== 'mouse' || (reduce.matches && !forced)) return;
+      signal.pointer.x = 2 * e.clientX / innerWidth - 1;
+      signal.pointer.y = 1 - 2 * e.clientY / innerHeight;
+      signal.pointer.active = true;
+    }, {passive:true});
+    document.documentElement.addEventListener('pointerleave', () => signal.pointer.active = false);
+    canvas.addEventListener('webglcontextlost',fallback);
+    import('./SignalScene').then(({ mountSignal }) => mountSignal(canvas, gl, {
+      terrainUrl:stage.dataset.terrain!, meta:JSON.parse(stage.dataset.meta!), initialP:initialProgressFromUrl(),
+      onLoadProgress(f) {
+        loader.querySelector('[data-loaded]')!.textContent = String(Math.round(f*100)).padStart(3,'0')+'%';
+        loader.querySelector<HTMLElement>('.loader-line span')!.style.transform = 'scaleX('+f+')';
+      },
+      onReady() {
+        stage.querySelector('img')!.hidden = true;
+        canvas.style.visibility = 'visible';
+        done();
+      },
+      onError:fallback,
+    })).catch(fallback);
+    if (params.has('debug')) {
+      panel.hidden = false;
+      const range = panel.querySelector('input')!;
+      const go = (p:number) => { signal.scrollTo(p,true); signal.snap = true; signal.invalidate(); };
+      range.oninput = () => go(range.valueAsNumber);
+      panel.onclick = (e) => {
+        const data = (e.target as HTMLElement).closest('button')?.dataset;
+        if (data?.jump !== undefined) go(Number(data.jump));
+        if (data?.accent) {
+          document.documentElement.style.setProperty('--signal-accent','var(--signal-accent-'+data.accent+')');
+          const url = new URL(location.href);
+          url.searchParams.set('accent',data.accent);
+          history.replaceState(null,'',url);
+          signal.refreshTokens();
+        }
+      };
+      setInterval(() => {
+        const s = signal.stats;
+        range.value = String(signal.progress);
+        panel.querySelector('output')!.value = signal.progress.toFixed(2);
+        panel.querySelector('pre')!.textContent = [
+          'fps   '+s.fps.toFixed(0), 'calls '+s.calls, 'tris  '+s.triangles.toLocaleString('en'),
+          'pts   '+s.points.toLocaleString('en'), 'dpr   '+s.dpr.toFixed(2), 'p     '+signal.progress.toFixed(3),
+          'motion '+(s.forced ? 'forced' : s.reduced ? 'reduced' : 'full'), 'loop  '+s.frameloop
+        ].join('\n');
+      },200);
+    }
+  } else fallback('WebGL unavailable');
+</script>

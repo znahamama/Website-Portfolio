@@ -91,7 +91,7 @@ export async function loadHeightfield(url: string, meta: TerrainMeta, onProgress
 }
 
 /** Grid warp: denser near the tower (s = 0), coarser at the edges. f(±1) = ±1. */
-const warp = (s: number) => s * (0.22 + 0.78 * Math.abs(s) ** 1.5);
+const warp = (s: number) => s * (0.14 + 0.86 * Math.abs(s) ** 1.85);
 
 /**
  * Non-indexed terrain mesh with a barycentric attribute (for the single-pass
@@ -131,12 +131,32 @@ export function buildTerrainGeometry(hf: Heightfield, segX: number, segZ: number
   const tris = segX * segZ * 2;
   const pos = new Float32Array(tris * 9);
   const bary = new Float32Array(tris * 9);
+  // Interpolate the measured grade across triangle boundaries. Keep some face
+  // lighting in the shader so the ridgelines retain their low-poly character.
+  const grade = new Float32Array(grid.length * 3);
+  for (let j = 0; j <= segZ; j++) {
+    for (let i = 0; i <= segX; i++) {
+      const left = Math.max(0,i-1), right = Math.min(segX,i+1);
+      const top = Math.max(0,j-1), bottom = Math.min(segZ,j+1);
+      const stride = segX+1;
+      const gx = (grid[j*stride+left]! - grid[j*stride+right]!) / (xs[right]! - xs[left]!);
+      const gz = (grid[top*stride+i]! - grid[bottom*stride+i]!) / (zs[bottom]! - zs[top]!);
+      const len = Math.hypot(gx,1,gz);
+      const n = 3*(j*stride+i);
+      grade[n] = gx/len; grade[n+1] = 1/len; grade[n+2] = gz/len;
+    }
+  }
+  const normals = new Int8Array(tris * 9);
   const B = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   let o = 0;
   const put = (i: number, j: number) => {
     pos[o] = xs[i]!;
     pos[o + 1] = grid[j * (segX + 1) + i]!;
     pos[o + 2] = zs[j]!;
+    const n = 3*(j*(segX+1)+i);
+    normals[o] = Math.round(127*grade[n]!);
+    normals[o+1] = Math.round(127*grade[n+1]!);
+    normals[o+2] = Math.round(127*grade[n+2]!);
     o += 3;
   };
   let t = 0;
@@ -155,6 +175,7 @@ export function buildTerrainGeometry(hf: Heightfield, segX: number, segZ: number
     }
   const geo = new BufferGeometry();
   geo.setAttribute('position', new BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new BufferAttribute(normals,3,true));
   geo.setAttribute('bary', new BufferAttribute(bary, 3));
   geo.computeBoundingSphere();
 

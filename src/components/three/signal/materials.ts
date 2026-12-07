@@ -4,7 +4,9 @@ import {
   Color,
   DoubleSide,
   FrontSide,
+  MathUtils,
   ShaderMaterial,
+  Uniform,
   Vector2,
   Vector3,
   type IUniform,
@@ -24,7 +26,7 @@ export function createShared(t: Tokens) {
     uWire: { value: t.wire.clone() },
     uAccent: { value: t.accent.clone() },
     uLightDir: { value: new Vector3(0.62, 0.32, 0.42).normalize() },
-    uFogDensity: { value: 0.002 },
+    uFogDensity: new Uniform(0.002),
     uFogFloor: { value: 140 },
     uResolution: { value: new Vector2(1, 1) },
     uMouse: { value: new Vector2(0.5, 0.5) },
@@ -74,27 +76,7 @@ vec3 skyColor(vec3 dir) {
   return c;
 }
 
-// Cursor: a soft clearing in screen space, eased on the CPU.
-float mouseClearing() {
-  vec2 uv = gl_FragCoord.xy / uResolution;
-  vec2 d = (uv - uMouse) * vec2(uResolution.x / uResolution.y, 1.0);
-  return uMouseHole * exp(-dot(d, d) / 0.045);
-}
 
-// Low fog is lit: it glows lighter than the sky behind it, so the hill reads as a mass in fog.
-vec3 fogTint(vec3 sky, vec3 wp) {
-  float low = exp(-max(wp.y, 0.0) / (uFogFloor * 0.9));
-  return mix(sky, uHaze * 1.08, 0.7 * low);
-}
-
-float fogAmount(vec3 wp, float dist) {
-  vec3 q = wp * 0.0035 + vec3(uDrift.x + uTime * 0.018, uTime * 0.006, uDrift.y + uTime * 0.009);
-  float n = vnoise(q) * 0.65 + vnoise(q * 2.7) * 0.35;
-  float dens = uFogDensity * (0.55 + 0.9 * n);
-  dens *= 0.6 + 1.2 * exp(-max(wp.y, 0.0) / uFogFloor); // heavier near the sea
-  dens *= 1.0 - mouseClearing();
-  return 1.0 - exp(-pow(dens * dist, 1.35));
-}
 `;
 
 /* ───────────── Structure: terrain + tower, wireframe → solid in one pass ───────────── */
@@ -105,10 +87,16 @@ attribute vec3 bary;
 attribute float shade;
 #endif
 varying vec3 vBary;
+#ifndef VERTICAL
+varying vec3 vGrade;
+#endif
 varying vec3 vWorld;
 varying float vShade;
 void main() {
   vBary = bary;
+  #ifndef VERTICAL
+  vGrade = normal;
+  #endif
   #ifdef USE_SHADE
   vShade = shade;
   #else
@@ -126,11 +114,15 @@ uniform vec3 uBase;
 uniform vec3 uOrigin;      // build/draw origin (tower foot)
 uniform float uDraw;       // draw-in front (metres along the axis)
 uniform float uBuild;      // solid front (metres along the axis)
+uniform float uScan;
 uniform float uSoft;       // width of the transition (metres)
 uniform float uNoiseAmp;   // irregularity of the fronts (metres)
 uniform float uLineWidth;  // pixels
 uniform float uContours;   // 0..1
 varying vec3 vBary;
+#ifndef VERTICAL
+varying vec3 vGrade;
+#endif
 varying vec3 vWorld;
 varying float vShade;
 
@@ -149,7 +141,9 @@ void main() {
   // Build: faces fill in behind a second front.
   float buildEdge = uBuild - axis - n;
   float solid = smoothstep(0.0, uSoft, buildEdge);
-  float front = exp(-abs(buildEdge) / (uSoft * 0.35)) * step(0.001, uBuild) * (1.0 - solid * 0.6);
+  float scanEdge = uScan - axis - n;
+  float front = exp(-abs(scanEdge) / (uSoft * 0.85)) * step(0.0, uScan);
+  float scanned = smoothstep(0.0, uSoft, scanEdge);
 
   // Single-pass wireframe from barycentrics, constant pixel width.
   float m = min(min(vBary.x, vBary.y), vBary.z);
@@ -163,16 +157,41 @@ void main() {
   // Flat-shaded, soft light.
   vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));
   if (dot(N, V) < 0.0) N = -N;
+  #ifndef VERTICAL
+  N = normalize(mix(N,normalize(vGrade),0.80));
+  #endif
   float diff = max(dot(N, uLightDir), 0.0);
   float hemi = 0.5 + 0.5 * N.y;
   vec3 base = uBase * vShade;
-  #ifndef VERTICAL
+  #ifdef VERTICAL
+  // Project onto the wall tangent so the courses also follow the octagon.
+  vec2 tangent = normalize(vec2(N.z, -N.x) + vec2(1e-6));
+  float row = axis / 0.39;
+  float along = dot(wp.xz, tangent) / 0.85;
+  vec2 stone = vec2(along + 0.5 * mod(floor(row), 2.0), row);
+  vec2 joint = 0.5 - abs(fract(stone) - 0.5);
+  vec2 aa = max(fwidth(vec2(along,row)), vec2(0.001));
+  vec2 inside = smoothstep(vec2(0.015) - aa * 0.5, vec2(0.045) + aa * 0.5, joint);
+  float detail = (1.0 - smoothstep(0.28, 0.8, max(aa.x, aa.y))) * (1.0 - abs(N.y));
+  base *= 1.0 + detail * smoothstep(0.62, 0.7, vShade) *
+    (0.07 * (hash13(vec3(floor(stone), 4.0)) - 0.5) - 0.25 * (1.0 - inside.x * inside.y));
+  #else
   // Terrain: steep faces read as darker rock, high ground slightly lighter.
   base *= mix(0.62, 1.0, smoothstep(0.55, 0.9, N.y)) * (0.85 + 0.3 * smoothstep(0.0, 180.0, wp.y));
   #endif
   vec3 lit = base * (0.1 + 0.2 * hemi + 1.15 * diff);
   lit += uHaze * 0.1 * pow(1.0 - max(dot(N, V), 0.0), 3.0); // fog wrap on silhouettes
 
+  #ifdef VERTICAL
+  lit += uWire * line * 0.16 * (0.4 + diff);
+  #else
+  lit += base * (0.16 + 0.12 * hemi);
+  // Footprint in the tower's local frame (12 degrees west of north).
+  vec2 local = mat2(0.97815, -0.20791, 0.20791, 0.97815) * (wp.xz - uOrigin.xz);
+  float block = length(max(abs(local) - vec2(5.2,4.6), 0.0));
+  float turret = max(0.0, length(local - vec2(4.4,3.8)) - 2.85);
+  lit *= 1.0 - 0.44 * exp(-min(block, turret) / 1.6);
+  #endif
   if (uContours > 0.0 && wp.y > 2.0) {
     float cy = wp.y / 10.0;
     float c = abs(fract(cy - 0.5) - 0.5) / max(fwidth(cy), 1e-4);
@@ -180,14 +199,12 @@ void main() {
   }
 
   // Unbuilt faces take the sky colour: invisible against it, but they hide the back lines.
-  vec3 face = mix(sky, lit, solid);
+  vec3 face = mix(sky, lit, max(0.22 * scanned, solid));
   vec3 wire = mix(uWire, uWire * 0.25 + lit * 0.4, solid);
-  float wireAmt = line * drawn * mix(0.75, 0.14, solid);
+  float wireAmt = line * drawn * mix(0.75, 0.032, solid);
   vec3 col = mix(face, wire, wireAmt);
-  col += mix(uWire, uAccent, 0.35) * front * drawn * 0.55;
+  col += uWire * front * drawn * 0.85 * (1.0 - solid);
 
-  float f = fogAmount(wp, dist);
-  col = mix(col, fogTint(sky, wp), f * mix(0.92, 1.0, solid)); // wires cut through a little more fog
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -201,6 +218,7 @@ export function structureMaterial(shared: Shared, base: Color, opts: { vertical:
       uOrigin: { value: new Vector3() },
       uDraw: { value: 0 },
       uBuild: { value: 0 },
+      uScan: { value: -1 },
       uSoft: { value: opts.vertical ? 1.6 : 70 },
       uNoiseAmp: { value: opts.vertical ? 1.2 : 90 },
       uLineWidth: { value: 1.15 },
@@ -296,8 +314,6 @@ export function waterMaterial(shared: Shared, water: Color) {
 
         vec3 col = mix(sky, solidCol, solid);
         col = mix(col, uWire, grid * 0.22 * (1.0 - solid));
-        float f = fogAmount(wp, dist);
-        col = mix(col, fogTint(sky, wp), f);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -341,7 +357,7 @@ export function pointsMaterial(shared: Shared) {
         float drawn = smoothstep(0.0, 60.0, uDraw - r - n);
         float solid = smoothstep(0.0, 70.0, uBuild - r - n);
         float dist = length(cameraPosition - vWorld);
-        float a = drawn * (1.0 - solid) * (1.0 - fogAmount(vWorld, dist) * 0.85);
+        float a = drawn * (1.0 - solid);
         if (a < 0.01) discard;
         gl_FragColor = vec4(uWire * a * 0.75, 1.0);
         #include <colorspace_fragment>
@@ -376,9 +392,7 @@ export function windowMaterial(shared: Shared) {
         // Mullion: a darker vertical bar down the middle.
         float mull = smoothstep(0.035, 0.06, abs(vUv.x - 0.5));
         float flick = 0.94 + 0.06 * vnoise(vec3(uTime * 3.0, 0.0, 0.0));
-        vec3 c = uAccent * (0.25 + 5.5 * uOn * flick) * mix(0.35, 1.0, mull);
-        float f = fogAmount(vWorld, dist);
-        c = mix(c, skyColor(normalize(vWorld - cameraPosition)), f * 0.85);
+        vec3 c = mix(uFog * 0.14, uAccent * (5.5 * flick), uOn) * mix(0.35, 1.0, mull);
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -386,84 +400,73 @@ export function windowMaterial(shared: Shared) {
   });
 }
 
-/* ───────────── The signal: rings on the sea + an arc east over the Atlantic ───────────── */
+/**
+ * Bearing of the signal cone: the great-circle initial bearing from Signal Hill
+ * (47.57° N, 52.68° W) to Poldhu, Cornwall (50.03° N, 5.26° W) is about 67.5°,
+ * i.e. 22.5° north of east. Radians from +x (east) towards -z (north).
+ */
+export const SIGNAL_BEARING = MathUtils.degToRad(22.5);
+/** Half-angle of the cone. */
+export const SIGNAL_HALF_ANGLE = MathUtils.degToRad(26);
 
-export function ringsMaterial(shared: Shared) {
+/**
+ * The Morse "S" as wavefronts on the sea: a flat sector lying on the water,
+ * opening towards Cornwall. Each dot is a thin arc that rolls out over the water
+ * towards the horizon. Only a narrow leading edge glows, with a faint tail behind.
+ * Kept under the bloom threshold, so it reads as a trace, not a light source.
+ */
+export function waveMaterial(shared: Shared) {
   return new ShaderMaterial({
-    uniforms: { ...shared, uOrigin: { value: new Vector3() }, uT: { value: 0 } },
+    uniforms: {
+      uAccent: shared.uAccent,
+      uStrength: { value: 0 },
+      uPhase: { value: 0 },
+      uCentre: { value: new Vector2() },
+      uBearing: { value: SIGNAL_BEARING },
+      uHalf: { value: SIGNAL_HALF_ANGLE },
+    },
     vertexShader: /* glsl */ `
-      varying vec3 vWorld;
+      varying vec2 vXZ;
       void main() {
         vec4 w = modelMatrix * vec4(position, 1.0);
-        vWorld = w.xyz;
+        vXZ = w.xz;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
-      ${COMMON}
-      uniform vec3 uOrigin;
-      uniform float uT;
-      varying vec3 vWorld;
+      uniform vec3 uAccent;
+      uniform vec2 uCentre;
+      uniform float uStrength, uPhase, uBearing, uHalf;
+      varying vec2 vXZ;
+      const float SPEED = 520.0;   // metres per second of story time
       void main() {
-        if (uT <= 0.0 || uT >= 1.0) discard;
-        vec2 d = vWorld.xz - uOrigin.xz;
+        vec2 d = vXZ - uCentre;
         float r = length(d);
-        float east = smoothstep(0.25, 0.8, d.x / max(r, 1.0)); // a cone opening east
-        float a = 0.0;
+        // Angle from the cone axis; world -z is north.
+        float a = abs(atan(-d.y, d.x) - uBearing);
+        float cone = 1.0 - smoothstep(0.25 * uHalf, uHalf, a);
+        // About one screen pixel in metres at this point of the sea.
+        float px = max(fwidth(r), 0.25);
+        float sum = 0.0;
         for (int i = 0; i < 3; i++) {
-          float t = uT * 1.25 - float(i) * 0.11;
-          if (t <= 0.0) continue;
-          float R = t * 4200.0;
-          float w = 1.5 + R * 0.0025;
-          a += exp(-pow((r - R) / w, 2.0)) * (1.0 - smoothstep(0.55, 1.0, t)) * (1.0 - float(i) * 0.28);
+          // Three onsets two dot lengths apart; three silent units after dot three.
+          float age = mod(uPhase - float(i) * 0.64 + 2.56, 2.56);
+          float behind = (140.0 + age * SPEED) - r;   // > 0 behind the front
+          float w = behind > 0.0 ? 1.3 * px : 0.6 * px;
+          float edge = exp(-(behind * behind) / (w * w));
+          float tail = behind > 0.0 ? 0.1 * exp(-behind / (9.0 * px)) : 0.0;
+          float envelope = smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(1.5, 2.4, age));
+          sum += (edge + tail) * envelope;
         }
-        float dist = length(cameraPosition - vWorld);
-        a *= east * (1.0 - fogAmount(vWorld, dist));
-        if (a < 0.003) discard;
-        gl_FragColor = vec4(uAccent * a * 1.3, 1.0);
-        #include <colorspace_fragment>
+        // Fade in off the shore and out towards the horizon.
+        float reach = smoothstep(150.0, 380.0, r) * (1.0 - smoothstep(900.0, 1500.0, r));
+        gl_FragColor = vec4(uAccent * (sum * cone * reach * uStrength * 0.38), 1.0);
       }`,
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    toneMapped: false,
-  });
-}
-
-export function arcMaterial(shared: Shared) {
-  return new ShaderMaterial({
-    uniforms: { ...shared, uHead: { value: 0 } },
-    vertexShader: /* glsl */ `
-      uniform float uHead;
-      varying float vU;
-      varying vec3 vWorld;
-      void main() {
-        vU = uv.x;
-        // Thicker with distance along the arc (stays visible far out), swelling at the head.
-        float swell = 1.0 + 2.2 * exp(-pow((uv.x - uHead) * 60.0, 2.0));
-        vec3 p = position + normal * (0.5 + uv.x * 9.0) * swell;
-        vec4 w = modelMatrix * vec4(p, 1.0);
-        vWorld = w.xyz;
-        gl_Position = projectionMatrix * viewMatrix * w;
-      }`,
-    fragmentShader: /* glsl */ `
-      ${COMMON}
-      uniform float uHead;
-      varying float vU;
-      varying vec3 vWorld;
-      void main() {
-        if (uHead <= 0.0 || vU > uHead) discard;
-        float behind = uHead - vU;
-        float a = exp(-behind * 9.0) + 2.5 * exp(-pow(behind * 70.0, 2.0));
-        a *= 1.0 - smoothstep(0.85, 1.0, uHead);
-        float dist = length(cameraPosition - vWorld);
-        a *= 1.0 - 0.8 * fogAmount(vWorld, dist);
-        if (a < 0.003) discard;
-        gl_FragColor = vec4(uAccent * a * 2.2, 1.0);
-        #include <colorspace_fragment>
-      }`,
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
     toneMapped: false,
   });
 }

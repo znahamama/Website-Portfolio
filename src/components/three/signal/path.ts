@@ -25,7 +25,7 @@ export function keys(ground: number): Key[] {
     // 0.65 Swing south and round behind the tower to face the Atlantic.
     { p: 0.65, pos: [-24, g + 40, 66], target: [140, g - 10, -40], fov: 42 },
     // 0.8 Behind the tower, looking east: the signal leaves over the sea.
-    { p: 0.8, pos: [-78, g + 26, 22], target: [600, g - 30, -60], fov: 40 },
+    { p: 0.8, pos: [-84, g + 31, 73], target: [85, g + 7, -24], fov: 40 },
     // 1.0 Pull back and up over the coast.
     { p: 1.0, pos: [-620, g + 520, 620], target: [300, -20, -220], fov: 38 },
   ];

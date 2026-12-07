@@ -171,7 +171,27 @@ if (!result) {
   process.exit(1);
 }
 
-const { heights } = result;
+// One Gaussian pass before decimetre quantisation. Renormalise over land
+// neighbours so water and missing samples never bleed into a coastal slope.
+const heights = result.heights.slice();
+for (let j = 1; j < OUT_H - 1; j++) {
+  for (let i = 1; i < OUT_W - 1; i++) {
+    const index = j * OUT_W + i;
+    if (result.heights[index] <= 0) continue;
+    let sum = 0;
+    let weight = 0;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const h = result.heights[index + dz * OUT_W + dx];
+        if (h <= 0) continue;
+        const w = (dx === 0 ? 2 : 1) * (dz === 0 ? 2 : 1);
+        sum += w * h;
+        weight += w;
+      }
+    }
+    heights[index] = sum / weight;
+  }
+}
 let max = 0;
 for (const h of heights) max = Math.max(max, h);
 const rgb = Buffer.alloc(OUT_W * OUT_H * 3);
@@ -194,6 +214,7 @@ const meta = {
   heightMetres: +heightM.toFixed(2),
   metresPerPixel: +metresPerPixel.toFixed(3),
   encoding: 'height_dm = R*256 + G; metres = height_dm / 10; row 0 = north',
+  filter: '3x3 Gaussian, positive land samples only',
   maxMetres: +max.toFixed(1),
   checks: Object.fromEntries(CHECKS.map((c) => [c.name, +heightAt(heights, c.lon, c.lat).toFixed(1)])),
   noDataCells: result.missing,

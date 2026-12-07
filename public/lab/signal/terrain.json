@@ -15,7 +15,8 @@
   "heightMetres": 3335.85,
   "metresPerPixel": 4.396,
   "encoding": "height_dm = R*256 + G; metres = height_dm / 10; row 0 = north",
-  "maxMetres": 203.5,
+  "filter": "3x3 Gaussian, positive land samples only",
+  "maxMetres": 203.3,
   "checks": {
     "Signal Hill (Cabot Tower, OSM relation 7531386)": 150.8,
     "Downtown (Water St)": 16.1

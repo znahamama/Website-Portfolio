@@ -36,7 +36,9 @@ const { title } = Astro.props;
           if (/^(amber|lime|cyan)$/.test(a)) d.style.setProperty('--signal-accent', 'var(--signal-accent-' + a + ')');
           else if (/^#?[0-9a-f]{6}$/i.test(a)) d.style.setProperty('--signal-accent', '#' + a.replace('#', ''));
         }
-        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) d.classList.add('js-motion');
+        // ?motion=on forces full motion for review, whatever the OS setting.
+        var forced = new URLSearchParams(location.search).get('motion') === 'on';
+        if (forced || !matchMedia('(prefers-reduced-motion: reduce)').matches) d.classList.add('js-motion');
       })();
     </script>
   </head>

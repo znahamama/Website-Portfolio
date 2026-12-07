@@ -1,32 +1,46 @@
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from '@react-three/postprocessing';
-import { BlendFunction, ToneMappingMode } from 'postprocessing';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot, extend, useFrame, useThree } from '@react-three/fiber';
 import {
+  BloomEffect,
+  EffectComposer,
+  EffectPass,
+  NoiseEffect,
+  RenderPass,
+  ToneMappingEffect,
+  VignetteEffect,
+  BlendFunction,
+  ToneMappingMode,
+} from 'postprocessing';
+import { Component, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import {
+  CircleGeometry,
+  Group,
+  HalfFloatType,
+  Points,
   Mesh,
   MathUtils,
   PerspectiveCamera,
   PlaneGeometry,
-  QuadraticBezierCurve3,
   SphereGeometry,
-  TubeGeometry,
   Vector3,
 } from 'three';
 import {
   applyTokens,
-  arcMaterial,
+  SIGNAL_BEARING,
+  SIGNAL_HALF_ANGLE,
+  waveMaterial,
   createShared,
   pointsMaterial,
-  ringsMaterial,
   skyMaterial,
   structureMaterial,
   waterMaterial,
   windowMaterial,
   type Shared,
 } from './materials';
+import { usePrefersReducedMotion } from '../../../lib/motion';
+import { HarbourFog } from './fog';
 import { createPath, keys } from './path';
 import { startScroll } from './scroll';
-import { signal } from './state';
+import { motionForced, signal } from './state';
 import { buildTerrainGeometry, loadHeightfield, type Heightfield, type TerrainMeta } from './terrain';
 import { readTokens } from './tokens';
 import { buildTower, TOWER_ROTATION_Y } from './tower';
@@ -34,61 +48,93 @@ import { buildTower, TOWER_ROTATION_Y } from './tower';
 export interface SignalSceneProps {
   terrainUrl: string;
   meta: TerrainMeta;
-  reduced: boolean;
   initialP: number | undefined;
   onLoadProgress: (fraction: number) => void;
   onReady: () => void;
+  onError: (e: unknown) => void;
 }
 
-/** Progress for the reduced-motion still: tower lit, fog thinned, harbour visible. */
-const STILL_P = 0.5;
 const DPR: [number, number] = [1, 1.5];
 
-export default function SignalScene(props: SignalSceneProps) {
-  const { reduced, initialP } = props;
-  const [hf, setHf] = useState<Heightfield | null>(null);
-  const { terrainUrl, meta, onLoadProgress } = props;
+class SceneBoundary extends Component<
+  { onError: (error: unknown) => void; children: ReactNode },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
-  useEffect(() => {
-    let live = true;
-    loadHeightfield(terrainUrl, meta, onLoadProgress).then((h) => live && setHf(h));
-    return () => {
-      live = false;
-    };
-    // Load once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Scroll drives the camera; under reduced motion the page still scrolls natively,
-  // but the scene holds one composed frame.
-  useEffect(() => {
-    if (reduced) {
-      signal.progress = initialP ?? STILL_P;
-      signal.snap = true;
-      return;
-    }
-    return startScroll(initialP);
-  }, [reduced, initialP]);
-
-  if (!hf) return null;
-  return (
-    <Canvas
-      dpr={DPR}
-      flat
-      frameloop={reduced ? 'demand' : 'always'}
-      gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
-      camera={{ near: 1, far: 20000, fov: 38, position: [-560, 30, 470] }}
-      style={{ position: 'absolute', inset: 0 }}
-    >
-      <World hf={hf} reduced={reduced} onReady={props.onReady} />
-      <EffectComposer multisampling={4}>
-        <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={0.85} radius={0.72} levels={6} />
-        <ToneMapping mode={ToneMappingMode.NEUTRAL} />
-        <Vignette offset={0.28} darkness={0.55} />
-        <Noise opacity={0.05} blendFunction={BlendFunction.OVERLAY} />
-      </EffectComposer>
-    </Canvas>
+export async function mountSignal(
+  canvas: HTMLCanvasElement,
+  context: WebGL2RenderingContext,
+  props: SignalSceneProps,
+) {
+  const hf = await loadHeightfield(props.terrainUrl, props.meta, props.onLoadProgress);
+  extend({ Mesh, Points, Group, PlaneGeometry });
+  const root = createRoot(canvas);
+  await root.configure({
+    flat: true,
+    gl: { context, antialias: false, stencil: false },
+    dpr: DPR,
+    camera: { near: 1, far: 20000, fov: 38, position: [-560, 30, 470] },
+    size: { width: canvas.clientWidth, height: canvas.clientHeight, top: 0, left: 0 },
+  });
+  const store = root.render(
+    <SceneBoundary onError={props.onError}>
+      <SignalWorld hf={hf} {...props} />
+    </SceneBoundary>,
   );
+  const observer = new ResizeObserver(() => {
+    store.getState().setSize(canvas.clientWidth, canvas.clientHeight, 0, 0);
+  });
+  observer.observe(canvas);
+  window.addEventListener('pagehide', (e) => {
+    if (!e.persisted) {
+      observer.disconnect();
+      root.unmount();
+    }
+  });
+}
+
+function SignalWorld({ hf, initialP, onReady }: SignalSceneProps & { hf: Heightfield }) {
+  // ?motion=on overrides the OS preference, for review only.
+  const forced = useMemo(motionForced, []);
+  const prefersReduced = usePrefersReducedMotion();
+  const reduced = prefersReduced && !forced;
+  const setLoop = useThree((s) => s.setFrameloop);
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    signal.stats.reduced = reduced;
+    signal.stats.forced = forced && prefersReduced;
+    const visibility = () => {
+      const mode = document.hidden ? 'never' : reduced ? 'demand' : 'always';
+      setLoop(mode);
+      signal.stats.frameloop = mode;
+      if (!document.hidden) invalidate();
+    };
+    visibility();
+    document.addEventListener('visibilitychange', visibility);
+    return () => document.removeEventListener('visibilitychange', visibility);
+  }, [reduced, forced, prefersReduced, setLoop, invalidate]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('js-motion', !reduced);
+    if (reduced) signal.pointer.active = false;
+    // Scrolling is direct interaction, so it moves the camera under reduced motion
+    // too: no smoothing, no damping, one rendered frame per scroll event.
+    const stop = startScroll(initialP, !reduced);
+    signal.snap = true;
+    invalidate();
+    return stop;
+  }, [reduced, initialP, invalidate]);
+  return <World hf={hf} reduced={reduced} onReady={onReady} />;
 }
 
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
@@ -105,12 +151,12 @@ function track(stops: [number, number][], p: number) {
   return stops[stops.length - 1]![1];
 }
 const FOG: [number, number][] = [
-  [0, 0.0012],
-  [0.12, 0.0013],
-  [0.2, 0.0011],
-  [0.5, 0.00042],
-  [0.8, 0.0005],
-  [1, 0.00034],
+  [0, 0.0017],
+  [0.12, 0.004],
+  [0.2, 0.0065],
+  [0.5, 0.00027],
+  [0.8, 0.00015],
+  [1, 0],
 ];
 
 function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boolean; onReady: () => void }) {
@@ -146,21 +192,27 @@ function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boole
     const points = pointsMaterial(shared);
     points.uniforms.uOrigin!.value.copy(origin);
     const win = windowMaterial(shared);
-    const rings = ringsMaterial(shared);
-    rings.uniforms.uOrigin!.value.copy(origin);
-    const arc = arcMaterial(shared);
+    const wave = waveMaterial(shared);
 
     // Tower transform: real position (origin), real orientation.
-    const toWorld = (v: Vector3) => v.clone().applyAxisAngle(new Vector3(0, 1, 0), TOWER_ROTATION_Y).add(origin);
+    const toWorld = (v: Vector3) =>
+      v
+        .clone()
+        .applyAxisAngle(new Vector3(0, 1, 0), TOWER_ROTATION_Y)
+        .add(origin);
+    const fog = new HarbourFog(
+      camera,
+      shared,
+      toWorld(tower.window.centre),
+      toWorld(tower.window.normal).sub(origin),
+      win.uniforms.uOn!,
+    );
     const mastTop = toWorld(tower.mastTop);
     const winGeo = new PlaneGeometry(tower.window.width, tower.window.height);
-    const curve = new QuadraticBezierCurve3(
-      mastTop.clone(),
-      new Vector3(1500, ground + 140, -180),
-      new Vector3(7000, 40, -520),
-    );
-    const arcGeo = new TubeGeometry(curve, 220, 0.01, 6, false);
-
+    // Flat sector on the sea, under the mast, opening towards Cornwall.
+    const sector = new CircleGeometry(1600, 48, SIGNAL_BEARING - SIGNAL_HALF_ANGLE, 2 * SIGNAL_HALF_ANGLE);
+    sector.rotateX(-Math.PI / 2);
+    wave.uniforms.uCentre!.value.set(mastTop.x, mastTop.z);
     return {
       tokens,
       shared,
@@ -174,14 +226,14 @@ function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boole
       water,
       points,
       win,
-      rings,
-      arc,
+      wave,
       winGeo,
-      arcGeo,
+      sector,
+      fog,
       mastTop,
       sample: createPath(keys(ground), hf.at),
     };
-  }, [hfIn]);
+  }, [hfIn, camera]);
 
   // Token refresh (debug accent buttons).
   useEffect(() => {
@@ -200,6 +252,7 @@ function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boole
     gl.info.autoReset = false;
   }, [gl]);
 
+  const waves = useRef<Mesh>(null);
   const st = useRef({
     q: signal.progress,
     t0: -1,
@@ -209,8 +262,13 @@ function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boole
     acc: 0,
     readyFrames: 0,
     ready: false,
+    emissionStart: -1,
+    reveal: -1,
   });
-  const desired = useMemo(() => ({ pos: new Vector3(), target: new Vector3(), right: new Vector3(), up: new Vector3() }), []);
+  const desired = useMemo(
+    () => ({ pos: new Vector3(), target: new Vector3(), right: new Vector3(), up: new Vector3() }),
+    [],
+  );
 
   // Before the composer renders: reset stats.
   useFrame(() => gl.info.reset(), -1);
@@ -222,7 +280,7 @@ function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boole
     const now = state.clock.elapsedTime;
     if (s.t0 < 0) s.t0 = now;
 
-    // Progress, damped (Lenis already smooths the scroll; this smooths jumps).
+    // Damp the camera independently of native scroll.
     const target = signal.progress;
     if (signal.snap || reduced) {
       s.q = target;
@@ -242,7 +300,9 @@ function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boole
       const reach = Math.min(desired.pos.distanceTo(scene.mastTop) * 0.035, 22);
       desired.right.setFromMatrixColumn(camera.matrix, 0);
       desired.up.setFromMatrixColumn(camera.matrix, 1);
-      camera.position.addScaledVector(desired.right, s.par.x * reach).addScaledVector(desired.up, s.par.y * reach * 0.6);
+      camera.position
+        .addScaledVector(desired.right, s.par.x * reach)
+        .addScaledVector(desired.up, s.par.y * reach * 0.6);
       camera.lookAt(desired.target);
     }
     // Portrait screens: widen the vertical FOV so the horizontal framing roughly matches
@@ -265,30 +325,44 @@ function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boole
     const my = pointer.active ? pointer.y * 0.5 + 0.5 : s.mouse.y;
     s.mouse.x += (mx - s.mouse.x) * mk;
     s.mouse.y += (my - s.mouse.y) * mk;
-    s.mouse.hole += ((pointer.active && !reduced ? 0.42 : 0) - s.mouse.hole) * (1 - Math.exp(-dt * 1.5));
+    s.mouse.hole += ((pointer.active && !reduced ? 0.78 : 0) - s.mouse.hole) * (1 - Math.exp(-dt * 1.5));
     sh.uMouse.value.set(s.mouse.x, s.mouse.y);
     sh.uMouseHole.value = s.mouse.hole;
     sh.uDrift.value.set(s.par.x * 0.35, -s.par.y * 0.2);
     sh.uFogDensity.value = track(FOG, q);
 
-    // Draw-in (on load, timed; instant under reduced motion), then the build fronts.
-    const intro = reduced ? 1 : easeOut(remap(0.15, 3.4, now - s.t0));
-    const drawScroll = smooth(0, 0.12, q);
-    const draw = Math.max(intro, drawScroll);
+    // Scroll chooses the destination. Limit the phase speed in either direction
+    // so a wheel fling still reads as edges, scan, then stone.
+    const destination = smooth(0.005, 0.19, q);
+    if (reduced || s.reveal < 0) s.reveal = destination;
+    else s.reveal += MathUtils.clamp(destination - s.reveal, -dt / 1.45, dt / 1.45);
+    const phase = s.reveal;
+    const edge = smooth(0, 0.32, phase);
+    const scan = smooth(0.31, 0.7, phase);
+    const fill = smooth(0.66, 1.0, phase);
+    const intro = reduced ? 1 : easeOut(remap(0.15, 2.2, now - s.t0));
+    const draw = Math.max(intro, edge);
     const u = scene.terrainMat.uniforms;
+    const landBuild = 5500 * smooth(0.2, 0.52, q) ** 1.6;
     u.uDraw!.value = 5600 * draw * draw;
-    u.uBuild!.value = 5600 * smooth(0.16, 0.52, q) ** 1.8;
+    u.uScan!.value = -60 + 220 * scan + landBuild;
+    u.uBuild!.value = -70 + 220 * fill + landBuild * fill;
     const tu = scene.towerMat.uniforms;
-    tu.uDraw!.value = -1 + 27 * Math.max(easeOut(remap(0, 1.6, now - s.t0)), drawScroll, reduced ? 1 : 0);
-    tu.uBuild!.value = -2 + 29 * smooth(0.07, 0.19, q);
+    tu.uDraw!.value = -1 + 28 * edge;
+    tu.uScan!.value = -3 + 32 * scan;
+    tu.uBuild!.value = -3 + 32 * fill;
     scene.water.uniforms.uDraw!.value = u.uDraw!.value;
     scene.water.uniforms.uBuild!.value = u.uBuild!.value;
     scene.points.uniforms.uDraw!.value = u.uDraw!.value;
     scene.points.uniforms.uBuild!.value = u.uBuild!.value;
     scene.points.uniforms.uPixelRatio!.value = gl.getPixelRatio();
-    scene.win.uniforms.uOn!.value = smooth(0.165, 0.21, q);
-    scene.rings.uniforms.uT!.value = remap(0.72, 0.97, q);
-    scene.arc.uniforms.uHead!.value = easeOut(remap(0.73, 0.96, q));
+    scene.win.uniforms.uOn!.value = smooth(0.72, 1, phase);
+    const strength = smooth(0.72, 0.77, q) * (1 - smooth(0.94, 0.99, q));
+    if (strength === 0) s.emissionStart = -1;
+    else if (s.emissionStart < 0) s.emissionStart = now;
+    scene.wave.uniforms.uStrength!.value = strength;
+    scene.wave.uniforms.uPhase!.value = reduced ? 1.7 : (now - s.emissionStart) % 2.56;
+    if (waves.current) waves.current.visible = strength > 0;
   });
 
   // After the composer: stats, and the ready signal once real frames are on screen.
@@ -330,10 +404,15 @@ function World({ hf: hfIn, reduced, onReady }: { hf: Heightfield; reduced: boole
           rotation-y={Math.atan2(scene.tower.window.normal.x, scene.tower.window.normal.z)}
         />
       </group>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 1.5, 0]} material={scene.rings} renderOrder={2}>
-        <planeGeometry args={[12000, 12000, 1, 1]} />
-      </mesh>
-      <mesh geometry={scene.arcGeo} material={scene.arc} renderOrder={3} frustumCulled={false} />
+      <mesh
+        ref={waves}
+        geometry={scene.sector}
+        material={scene.wave}
+        position={[scene.mastTop.x, 1.5, scene.mastTop.z]}
+        frustumCulled={false}
+        renderOrder={3}
+      />
+      <Atmosphere fog={scene.fog} />
       <Resize shared={scene.shared} size={size} />
     </>
   );
@@ -355,3 +434,41 @@ function Resize({ shared, size }: { shared: Shared; size: { width: number; heigh
   return null;
 }
 
+function Atmosphere({ fog }: { fog: HarbourFog }) {
+  const { gl, scene, camera, size } = useThree();
+  const ref = useRef<EffectComposer | null>(null);
+  useEffect(() => {
+    const composer = new EffectComposer(gl, { multisampling: 0, frameBufferType: HalfFloatType });
+    const bloom = new BloomEffect({
+      mipmapBlur: true,
+      luminanceThreshold: 1,
+      luminanceSmoothing: 0.2,
+      intensity: 0.85,
+      radius: 0.72,
+      levels: 6,
+    });
+    const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY });
+    grain.blendMode.opacity.value = 0.05;
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new EffectPass(camera, fog));
+    composer.addPass(
+      new EffectPass(
+        camera,
+        bloom,
+        new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL }),
+        new VignetteEffect({ offset: 0.28, darkness: 0.55 }),
+        grain,
+      ),
+    );
+    ref.current = composer;
+    return () => {
+      ref.current = null;
+      composer.dispose();
+    };
+  }, [gl, scene, camera, fog]);
+  useEffect(() => {
+    ref.current?.setSize(size.width, size.height);
+  }, [size]);
+  useFrame((_, dt) => ref.current?.render(dt), 1);
+  return null;
+}

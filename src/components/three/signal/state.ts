@@ -10,17 +10,22 @@ export interface SignalStats {
   triangles: number;
   points: number;
   dpr: number;
+  /** Reduced motion in effect (after the ?motion=on override). */
+  reduced: boolean;
+  /** ?motion=on is overriding a reduced-motion preference. */
+  forced: boolean;
+  frameloop: 'always' | 'demand' | 'never';
 }
 
 export const signal = {
-  /** Scroll progress 0..1 (already smoothed by Lenis). */
+  /** Scroll progress 0..1. */
   progress: 0,
   /** Next frame: put the camera on the path instantly (no damping). */
   snap: true,
   /** Pointer in normalised device coords (-1..1), and whether it is a fine pointer over the page. */
   pointer: { x: 0, y: 0, active: false },
-  stats: { fps: 0, calls: 0, triangles: 0, points: 0, dpr: 1 } as SignalStats,
-  /** Set by the scroll controller; jumps the page so ScrollTrigger and Lenis stay in sync. */
+  stats: { fps: 0, calls: 0, triangles: 0, points: 0, dpr: 1, reduced: false, forced: false, frameloop: 'always' } as SignalStats,
+  /** Set by the scroll controller; moves the native scroll position. */
   scrollTo: (_p: number, _immediate?: boolean) => {},
   /** Set by the scene; re-reads the CSS colour tokens (after an accent swap). */
   refreshTokens: () => {},
@@ -36,4 +41,9 @@ export function initialProgressFromUrl(): number | undefined {
   if (raw === null || raw.trim() === '') return undefined;
   const p = Number(raw);
   return Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : undefined;
+}
+
+/** ?motion=on: full motion even under prefers-reduced-motion. Review aid only. */
+export function motionForced(): boolean {
+  return new URLSearchParams(window.location.search).get('motion') === 'on';
 }

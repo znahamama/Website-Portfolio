@@ -40,7 +40,15 @@ class Builder {
     const hC = eAB ? 0 : 1;
     this.pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
     this.bary.push(1, hB, hC, hA, 1, hC, hA, hB, 1);
-    this.shade.push(shade, shade, shade);
+    // Bake local sky occlusion at grade and under the projecting stonework.
+    for (const v of [a, b, c]) {
+      const turret = Math.hypot(v.x - TURRET.x, v.z - TURRET.z) < TURRET.r + 0.6;
+      const ledge = turret ? H.turretFlare : H.parapetBase;
+      const below = ledge - v.y;
+      const overhang = below >= 0 ? 0.23 * Math.exp(-below / 0.8) : 0;
+      const ground = 0.22 * Math.exp(-Math.max(0, v.y) / 1.5);
+      this.shade.push(shade * (1 - ground - overhang));
+    }
   }
 
   /** Quad a-b-c-d (in order around its edge); the a–c diagonal is hidden. */
