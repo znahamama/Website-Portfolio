@@ -1,0 +1,80 @@
+---
+/**
+ * Lab prototype: "Signal". Cabot Tower on Signal Hill, in fog, on real NRCan terrain.
+ * Standalone, noindex, not linked from the site. See the plan in the PR/notes.
+ *
+ * Review aids: ?p=0..1 jumps to a scroll position, ?debug shows a progress
+ * slider and render stats, ?accent=amber|lime|cyan|<hex> swaps the accent.
+ */
+import LabLayout from '../../layouts/LabLayout.astro';
+import SignalIsland from '../../components/three/signal/SignalIsland';
+import { getContent } from '../../lib/content';
+import { withBase } from '../../lib/url';
+import terrain from '../../../public/lab/signal/terrain.json';
+
+const { site } = await getContent();
+const TOWER = { lat: 47.5701, lon: -52.6821 }; // OSM relation 7531386
+const coord = `${TOWER.lat.toFixed(4)}° N ${Math.abs(TOWER.lon).toFixed(4)}° W`;
+---
+
+<LabLayout title={`Signal (lab): ${site.name}`}>
+  <SignalIsland
+    client:load
+    terrainUrl={withBase('lab/signal/terrain.png')}
+    terrainMeta={terrain}
+    stillSrc={withBase('lab/signal/still.webp')}
+    label="Cabot Tower on Signal Hill, St. John's, standing in fog above the Narrows, rendered in 3D from real elevation data."
+  />
+
+  <div class="hud hud--tl mono" aria-hidden="true">Signal <span class="accent">/</span> Lab 01</div>
+  <div class="hud hud--tr mono" aria-hidden="true">{coord}</div>
+  <div class="hud hud--bl mono" aria-hidden="true">
+    Transmission <span data-progress-text>000</span><span class="progress-track"><span class="progress-fill"></span></span>
+  </div>
+
+  <main class="story" id="story">
+    <section class="beat" style="--p: 0" data-beat="0">
+      <div class="beat-inner">
+        <p class="mono"><span class="accent">●</span> Receiving</p>
+        <p class="mono" style="margin-top: 0.5rem">Signal Hill, St. John's — {coord}</p>
+      </div>
+    </section>
+
+    <section class="beat" style="--p: 0.2" data-beat="0.2">
+      <div class="beat-inner">
+        <p class="mono"><span class="rule"></span>{site.location}</p>
+        <h1 class="headline">{site.name}</h1>
+        <p class="subline">{site.headline}</p>
+      </div>
+    </section>
+
+    <section class="beat" style="--p: 0.5; align-items: flex-end; text-align: right" data-beat="0.5">
+      <div class="beat-inner">
+        <p class="mono">12 Dec 1901 <span class="rule" style="margin: 0 0 0 0.75rem"></span></p>
+        <p class="caption">The first transatlantic wireless signal was received here, on Signal Hill.</p>
+      </div>
+    </section>
+
+    <section class="beat" style="--p: 0.8" data-beat="0.8">
+      <div class="beat-inner">
+        <p class="mono"><span class="accent">●</span> Transmitting <span class="accent">→ E</span></p>
+        <p class="caption">Three dots: the letter S, sent across the Atlantic from Poldhu, Cornwall.</p>
+      </div>
+    </section>
+
+    <section class="beat beat--end" style="--p: 1" data-beat="1">
+      <div class="beat-inner" style="margin-bottom: auto; margin-top: 38vh">
+        <p class="mono"><span class="accent">●</span> Carrier off</p>
+        <p class="headline" style="font-size: clamp(2rem, 5vw, 4rem)">End of transmission.</p>
+      </div>
+      <footer class="mono credits">
+        <p>
+          Terrain: <a href={terrain.source.dataset}>NRCan High Resolution Digital Elevation Model (HRDEM) Mosaic</a>,
+          CanElevation Series ({terrain.source.item}, DTM). {terrain.licence.attribution}
+          <a href={terrain.licence.url}>Licence</a>. Tower modelled from photographs and the Parks Canada heritage record.
+          Lab prototype, not part of the site.
+        </p>
+      </footer>
+    </section>
+  </main>
+</LabLayout>

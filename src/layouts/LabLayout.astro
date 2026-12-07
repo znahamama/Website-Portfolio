@@ -1,0 +1,46 @@
+---
+/**
+ * Minimal layout for lab prototypes: noindex, no site nav/footer, no global.css.
+ * Not linked from the site.
+ */
+import { Font } from 'astro:assets';
+import '../styles/lab-signal.css';
+import { withBase } from '../lib/url';
+
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title}</title>
+    <meta name="theme-color" content="#08090b" />
+    <link rel="icon" type="image/svg+xml" href={withBase('favicon.svg')} />
+    <link rel="preload" href={withBase('lab/signal/terrain.png')} as="fetch" crossorigin />
+    <Font cssVariable="--font-geist" preload={[{ weight: 300, style: 'normal', subset: 'latin' }]} />
+    <Font cssVariable="--font-geist-mono" />
+    <script is:inline>
+      // Before paint: ?accent=amber|lime|cyan|<hex> swaps the accent token, and
+      // `js-motion` turns on scroll-driven fades unless reduced motion is preferred.
+      (function () {
+        var d = document.documentElement;
+        d.classList.add('js');
+        var a = new URLSearchParams(location.search).get('accent');
+        if (a) {
+          if (/^(amber|lime|cyan)$/.test(a)) d.style.setProperty('--signal-accent', 'var(--signal-accent-' + a + ')');
+          else if (/^#?[0-9a-f]{6}$/i.test(a)) d.style.setProperty('--signal-accent', '#' + a.replace('#', ''));
+        }
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) d.classList.add('js-motion');
+      })();
+    </script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

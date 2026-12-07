@@ -1,0 +1,139 @@
+/* ── "Signal" lab tokens ─────────────────────────────────────────────────────
+   The only place the lab's colours are defined. The three.js scene reads these
+   custom properties at mount (src/components/three/signal/tokens.ts), so the
+   accent can be swapped here or at runtime with ?accent=amber|lime|cyan|<hex>.
+   Not used by the main site. */
+:root {
+  --signal-ink: #08090b;        /* page and sky zenith */
+  --signal-fog: #2c3035;        /* fog at the horizon */
+  --signal-haze: #555b62;       /* fog lit from behind, near the horizon line */
+  --signal-land: #3a3e43;       /* solid terrain */
+  --signal-stone: #7d776f;      /* tower */
+  --signal-water: #050607;
+  --signal-wire: #b8bec5;       /* wireframe and points */
+  --signal-paper: #e7e5e0;      /* text */
+  --signal-dim: #8b9097;        /* secondary text */
+
+  --signal-accent-amber: #ffb547;
+  --signal-accent-lime: #c6f432;
+  --signal-accent-cyan: #38e1ff;
+  --signal-accent: var(--signal-accent-amber);
+
+  --signal-font: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --signal-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --signal-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; background: var(--signal-ink); color: var(--signal-paper); }
+body {
+  font-family: var(--signal-font);
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: var(--signal-accent); color: var(--signal-ink); }
+a { color: inherit; }
+:focus-visible { outline: 1px solid var(--signal-accent); outline-offset: 3px; }
+
+.mono {
+  font-family: var(--signal-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--signal-dim);
+}
+.accent { color: var(--signal-accent); }
+
+/* Scene: fixed behind the scrolling story. */
+.stage { position: fixed; inset: 0; z-index: 0; }
+.stage canvas, .stage img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* Story: real DOM text in normal flow. Each beat sits at its progress value:
+   with a 500vh scroll range, beat p is centred in the viewport at scrollY = p·500vh. */
+.story { position: relative; z-index: 1; height: 600vh; pointer-events: none; }
+.beat {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--p) * 500vh);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 clamp(1.25rem, 6vw, 6rem);
+  pointer-events: none;
+}
+.beat > * { pointer-events: auto; }
+.beat--end { justify-content: flex-end; padding-bottom: 2rem; }
+.js-motion .beat-inner { opacity: 0; will-change: opacity, transform; }
+
+.headline {
+  margin: 0.75rem 0 0;
+  font-size: clamp(2.5rem, 7vw, 6.5rem);
+  font-weight: 300;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+}
+.subline {
+  margin: 1.25rem 0 0;
+  max-width: 34ch;
+  font-size: clamp(1rem, 1.2vw + 0.6rem, 1.25rem);
+  line-height: 1.45;
+  color: var(--signal-dim);
+  font-weight: 400;
+}
+.caption { max-width: 30ch; font-size: 1.0625rem; line-height: 1.5; color: var(--signal-paper); margin: 0.75rem 0 0; }
+.rule { display: inline-block; width: 2.5rem; height: 1px; background: currentColor; vertical-align: middle; margin-right: 0.75rem; opacity: 0.6; }
+
+/* Fixed HUD: corner labels, griffin-style. */
+.hud { position: fixed; z-index: 2; pointer-events: none; }
+.hud--tl { top: 1.25rem; left: clamp(1.25rem, 6vw, 6rem); }
+.hud--tr { top: 1.25rem; right: clamp(1.25rem, 6vw, 6rem); text-align: right; }
+.hud--bl { bottom: 1.25rem; left: clamp(1.25rem, 6vw, 6rem); }
+.hud--br { bottom: 1.25rem; right: clamp(1.25rem, 6vw, 6rem); text-align: right; }
+.progress-track { display: inline-block; width: 6rem; height: 1px; background: color-mix(in srgb, var(--signal-dim) 40%, transparent); vertical-align: middle; margin-left: 0.75rem; position: relative; }
+.progress-fill { position: absolute; inset: 0; background: var(--signal-accent); transform-origin: left; transform: scaleX(var(--progress, 0)); }
+
+.credits { max-width: 60ch; line-height: 1.6; text-transform: none; letter-spacing: 0.02em; font-size: 0.6875rem; }
+.credits a { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+
+/* Loader */
+.loader {
+  position: fixed; inset: 0; z-index: 5;
+  display: none; place-items: center;
+  background: var(--signal-ink);
+  transition: opacity 900ms var(--signal-ease), visibility 0s linear 900ms;
+}
+.js .loader { display: grid; }
+.loader[data-done='true'] { opacity: 0; visibility: hidden; }
+.loader-line { width: min(16rem, 60vw); height: 1px; margin-top: 0.9rem; background: color-mix(in srgb, var(--signal-dim) 30%, transparent); position: relative; overflow: hidden; }
+.loader-line > span { position: absolute; inset: 0; background: var(--signal-accent); transform-origin: left; transition: transform 240ms linear; }
+
+/* Debug panel (?debug) */
+.debug {
+  position: fixed; z-index: 6; right: 1rem; bottom: 3.5rem; width: 15rem;
+  padding: 0.75rem 0.9rem; border: 1px solid color-mix(in srgb, var(--signal-dim) 35%, transparent);
+  background: color-mix(in srgb, var(--signal-ink) 85%, transparent); backdrop-filter: blur(6px);
+  line-height: 1.7;
+}
+.debug input[type='range'] { width: 100%; accent-color: var(--signal-accent); }
+.debug button { all: unset; cursor: pointer; padding: 0 0.35rem; border: 1px solid color-mix(in srgb, var(--signal-dim) 35%, transparent); margin: 0.2rem 0.2rem 0 0; }
+.debug button:hover, .debug button:focus-visible { color: var(--signal-paper); border-color: var(--signal-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .loader { transition: none; }
+}
+
+/* Portrait phones: the tower sits mid-frame, so the story text moves to the top
+   third, over a soft scrim, and right-aligned beats align left. */
+@media (max-width: 640px) {
+  .beat:not(.beat--end) { justify-content: flex-start; padding-top: 15vh; align-items: flex-start !important; text-align: left !important; }
+  .beat:not(.beat--end) .beat-inner { position: relative; }
+  .beat:not(.beat--end) .beat-inner::before {
+    content: ''; position: absolute; inset: -3rem -2rem; z-index: -1;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--signal-ink) 70%, transparent), transparent);
+  }
+  .headline { font-size: 3rem; }
+}

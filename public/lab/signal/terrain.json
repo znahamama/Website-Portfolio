@@ -1,0 +1,39 @@
+{
+  "bbox": {
+    "west": -52.715,
+    "south": 47.555,
+    "east": -52.655,
+    "north": 47.585
+  },
+  "origin": {
+    "lat": 47.57,
+    "lon": -52.685
+  },
+  "width": 1024,
+  "height": 759,
+  "widthMetres": 4501.33,
+  "heightMetres": 3335.85,
+  "metresPerPixel": 4.396,
+  "encoding": "height_dm = R*256 + G; metres = height_dm / 10; row 0 = north",
+  "maxMetres": 203.5,
+  "checks": {
+    "Signal Hill (Cabot Tower, OSM relation 7531386)": 150.8,
+    "Downtown (Water St)": 16.1
+  },
+  "noDataCells": 247993,
+  "source": {
+    "name": "HRDEM Mosaic 1 m (DTM)",
+    "collection": "hrdem-mosaic-1m",
+    "item": "11_4-mosaic-1m",
+    "datetime": "2024-09-23T12:00:00Z",
+    "href": "https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-mosaic-1m/11_4-mosaic-1m-dtm.tif",
+    "sampledAtMetres": 2,
+    "publisher": "Natural Resources Canada, CanElevation Series",
+    "dataset": "https://open.canada.ca/data/en/dataset/0fe65119-e96e-4a57-8bfe-9d9245fba06b"
+  },
+  "licence": {
+    "name": "Open Government Licence – Canada",
+    "url": "https://open.canada.ca/en/open-government-licence-canada",
+    "attribution": "Contains information licensed under the Open Government Licence – Canada."
+  }
+}
