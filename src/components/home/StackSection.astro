@@ -1,0 +1,28 @@
+---
+import { getContent } from '../../lib/content';
+
+const { skills } = await getContent();
+const groups = ['Backend', 'Cloud', 'AI', 'Data', 'Frontend'].map((group) => ({
+  group,
+  // Most-used first (by how many projects list it), then A to Z.
+  names: skills
+    .filter(({ skill }) => skill.data.group === group)
+    .sort((a, b) => b.projects.length - a.projects.length || a.skill.data.name.localeCompare(b.skill.data.name))
+    .map(({ skill }) => skill.data.name),
+}));
+---
+
+<section id="stack" class="section" aria-labelledby="stack-title">
+  <p class="mono label">03 / Stack</p>
+  <h2 id="stack-title" class="h2">Stack</h2>
+  <dl class="stack">
+    {
+      groups.map(({ group, names }) => (
+        <div class="stack-row">
+          <dt class="mono">{group}</dt>
+          <dd>{names.join(' · ')}</dd>
+        </div>
+      ))
+    }
+  </dl>
+</section>

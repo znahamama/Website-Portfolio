@@ -4,24 +4,24 @@ import { getContent } from '../../lib/content';
 const { site } = await getContent();
 const mailto = `mailto:${site.socials.email}?subject=${encodeURIComponent('Hello from your portfolio')}`;
 const field =
-  'mt-2 block w-full rounded-sm border border-subtle bg-night px-4 py-3 text-fog placeholder:text-subtle hover:border-muted focus:border-mustard focus-visible:outline-2 focus-visible:outline-offset-0 aria-invalid:border-red';
+  'mt-2 block w-full rounded-none border border-subtle bg-night/70 px-4 py-3 text-fog placeholder:text-subtle hover:border-muted focus:border-mustard focus-visible:outline-2 focus-visible:outline-offset-0 aria-invalid:border-red';
 ---
 
 <form class="contact-form relative" method="post" action={mailto} enctype="text/plain" novalidate data-contact-form>
   <div class="grid gap-5 sm:grid-cols-2">
     <div>
-      <label for="cf-name" class="text-sm font-semibold">Name</label>
+      <label for="cf-name" class="font-mono text-xs tracking-[0.1em] text-subtle uppercase">Name</label>
       <input id="cf-name" name="name" type="text" required autocomplete="name" maxlength="100" class={field} aria-describedby="cf-name-error" />
       <p id="cf-name-error" class="field-error invisible mt-1.5 min-h-5 text-sm text-red">Please enter your name.</p>
     </div>
     <div>
-      <label for="cf-email" class="text-sm font-semibold">Email</label>
+      <label for="cf-email" class="font-mono text-xs tracking-[0.1em] text-subtle uppercase">Email</label>
       <input id="cf-email" name="email" type="email" required autocomplete="email" maxlength="200" class={field} aria-describedby="cf-email-error" />
       <p id="cf-email-error" class="field-error invisible mt-1.5 min-h-5 text-sm text-red">Please enter a valid email address.</p>
     </div>
   </div>
   <div class="mt-5">
-    <label for="cf-message" class="text-sm font-semibold">Message</label>
+    <label for="cf-message" class="font-mono text-xs tracking-[0.1em] text-subtle uppercase">Message</label>
     <textarea id="cf-message" name="message" required rows="6" maxlength="5000" class:list={[field, 'resize-y']} aria-describedby="cf-message-error"></textarea>
     <p id="cf-message-error" class="field-error invisible mt-1.5 min-h-5 text-sm text-red">Please write a message.</p>
   </div>
@@ -35,13 +35,13 @@ const field =
   <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
     <button
       type="submit"
-      class="inline-flex h-12 items-center rounded-full bg-mustard px-7 font-semibold text-night hover:bg-fog disabled:cursor-wait disabled:opacity-70"
+      class="inline-flex h-12 cursor-pointer items-center rounded-none bg-mustard px-7 font-mono text-xs tracking-[0.1em] text-night uppercase hover:bg-fog disabled:cursor-wait disabled:opacity-70"
       data-submit
     >
       Send message
     </button>
     <p class="text-sm text-muted">
-      or email <a class="link" href={mailto}>{site.socials.email}</a>
+      or email <a class="link text-fog" href={mailto}>{site.socials.email}</a>
     </p>
   </div>
 

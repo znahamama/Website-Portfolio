@@ -2,8 +2,8 @@
 
 ## Context
 - Ziad: CS grad (Memorial University of Newfoundland), applying for junior software and AI roles. AWS Certified Solutions Architect. Strongest in Python, Django, REST APIs, LLM integration and AWS.
-- The site is a low-poly St. John's harbour: jellybean-row houses and boats, each one opening a project.
-  - **Phase 1:** a fast, complete site with an interactive 3D harbour hero. It must stand on its own.
+- The site's direction is now **Signal** (P5): Cabot Tower on Signal Hill, in fog, on real NRCan terrain, with the first transatlantic wireless signal arriving from Poldhu. It replaces the earlier low-poly harbour idea. `/lab/signal/` (noindex) is the reference prototype until launch.
+  - **Phase 1:** a fast, complete site with a scroll-driven 3D Signal Hill scene behind it. It must stand on its own.
   - **Phase 2 (later):** an optional explorable 3D world at its own route, reading the same content.
 - Live today: the old static site at https://znahamama.github.io/Website-Portfolio/, served from `main`. It stays live until the `rebuild` branch is merged. The old site's source is in `legacy/`.
 
@@ -13,7 +13,7 @@
 3. 3D is progressive enhancement. The site works fully without WebGL and on low-end phones. A static image stands in for the scene **only** when WebGL is unavailable or the scene fails to load. With `prefers-reduced-motion`, the 3D scene still renders, but with all automatic motion off: no rotation, no camera drift, instant transitions. Hover and click still work. Use `usePrefersReducedMotion()` from `src/lib/motion.ts`.
 4. Everything clickable in 3D is also a normal link, reachable by keyboard and screen reader.
 5. Performance budget: Lighthouse 90+ on mobile, LCP under 2.5 s on 4G, hero scene under 2 MB compressed. No large GIFs: convert to MP4/WebM.
-6. One low-poly, flat-shaded art style with a fixed palette.
+6. One art style with a fixed palette: near-black and fog greys, one amber accent, Geist and Geist Mono. All colours, fonts and easing live in `src/styles/tokens.css` (`--signal-*`); Tailwind's theme names and the 3D scene both read from it. Project colours (teal, red, purple, green) are small markers only, never large fills.
 7. Strongest work first, organised by impact, not technology.
 
 ## Stack
@@ -35,8 +35,9 @@ npm run content:todo  # list every TODO field and draft entry in src/content/
 src/content.config.ts   collection schemas (Zod, strict)
 src/content/            content entries (single source of truth), see Content below
 src/assets/projects/    project images, one folder per slug (Astro optimizes them)
-src/components/ui/      Astro/React UI components (no three.js)
-src/components/three/   R3F scenes and islands; three.js is only imported here
+src/components/home/    homepage sections (Hud, IntroBeats, Transmissions, Log, Stack, Contact, End)
+src/components/ui/      shared Astro/React UI components (no three.js)
+src/components/three/   the Signal scene (`signal/`) and its island; three.js is only imported here
 src/layouts/            page layouts (BaseLayout imports global.css)
 src/pages/              routes
 src/styles/global.css   Tailwind entry

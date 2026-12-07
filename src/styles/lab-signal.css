@@ -1,29 +1,5 @@
-/* ── "Signal" lab tokens ─────────────────────────────────────────────────────
-   The only place the lab's colours are defined. The three.js scene reads these
-   custom properties at mount (src/components/three/signal/tokens.ts), so the
-   accent can be swapped here or at runtime with ?accent=amber|lime|cyan|<hex>.
-   Not used by the main site. */
-:root {
-  --signal-ink: #08090b;        /* page and sky zenith */
-  --signal-fog: #2c3035;        /* fog at the horizon */
-  --signal-haze: #555b62;       /* fog lit from behind, near the horizon line */
-  --signal-land: #3a3e43;       /* solid terrain */
-  --signal-stone: #66625c;      /* tower */
-  --signal-water: #050607;
-  --signal-wire: #b8bec5;       /* wireframe and points */
-  --signal-paper: #e7e5e0;      /* text */
-  --signal-dim: #8b9097;        /* secondary text */
-
-  --signal-accent-amber: #ffb547;
-  --signal-accent-lime: #c6f432;
-  --signal-accent-cyan: #38e1ff;
-  --signal-accent: var(--signal-accent-amber);
-
-  --signal-font: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
-  --signal-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --signal-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  color-scheme: dark;
-}
+/* Lab-only layout. Tokens live in tokens.css. */
+@import "./tokens.css";
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; background: var(--signal-ink); color: var(--signal-paper); }
@@ -139,3 +115,4 @@ a { color: inherit; }
 }
 
 .stage img[hidden] { display: none; }
+.stage picture { display: block; width: 100%; height: 100%; }

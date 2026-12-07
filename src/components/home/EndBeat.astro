@@ -1,0 +1,31 @@
+---
+import { getContent } from '../../lib/content';
+
+interface Props {
+  terrain: { source: { dataset: string; item: string }; licence: { attribution: string; url: string } };
+}
+const { terrain } = Astro.props;
+const { site } = await getContent();
+const REPO = 'https://github.com/znahamama/Website-Portfolio';
+---
+
+<section id="end" class="end" aria-label="End of transmission">
+  <div class="end-top">
+    <p class="mono"><span class="accent">●</span> Carrier off</p>
+    <p class="end-title">End of transmission.</p>
+  </div>
+  <footer class="end-foot">
+    <ul class="mono end-links" aria-label="Elsewhere">
+      <li><a href={site.socials.github}>GitHub</a></li>
+      <li><a href={site.socials.linkedin}>LinkedIn</a></li>
+      <li><a href={`mailto:${site.socials.email}`}>Email</a></li>
+      <li><a href={REPO}>Source <span aria-hidden="true">↗</span></a></li>
+      <li><a href="#top">Back to top <span aria-hidden="true">↑</span></a></li>
+    </ul>
+    <p class="mono credits">
+      © {new Date().getFullYear()} {site.name}. Terrain: <a href={terrain.source.dataset}>NRCan High Resolution Digital Elevation Model (HRDEM) Mosaic</a>,
+      CanElevation Series ({terrain.source.item}, DTM). {terrain.licence.attribution}
+      <a href={terrain.licence.url}>Licence</a>. Tower modelled from photographs and the Parks Canada heritage record.
+    </p>
+  </footer>
+</section>

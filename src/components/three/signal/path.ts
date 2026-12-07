@@ -11,9 +11,9 @@ export interface Key {
   fov: number;
 }
 
-export function keys(ground: number): Key[] {
+export function keys(ground: number, variant: 'lab' | 'home' = 'lab'): Key[] {
   const g = ground;
-  return [
+  const list: Key[] = [
     // 0.0 Low in the Narrows, looking up at the hill through dense fog.
     { p: 0.0, pos: [-1150, 40, 780], target: [-40, g - 30, 20], fov: 30 },
     // 0.2 Close on the tower from the south-west, at parapet height; the window lights.
@@ -29,6 +29,18 @@ export function keys(ground: number): Key[] {
     // 1.0 Pull back and up over the coast.
     { p: 1.0, pos: [-620, g + 520, 620], target: [300, -20, -220], fov: 38 },
   ];
+  if (variant === 'home') {
+    // 0.9 The calm wide view the content is read over: high over the north-east shoulder of the
+    // hill, looking south-west across the Narrows to the South Side Hills, tower right of centre
+    // (the reading column and its scrim sit on the left).
+    list.splice(list.length - 1, 0, {
+      p: 0.9,
+      pos: [140, g + 110, -230],
+      target: [-60, g - 40, 330],
+      fov: 44,
+    });
+  }
+  return list;
 }
 
 /** Sampler: Catmull-Rom through the keys, eased so the camera settles on each beat. */

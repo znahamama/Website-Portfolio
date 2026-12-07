@@ -29,11 +29,13 @@ export const signal = {
   scrollTo: (_p: number, _immediate?: boolean) => {},
   /** Set by the scene; re-reads the CSS colour tokens (after an accent swap). */
   refreshTokens: () => {},
+  /** Set by the scene: fires one Morse pulse at the hill (row hover/focus on the homepage). */
+  pulse: () => {},
   /** Set by the scene under reduced motion (frameloop="demand"). */
   invalidate: () => {},
 };
 
-export const BEATS = [0, 0.2, 0.5, 0.8, 1] as const;
+export const BEATS = [0, 0.2, 0.5, 0.8, 0.9, 1] as const;
 
 /** ?p=0..1, clamped; undefined when absent or not a number. */
 export function initialProgressFromUrl(): number | undefined {

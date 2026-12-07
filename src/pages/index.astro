@@ -1,59 +1,40 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
-import Hero from '../components/ui/Hero.astro';
-import SectionHeading from '../components/ui/SectionHeading.astro';
-import ProjectCard from '../components/ui/ProjectCard.astro';
-import MoreCard from '../components/ui/MoreCard.astro';
-import Timeline from '../components/ui/Timeline.astro';
-import SkillsGrid from '../components/ui/SkillsGrid.astro';
-import About from '../components/ui/About.astro';
+import HomeLayout from '../layouts/HomeLayout.astro';
+import SignalIsland from '../components/three/signal/SignalIsland.astro';
+import Hud from '../components/home/Hud.astro';
+import IntroBeats from '../components/home/IntroBeats.astro';
+import Transmissions from '../components/home/Transmissions.astro';
+import LogSection from '../components/home/LogSection.astro';
+import StackSection from '../components/home/StackSection.astro';
+import ContactSection from '../components/home/ContactSection.astro';
+import EndBeat from '../components/home/EndBeat.astro';
 import { getContent } from '../lib/content';
+import { withBase } from '../lib/url';
+import terrain from '../../public/lab/signal/terrain.json';
 
-const { site, featured, more } = await getContent();
+const { site } = await getContent();
+const TOWER = { lat: 47.5701, lon: -52.6821 }; // Cabot Tower, OSM relation 7531386
+const coord = `${TOWER.lat.toFixed(4)}° N ${Math.abs(TOWER.lon).toFixed(4)}° W`;
 ---
 
-<BaseLayout title={`${site.name} | Software developer`} description={`${site.headline}. ${site.intro}`}>
-  <Hero />
-
-  <section aria-labelledby="work-title" id="work" class="container-site scroll-mt-20 pt-section">
-    <SectionHeading id="work-title" kicker="01 · Work" title="Selected work" />
-    <div class="grid gap-6 md:grid-cols-2 lg:gap-8">
-      {
-        featured.map((p) => (
-          <div data-reveal>
-            <ProjectCard project={p} />
-          </div>
-        ))
-      }
+<HomeLayout title={`${site.name} | Software developer`} description={`${site.headline}. ${site.intro}`}>
+  <SignalIsland
+    variant="home"
+    terrainUrl={withBase('lab/signal/terrain.png')}
+    terrainMeta={terrain}
+    stillSrc={withBase('media/home/still.webp')}
+    stillMobileSrc={withBase('media/home/still-mobile.webp')}
+  />
+  <Hud />
+  <main id="main" tabindex="-1">
+    <span id="top"></span>
+    <IntroBeats coord={coord} />
+    <div class="content">
+      <Transmissions />
+      <LogSection />
+      <StackSection />
+      <ContactSection />
     </div>
-
-    {
-      more.length > 0 && (
-        <div class="mt-20">
-          <h3 class="mb-6 text-h3 font-semibold">More work</h3>
-          <div class="grid gap-6 lg:grid-cols-2 lg:gap-8">
-            {more.map((p) => (
-              <div data-reveal>
-                <MoreCard project={p} />
-              </div>
-            ))}
-          </div>
-        </div>
-      )
-    }
-  </section>
-
-  <section aria-labelledby="experience-title" id="experience" class="container-site scroll-mt-20 pt-section">
-    <SectionHeading id="experience-title" kicker="02 · Experience" title="Experience" />
-    <Timeline />
-  </section>
-
-  <section aria-labelledby="skills-title" id="skills" class="container-site scroll-mt-20 pt-section">
-    <SectionHeading id="skills-title" kicker="03 · Skills" title="Skills">
-      <p class="mt-4 max-w-[56ch] text-muted">Grouped by area. Each dot is a project that uses the skill, in its colour; open a skill to see which.</p>
-    </SectionHeading>
-    <SkillsGrid />
-  </section>
-
-  <About />
-</BaseLayout>
+    <EndBeat terrain={terrain} />
+  </main>
+</HomeLayout>

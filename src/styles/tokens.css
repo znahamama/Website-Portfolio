@@ -1,0 +1,36 @@
+/* ── Signal design tokens ────────────────────────────────────────────────────
+   The ONLY place the site's colours, fonts and easing are defined. The three.js
+   scene reads these custom properties at mount (src/components/three/signal/tokens.ts),
+   Tailwind's theme (global.css) maps its colour names onto them, and the accent can
+   be swapped at runtime with ?accent=amber|lime|cyan|<hex>. */
+:root {
+  --signal-ink: #08090b;        /* page and sky zenith */
+  --signal-fog: #2c3035;        /* fog at the horizon */
+  --signal-haze: #555b62;       /* fog lit from behind, near the horizon line */
+  --signal-land: #3a3e43;       /* solid terrain */
+  --signal-stone: #66625c;      /* tower */
+  --signal-water: #050607;
+  --signal-wire: #b8bec5;       /* wireframe and points */
+  --signal-paper: #e7e5e0;      /* text */
+  --signal-muted: #a8adb3;      /* body text on ink: 8.9:1 */
+  --signal-dim: #8b9097;        /* labels on ink: 6.1:1 */
+  --signal-surface: #0e1013;    /* raised panels */
+  --signal-raised: #15181c;
+  --signal-line: #2a2e33;       /* hairlines */
+
+  --signal-accent-amber: #ffb547;
+  --signal-accent-lime: #c6f432;
+  --signal-accent-cyan: #38e1ff;
+  --signal-accent: var(--signal-accent-amber);
+
+  /* Project colours: small markers only (a channel dot, a thin rule), never fills. */
+  --signal-ch-red: #ef6b5e;
+  --signal-ch-teal: #4db3d4;
+  --signal-ch-green: #74c686;
+  --signal-ch-purple: #b399ea;
+
+  --signal-font: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --signal-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --signal-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  color-scheme: dark;
+}

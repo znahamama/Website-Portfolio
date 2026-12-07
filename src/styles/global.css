@@ -3,28 +3,34 @@
 /* legacy/ is the old site, kept only as source material. Don't scan it for classes. */
 @source not "../../legacy";
 
+@import "./tokens.css";
+
 /* ── Design tokens ──────────────────────────────────────────────────────────
-   "St. John's harbour at dusk". The ONLY place colours, type, spacing and
-   radii are defined. The colour hexes are mirrored in src/lib/palette.ts for
-   three.js; astro.config.ts fails the build if they drift.
-   `static`: always emit every token as a CSS variable, even if no utility uses
-   it (project accents are set at runtime via --accent: var(--color-…)). */
-@theme static {
+   "Signal". Colours, fonts and easing are defined once, in tokens.css; this
+   block only gives Tailwind its names for them (so the colour utilities used by
+   the project pages follow the Signal palette; P6 renames them). Type scale,
+   radii and spacing are defined here.
+   `static`: always emit every token as a CSS variable, even if no utility uses it. */
+@theme static inline {
   --color-*: initial;
-  --color-night: #0E1A27;
-  --color-surface: #152435;
-  --color-raised: #1C2F44;
-  --color-line: #2B4058;
-  --color-fog: #ECE7DF;
-  --color-muted: #A9B4C2;
-  --color-subtle: #8693A4;
-  --color-red: #EF6B5E;
-  --color-mustard: #EDB73E;
-  --color-teal: #4DB3D4;
-  --color-green: #74C686;
-  --color-purple: #B399EA;
+  --color-night: var(--signal-ink);
+  --color-surface: var(--signal-surface);
+  --color-raised: var(--signal-raised);
+  --color-line: var(--signal-line);
+  --color-fog: var(--signal-paper);
+  --color-muted: var(--signal-muted);
+  --color-subtle: var(--signal-dim);
+  --color-mustard: var(--signal-accent);
+  --color-red: var(--signal-ch-red);
+  --color-teal: var(--signal-ch-teal);
+  --color-green: var(--signal-ch-green);
+  --color-purple: var(--signal-ch-purple);
   --color-transparent: transparent;
   --color-current: currentColor;
+
+  /* Geist tops out at 500 here: "bold" and "semibold" resolve to it, so nothing is faux-bolded. */
+  --font-weight-semibold: 500;
+  --font-weight-bold: 500;
 
   --text-display: clamp(2.75rem, 6vw + 1rem, 5.5rem);
   --text-display--line-height: 1;
@@ -50,17 +56,18 @@
   --radius-md: 12px;
   --radius-lg: 20px;
 
-  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-out: var(--signal-ease);
 
   --container-site: 72rem;
   --spacing-section: clamp(5rem, 10vw, 9rem);
 }
 
-/* Fonts come from Astro's Fonts API (<Font /> in BaseLayout), which defines
-   --font-bricolage and --font-inter with metric-matched fallbacks. */
+/* Fonts come from Astro's Fonts API (<Font /> in the layouts), which defines
+   --font-geist and --font-geist-mono with metric-matched fallbacks. */
 @theme inline {
-  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--signal-font);
+  --font-sans: var(--signal-font);
+  --font-mono: var(--signal-mono);
 }
 
 :root {
