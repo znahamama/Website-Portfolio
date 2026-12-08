@@ -3,7 +3,7 @@
 ## Context
 - Ziad: CS grad (Memorial University of Newfoundland), applying for junior software and AI roles. AWS Certified Solutions Architect. Strongest in Python, Django, REST APIs, LLM integration and AWS.
 - The homepage is a scroll journey through St. John's, in the dark Signal look of the lab (`/lab/signal/` at 3a9dfb4): Cabot Tower (intro) → Queen's Battery (Flame Frontier) → Harbour (Tender Radar) → Port terminal (AWS OCR pipeline) → Jellybean Row (JobDone) → George Street, a passing moment (Playlist Migrator) → Memorial University (CAIR internship, BSc, AWS certification) → the night sky, a passing moment (Satellite Launch dashboard) → back to Cabot Tower (contact). `/list/` holds everything as one plain document.
-  - **J1 (built):** the engine, stop 0 (intro) and stop 1 (Queen's Battery), then a temporary end marker. **J2–J4** add the remaining stops as route data and landmark modules.
+  - **J1 (built):** the engine, stop 0 (intro) and stop 1 (Queen's Battery). **J2 (built):** stop 2 (the harbour: the shot lands, the OSM city layer, generic ships, the radar sweep), then a temporary end marker at the port. **J3–J4** add the remaining stops as route data and landmark modules.
   - **Never** open on the name, put dark scrims or backdrops behind text (the only exception is the lab's soft radial gradient behind phone beat text), or put a band behind the top bar.
 - Live today: the old static site at https://znahamama.github.io/Website-Portfolio/, served from `main`. It stays live until the `rebuild` branch is merged. The old site's source is in `legacy/`.
 
@@ -39,7 +39,8 @@ src/journey/route.ts    the journey as data: stops, real positions, camera shots
 src/components/journey/ the journey's page side: top bar, beats, teaser, chapter panel, map, boot, scroll, state (no three.js)
 src/components/ui/      Astro UI for the case-study pages (no three.js)
 src/components/three/   R3F scenes; three.js is only imported here
-  journey/              the journey scene: camera, terrain worker + LOD tiles, fog bank, landmarks/<id>.ts
+  journey/              the journey scene: camera, terrain worker + LOD tiles, fog bank, late pass, landmarks/<id>.ts
+    city/               the city layer (OSM buildings, tanks, piers): shared by every stop in the city
   signal/               the lab (/lab/signal/); the journey imports from it but never edits it
 src/layouts/            page layouts (BaseLayout imports global.css)
 src/pages/              routes
@@ -48,9 +49,9 @@ src/styles/journey.css  the journey and /list/ (imports tokens.css)
 src/lib/                small shared helpers (url.ts, motion.ts, content.ts)
 public/models/          glTF/GLB models fetched at runtime
 public/media/           static images/video fetched by URL (fallbacks, MP4/WebM, posters)
-public/journey/         terrain-core.png (= the lab's heightmap), terrain-outer.png, terrain.json, still.webp
-scripts/                dev scripts (content-todo.mjs; signal-terrain.mjs, `--region journey` regenerates public/journey/)
-screenshots/            review screenshots (j1/, with the lab baseline in j1/baseline/)
+public/journey/         terrain-core.png (= the lab's heightmap), terrain-outer.png, terrain.json, still.webp, city/<region>.json (OSM)
+scripts/                dev scripts (content-todo.mjs; signal-terrain.mjs, `--region journey` regenerates public/journey/; osm-city.mjs, `--region downtown` regenerates public/journey/city/)
+screenshots/            review screenshots (j1/, j1b/, j2/; the lab baseline in j1/baseline/)
 legacy/                 old site. Source material only, never built or imported
 .github/workflows/      GitHub Pages deploy
 ```
@@ -61,7 +62,9 @@ legacy/                 old site. Source material only, never built or imported
   - Pacing lives **only** in `src/journey/route.ts` (segment lengths, shot `at`s, text marks). CSS, Astro and the scene read offsets from `timeline()`; never hard-code a vh value elsewhere.
   - Adding a stop: set its entry to `status: 'built'` with an `approach`, a `dwell` (shots, marks, `land`) and a `panel` framing; write `src/components/three/journey/landmarks/<id>.ts` (a `LandmarkFactory`) and register it in `landmarks/index.ts`; add a branch to `ChapterPanel.astro` only for a new content kind (experience, contact). Engine, scroll, terrain LOD, map, list and `?stop=` pick it up.
   - The scene is imported only after a WebGL2 context exists and the page is idle; terrain geometry is built in a worker. Pause the loop when hidden; `frameloop="demand"` under reduced motion.
-  - Review aids: `?stop=N`, `?p=0..1`, `?debug` (stats, stop jumps, pacing, `window.journey`), `?accent=`, `?motion=on`, `?fire=τ` (freezes a firing τ s after its trigger; negative holds before it).
+  - **City layer:** OSM data © OpenStreetMap contributors (ODbL), credited in the end marker and on `/list/`. Heights come from `height`, then `building:levels`, else an estimate by type (`HEIGHTS` in `scripts/osm-city.mjs`); most downtown buildings have no height tag. Cells are built near the camera, time-sliced. A stop in the city loads the region with `loadCity()` and drives the layer's reveal.
+  - **Late layer:** soft effects that write no depth (smoke, tags) go on `LATE_LAYER` via `late()` (`late-pass.ts`). They are drawn after the depth-based harbour fog, which would otherwise fog them as if they stood at whatever lies behind them.
+  - Review aids: `?stop=N`, `?p=0..1`, `?debug` (stats, stop jumps, pacing, `window.journey`), `?accent=`, `?motion=on`, `?fire=τ` (freezes a firing τ s after its trigger; negative holds before it), `?sweep=θ` (freezes the harbour's radar sweep θ° past its start).
   - `/lab/signal/` stays exactly as it is (lab files untouched; compare with `screenshots/j1/baseline/`).
 - `legacy/` is excluded from TypeScript (`tsconfig.json`) and from Tailwind scanning (`@source not` in `global.css`). Don't import from it. Copy what you need into `src/` or `public/`.
 

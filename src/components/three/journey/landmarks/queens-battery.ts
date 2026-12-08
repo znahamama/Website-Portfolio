@@ -16,7 +16,9 @@ import {
 import { fireFromUrl } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
-import { createShockwave, createSmoke, glowMaterial, withLights } from '../effects';
+import { createShockwave, createSmoke, glowMaterial, withEdges, withLights } from '../effects';
+import { late, unlate } from '../late-pass';
+import { FLIGHT, SPLASH, trajectory } from './shot';
 import type { CameraShot, Landmark, LandmarkContext, LandmarkFrame } from './types';
 
 /**
@@ -66,16 +68,12 @@ const CANNONS: [number, number][] = [
   [47.5685809, -52.6861911], // 11117330046: the hero gun (westernmost, nearest the harbour)
 ];
 const HERO = 5;
-/** Where the shot comes down: open water at the inner end of the Narrows, the harbour mouth (local metres; water in the NRCan grid). */
-const SPLASH = new Vector3(-600, 0, 440);
-const APEX = 45;
-/** Seconds: the vent burns this long before the gun goes off; the ball's flight. */
+/** Seconds: the vent burns this long before the gun goes off (the flight, landing point and arc are in shot.ts). */
 const LEAD = 0.25;
-const FLIGHT = 2.6;
 /** Under reduced motion: the one moment shown (seconds after the shot). */
 const STILL = 0.7;
 /** Tones (× the stone token): monochrome, as the tower. Below 0.62 the shader draws no stone courses. */
-const T = { stone: 1, coping: 0.9, iron: 0.3, bore: 0.08, timber: 0.55 } as const;
+const T = { stone: 1, coping: 0.9, iron: 0.42, bore: 0.08, timber: 0.6 } as const;
 
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
 
@@ -146,7 +144,10 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
 
   const b = new Builder();
   b.ground = floor;
-  // The hero gun and its carriage (slide excluded) are their own mesh, so they can recoil.
+  // The guns (and slides) have their own material, lifted so they read against the light;
+  // the hero gun and its carriage (slide excluded) are their own mesh, so they can recoil.
+  const bg = new Builder();
+  bg.ground = floor;
   const bf = new Builder();
   bf.ground = floor;
 
@@ -215,12 +216,12 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
     const frame = new Matrix4().makeRotationY(yaw).setPosition(c.x, floor, c.z);
     if (hero) heroYaw = yaw;
     // Slide: two rails and three cross timbers (stays put when the gun recoils).
-    b.matrix.copy(frame);
-    b.box(0.2, -0.46, 0, Y0, 3.7, 0.22, T.timber);
-    b.box(0.2, 0.46, 0, Y0, 3.7, 0.22, T.timber);
-    for (const x of [-1.45, 0.2, 1.85]) b.box(x, 0, 0.02, Y0 - 0.04, 0.24, 1.15, T.timber);
+    bg.matrix.copy(frame);
+    bg.box(0.2, -0.46, 0, Y0, 3.7, 0.22, T.timber);
+    bg.box(0.2, 0.46, 0, Y0, 3.7, 0.22, T.timber);
+    for (const x of [-1.45, 0.2, 1.85]) bg.box(x, 0, 0.02, Y0 - 0.04, 0.24, 1.15, T.timber);
     // Carriage: stepped cheeks, axletrees, trucks.
-    const g = hero ? bf : b;
+    const g = hero ? bf : bg;
     for (const z of [-CHEEK_Z, CHEEK_Z]) {
       g.matrix.copy(frame);
       g.extrude(cheek, z - 0.06, z + 0.06, T.timber);
@@ -258,6 +259,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   b.matrix.identity();
 
   const geo = b.geometry();
+  const gunsGeo = bg.geometry();
   const fireGeo = bf.geometry();
   const mat = withLights(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }), lights);
   mat.uniforms.uOrigin!.value.set(ctx.anchor.x, floor - 0.6, ctx.anchor.z);
@@ -266,12 +268,22 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   mat.uniforms.uWire = wire;
   const mesh = new Mesh(geo, mat);
   mesh.frustumCulled = false;
-  const gun = new Mesh(fireGeo, mat);
+  // Guns: same stone token and the same build/hover uniforms, plus fill, rim and edge wire.
+  const gunMat = withEdges(withLights(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }), lights), {
+    fill: 0.32,
+    rim: 0.34,
+    wire: 0.42,
+  });
+  for (const k of ['uOrigin', 'uDraw', 'uScan', 'uBuild'] as const) gunMat.uniforms[k] = mat.uniforms[k]!;
+  gunMat.uniforms.uWire = wire;
+  const guns = new Mesh(gunsGeo, gunMat);
+  guns.frustumCulled = false;
+  const gun = new Mesh(fireGeo, gunMat);
   gun.frustumCulled = false;
   const recoilDir = axis.clone().setY(0).normalize().negate();
 
   const root = new Group();
-  root.add(mesh, gun);
+  root.add(mesh, guns, gun);
 
   // ── Pick targets: the hero gun (fires it), and the platform. ──
   const pickMat = new MeshBasicMaterial({ visible: false });
@@ -349,8 +361,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   root.add(fx);
 
   // ── The shot: flash, ball, trajectory, shockwave, smoke. ──
-  const traj = (s: number, out = new Vector3()) =>
-    out.copy(muzzle).lerp(SPLASH, s).add(new Vector3(0, 4 * APEX * s * (1 - s), 0));
+  const traj = (s: number, out = new Vector3()) => trajectory(muzzle, s, out);
   const DOTS = 220;
   const trailGeo = new BufferGeometry();
   {
@@ -397,7 +408,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   const smokeMesh = new Mesh(smoke.geometry, smoke.material);
   smokeMesh.frustumCulled = false;
   smokeMesh.renderOrder = 6;
-  root.add(smokeMesh);
+  root.add(late(smokeMesh));
 
   const freeze = fireFromUrl();
   const st = { fired: -1, armed: true, hover: 0, emitted: false };
@@ -410,11 +421,15 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   const chase = { pos: new Vector3(), target: new Vector3() };
 
   /** Scroll cues (absolute vh), from route.ts. */
-  const cue = (f: LandmarkFrame, k: string, fallback: number) => f.entry.cues[k] ?? f.entry.start + fallback;
+  const cue = (f: LandmarkFrame, k: string) => {
+    const v = f.entry.cues[k];
+    if (v === undefined) throw new Error(`queens-battery: route.ts has no cue '${k}'`);
+    return v;
+  };
   /** The beam head, 0..1 by arc length along the curve, from scroll. */
   const headAt = (f: LandmarkFrame) => {
-    const a = cue(f, 'beamLeaves', 30);
-    const b = cue(f, 'vent', 275);
+    const a = cue(f, 'beamLeaves');
+    const b = cue(f, 'vent');
     const k = MathUtils.clamp((f.u - a) / (b - a), 0, 1);
     return MathUtils.lerp(k, k * k * (3 - 2 * k), 0.5);
   };
@@ -445,8 +460,8 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
     camera(f, cam: CameraShot) {
       const portrait = (f.camera as PerspectiveCamera).aspect < 0.9;
       // Ride the beam: a few metres behind its head and a little above, looking along its path.
-      const wIn = smooth(cue(f, 'beamLeaves', 30), cue(f, 'chaseIn', 55), f.u);
-      const wOut = 1 - smooth(cue(f, 'dive', 235), cue(f, 'chaseOut', 292), f.u);
+      const wIn = smooth(cue(f, 'beamLeaves'), cue(f, 'chaseIn'), f.u);
+      const wOut = 1 - smooth(cue(f, 'dive'), cue(f, 'chaseOut'), f.u);
       const wc = wIn * wOut;
       if (wc > 0) {
         const h = headAt(f);
@@ -537,7 +552,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
       const consumed = fired ? g >= 0 : tau >= 99;
       beam.visible = h > 0 && !consumed;
       // The trail gathers into the vent as the head arrives.
-      const trailFade = 1 - smooth(cue(f, 'vent', 275) - 10, cue(f, 'vent', 275) + 25, f.u);
+      const trailFade = 1 - smooth(cue(f, 'vent') - 7, cue(f, 'vent') + 17, f.u);
       if (beam.visible) {
         for (let i = 0; i < TRAIL_N; i++) {
           const k = i / (TRAIL_N - 1); // 0 = tail, 1 = head
@@ -700,8 +715,9 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
       }
     },
     dispose() {
-      for (const x of [geo, fireGeo, pickGeo, beamGeo, fxGeo, trailGeo, flashGeo, shock.geometry, smoke.geometry, smoke.quad]) x.dispose();
-      for (const m of [mat, pickMat, beamMat, fxMat, trailMat, flashMat, shock.material, smoke.material]) m.dispose();
+      unlate(smokeMesh);
+      for (const x of [geo, gunsGeo, fireGeo, pickGeo, beamGeo, fxGeo, trailGeo, flashGeo, shock.geometry, smoke.geometry, smoke.quad]) x.dispose();
+      for (const m of [mat, gunMat, pickMat, beamMat, fxMat, trailMat, flashMat, shock.material, smoke.material]) m.dispose();
     },
   };
 }

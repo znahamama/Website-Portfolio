@@ -74,6 +74,25 @@ export class Builder {
     }
   }
 
+  /**
+   * A footprint (any simple ring, x/z in the current frame, either winding) extruded
+   * from y0 to y1: one wall quad per edge, and a flat roof triangulated with
+   * ShapeUtils (concave outlines are fine; only the outline draws as wire).
+   */
+  footprint(ring: [number, number][], y0: number, y1: number, shade: number, roof = true) {
+    const n = ring.length;
+    for (let k = 0; k < n; k++) {
+      const [ax, az] = ring[k]!;
+      const [bx, bz] = ring[(k + 1) % n]!;
+      this.quad(new Vector3(ax, y0, az), new Vector3(bx, y0, bz), new Vector3(bx, y1, bz), new Vector3(ax, y1, az), shade);
+    }
+    if (!roof) return;
+    const tris = ShapeUtils.triangulateShape(ring.map(([x, z]) => new Vector2(x, z)), []);
+    const isEdge = (i: number, j: number) => Math.abs(i - j) === 1 || Math.abs(i - j) === n - 1;
+    const v = (i: number) => new Vector3(ring[i]![0], y1, ring[i]![1]);
+    for (const [a, b, c] of tris) this.tri(v(a!), v(b!), v(c!), shade, isEdge(a!, b!), isEdge(b!, c!), isEdge(c!, a!));
+  }
+
   /** Quad a-b-c-d with each outer edge drawn or not (the a–c diagonal never draws). */
   quadE(a: Vector3, b: Vector3, c: Vector3, d: Vector3, shade: number, eAB: boolean, eBC: boolean, eCD: boolean, eDA: boolean) {
     this.tri(a, b, c, shade, eAB, eBC, false);

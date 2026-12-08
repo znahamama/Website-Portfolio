@@ -36,6 +36,7 @@ import { readTokens } from '../signal/tokens';
 import { anchorOf, createCamera, resolveShot, track, type Anchor } from './camera';
 import { createLights, withLights } from './effects';
 import { FogBank } from './fog-bank';
+import { LatePass } from './late-pass';
 import { gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
 import { createCabotTower } from './landmarks/cabot-tower';
 import { LANDMARKS } from './landmarks/index';
@@ -623,7 +624,7 @@ function Resize({ shared, size }: { shared: Shared; size: { width: number; heigh
   return null;
 }
 
-/** The lab's post stack, with the fog bank composited alongside the harbour fog. */
+/** The lab's post stack: harbour fog, the late layer (smoke, spray), the fog bank, then bloom and grading. */
 function Atmosphere({ fog, bank }: { fog: HarbourFog; bank: FogBank }) {
   const { gl, scene, camera, size } = useThree();
   const ref = useRef<EffectComposer | null>(null);
@@ -640,7 +641,10 @@ function Atmosphere({ fog, bank }: { fog: HarbourFog; bank: FogBank }) {
     const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY });
     grain.blendMode.opacity.value = 0.05;
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new EffectPass(camera, fog, bank));
+    composer.addPass(new EffectPass(camera, fog));
+    // Smoke and spray after the depth-based fog (see late-pass.ts), under the fog bank.
+    composer.addPass(new LatePass(composer, scene, camera));
+    composer.addPass(new EffectPass(camera, bank));
     composer.addPass(
       new EffectPass(
         camera,

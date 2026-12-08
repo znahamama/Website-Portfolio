@@ -8,4 +8,11 @@ import type { LandmarkFactory } from './types';
  */
 export const LANDMARKS: Record<Exclude<LandmarkId, 'cabot-tower'>, () => Promise<LandmarkFactory>> = {
   'queens-battery': () => import('./queens-battery').then((m) => m.createQueensBattery),
+  // The harbour stands in the city layer: its module and the downtown OSM data load together.
+  harbour: () =>
+    Promise.all([import('./harbour'), import('../city/city').then((c) => c.loadCity('downtown'))]).then(
+      ([m, data]): LandmarkFactory =>
+        (ctx) =>
+          m.createHarbour(ctx, data),
+    ),
 };

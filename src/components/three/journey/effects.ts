@@ -63,6 +63,32 @@ export function withLights<M extends ShaderMaterial>(material: M, lights: Lights
 }
 
 /**
+ * Lifts a structure material's dark side (for small, detailed props seen against
+ * the light, such as the guns): a hemisphere fill, a fog-lit rim on silhouettes,
+ * and a stronger wire on solid faces so feature edges stay legible. Monochrome:
+ * the fill takes the base tone, the rim the haze/wire. Injected by string, like
+ * withLights; the lab's shader source is not edited.
+ */
+export function withEdges<M extends ShaderMaterial>(material: M, o: { fill: number; rim: number; wire: number }): M {
+  const lit = 'vec3 lit = base * (0.1 + 0.2 * hemi + 1.15 * diff);';
+  const wire = 'float wireAmt = line * drawn * mix(0.75, 0.2, solid);';
+  const src = material.fragmentShader;
+  if (!src.includes(lit) || !src.includes(wire)) throw new Error('withEdges: unexpected structure shader');
+  material.fragmentShader = src
+    .replace('void main()', 'uniform float uFill, uRim, uSolidWire;\nvoid main()')
+    .replace(
+      lit,
+      lit +
+        '\n  lit += base * uFill * (0.55 + 0.45 * hemi);' +
+        '\n  lit += mix(uHaze, uWire, 0.45) * uRim * pow(1.0 - max(dot(N, V), 0.0), 2.2) * (0.5 + 0.5 * hemi);',
+    )
+    .replace(wire, 'float wireAmt = line * drawn * mix(0.75, uSolidWire, solid);');
+  Object.assign(material.uniforms, { uFill: { value: o.fill }, uRim: { value: o.rim }, uSolidWire: { value: o.wire } });
+  material.needsUpdate = true;
+  return material;
+}
+
+/**
  * Glowing points: the beam's head and trail, the shot and its trajectory, the
  * muzzle flash. Per-point brightness and size attributes; HDR above 1 blooms
  * (the head, the flash), below 1 stays a trace (trails), as in the lab.
@@ -125,6 +151,7 @@ export function glowMaterial(color: { value: Color }, color2?: { value: Color })
  * the breeze, thinning into the fog over about twelve seconds. A few puffs leave
  * the vent first (the priming). Fog-coloured, lit by the flash for its first
  * instant; under reduced motion the scene holds one frozen moment.
+ * Drawn on the LATE layer (after the depth-based harbour fog; see JourneyScene).
  */
 export function createSmoke(shared: Shared, count: number, seed = 7) {
   const geo = new InstancedBufferGeometry();
@@ -224,14 +251,17 @@ export function createSmoke(shared: Shared, count: number, seed = 7) {
         vec2 c = vUv - 0.5;
         float r = length(c) * 2.0;
         float n = n2(c * 3.5 + vSeed * 17.0 + vAge * 0.3) * 0.6 + n2(c * 8.0 - vSeed * 9.0 + vAge * 0.15) * 0.4;
-        float puff = smoothstep(1.0, 0.2, r + (n - 0.5) * 0.6);
+        // The noise shapes the edge; the plain radial term keeps it off the quad's border (no straight edges).
+        float puff = smoothstep(1.0, 0.2, r + (n - 0.5) * 0.6) * smoothstep(1.0, 0.72, r);
         // Dense at first, thinning as it swells, gone into the fog by about 12 s.
-        float life = smoothstep(0.0, 0.05, vAge) * (1.0 - smoothstep(1.0, 9.0, vAge)) / (1.0 + 0.35 * vAge);
+        float life = smoothstep(0.0, 0.05, vAge) * (1.0 - smoothstep(0.8, 7.5, vAge)) / (1.0 + 0.5 * vAge);
         float a = puff * life * (vVent > 0.5 ? 0.3 : 0.7);
         if (a < 0.004) discard;
-        vec3 col = mix(uHaze * 0.95, uWire * 0.55, 0.35 * n);
-        // The first instant glows from inside, and the whole cloud catches the flash.
-        col += uFire * (2.6 * exp(-vAge * 8.0) + 1.4 * uFlash) * (1.0 - vVent);
+        // Dense grey as it leaves the bore, then grey-white as it rolls out and thins into the fog.
+        float pale = smoothstep(0.1, 1.2, vAge);
+        vec3 col = mix(mix(uHaze * 0.8, uWire * 0.45, 0.3 * n), mix(uHaze, uWire, 0.4 + 0.15 * n), pale);
+        // Orange only while the muzzle flash lights it (and the hot gas of its first few hundredths of a second).
+        col += uFire * (1.6 * uFlash + 0.8 * exp(-vAge * 30.0)) * (1.0 - vVent);
         gl_FragColor = vec4(col, a);
         #include <colorspace_fragment>
       }`,

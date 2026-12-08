@@ -82,7 +82,7 @@ export interface Place {
   source: string;
 }
 
-export type LandmarkId = 'cabot-tower' | 'queens-battery';
+export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour';
 
 interface EntryBase {
   id: string;
@@ -145,6 +145,7 @@ const QUEENS_BATTERY: Place = {
 };
 const CABOT_TOWER: Place = { lat: ORIGIN.lat, lon: ORIGIN.lon, source: 'OSM relation 7531386 (Cabot Tower)' };
 const HARBOUR: Place = { lat: 47.56406, lon: -52.69901, source: 'OSM relation 13591771 (St. John’s Harbour)' };
+const PORT: Place = { lat: 47.5631, lon: -52.7063, source: 'Harbour Drive piers (approximate; J3 verifies)' };
 
 export const ROUTE: Entry[] = [
   {
@@ -201,47 +202,49 @@ export const ROUTE: Entry[] = [
     // to the hero gun (OSM node 11117330046, at [-19.2, 0, 3.1] from the anchor). Between the
     // cues the landmark's camera rig chases the beam head; the shots below hold the ends.
     approach: {
-      length: 300,
+      length: 200,
       shots: [
         // Behind the tower's turret, looking down the hill along the beam's path.
-        { at: 30, pos: [306, { sea: 186 }, -190], target: [150, { sea: 146 }, -70], fov: 46 },
+        { at: 20, pos: [306, { sea: 186 }, -190], target: [150, { sea: 146 }, -70], fov: 46 },
         // The dive: above and behind the hero gun as the beam comes down onto its vent.
-        { at: 250, pos: [-4, 9, -12], target: [-19, 1, 3], fov: 46, mobile: { pos: [0, 11, -16], target: [-19, 0, 3], fov: 50 } },
+        { at: 167, pos: [-4, 9, -12], target: [-19, 1, 3], fov: 46, mobile: { pos: [0, 11, -16], target: [-19, 0, 3], fov: 50 } },
       ],
       fog: [
         [0, 0.00015],
-        [300, 0.0004],
+        [200, 0.0004],
       ],
-      cues: { beamLeaves: 30, chaseIn: 55, dive: 235, vent: 275, chaseOut: 292 },
+      cues: { beamLeaves: 20, chaseIn: 37, dive: 157, vent: 183, chaseOut: 195 },
       clearance: 1.2,
     },
     dwell: {
       length: 260,
       shots: [
+        // (J2: rotated 15° about the gun with its re-aim at the harbour basin, shot.ts.)
         // Eye level behind the hero gun's right shoulder, looking south across the breech: the gun
         // fills a third of the frame, centre-right, its barrel pointing away towards the harbour; the
         // west parapet and the Narrows behind. Held through the teaser.
         {
           at: 0,
-          pos: [-19.6, 1.8, -3.4],
-          target: [-17.2, 0.7, 9],
+          pos: [-17.9, 1.8, -3.3],
+          target: [-18.8, 0.7, 9.3],
           fov: 40,
-          mobile: { pos: [-19.6, 2.3, -5.6], target: [-18.6, 2.9, 9], fov: 44 },
+          mobile: { pos: [-17.3, 2.3, -5.4], target: [-20.1, 2.9, 8.9], fov: 44 },
         },
         {
           at: 120,
-          pos: [-19.3, 1.85, -3.0],
-          target: [-17.4, 0.8, 9],
+          pos: [-17.7, 1.85, -2.8],
+          target: [-19.0, 0.8, 9.3],
           fov: 40,
-          mobile: { pos: [-19.4, 2.35, -5.3], target: [-18.7, 2.9, 9], fov: 44 },
+          mobile: { pos: [-17.2, 2.35, -5.1], target: [-20.2, 2.9, 8.9], fov: 44 },
         },
-        // Low behind the gun, looking out along the trajectory towards the harbour (the shot's way).
+        // Low behind the gun, looking out along the trajectory towards the harbour (the shot's way;
+        // the landing point is in landmarks/shot.ts).
         {
           at: 220,
           pos: [-13.5, 3.2, -4.2],
-          target: [-80, 6, 60],
+          target: [-93, 9, 38],
           fov: 42,
-          mobile: { pos: [-12.5, 4.2, -6.4], target: [-80, 3, 60], fov: 46 },
+          mobile: { pos: [-12.5, 4.2, -6.4], target: [-92, 6, 36], fov: 46 },
         },
       ],
       fog: [
@@ -254,9 +257,9 @@ export const ROUTE: Entry[] = [
     land: 80,
     panel: {
       // A pan from the arrival: the smoking gun moves into the clear (left) half; the fog bank takes the right.
-      desktop: { pos: [-18.6, 2.2, -4.6], target: [-23.6, 1.2, 8], fov: 42 },
+      desktop: { pos: [-16.6, 2.2, -4.2], target: [-24.7, 1.2, 6.7], fov: 42 },
       // Phones: the gun sits in the top third, above the sheet.
-      mobile: { pos: [-19.6, 6, -9], target: [-18.8, -12, 6], fov: 46 },
+      mobile: { pos: [-16.5, 6, -8.7], target: [-19.6, -12, 6], fov: 46 },
     },
   },
   {
@@ -266,7 +269,74 @@ export const ROUTE: Entry[] = [
     name: 'St. John’s Harbour',
     place: HARBOUR,
     content: { kind: 'project', slug: 'tender-radar' },
-    status: 'in-progress',
+    status: 'built',
+    landmark: 'harbour',
+    // The anchor is open water: the default 4 m terrain grid is enough (buildings sit on the sampled heights).
+    detail: 'normal',
+    // The anchor is the harbour's OSM centroid, on the water (local [-1272, 673]); the shot comes
+    // down at [232, 0, -113] from it (landmarks/shot.ts), the downtown wharves (Harbour Drive,
+    // berths 12–17) run from about [-320, ·, -230] to [180, ·, -650].
+    // Between `follow` and `splash` the landmark's rig chases the ball down its arc; the shots
+    // below hold the ends: high behind the battery, then low over the water off the wharves.
+    approach: {
+      length: 220,
+      shots: [
+        { at: 20, pos: [1072, { sea: 110 }, -563], target: [592, { sea: 120 }, -308], fov: 44 },
+        // Just after the splash, low behind it, turning towards the radar's centre and the wharves.
+        {
+          at: 160,
+          pos: [300, { sea: 34 }, 60],
+          target: [110, { sea: 0 }, -140],
+          fov: 42,
+          mobile: { pos: [330, { sea: 44 }, 80], fov: 48 },
+        },
+        // Settled south-east of the basin, about 45 m up, looking north-west across the radar's centre
+        // to the berths of Harbour Drive: the sweep and the ships in the right half, beside the teaser.
+        {
+          at: 220,
+          pos: [292, { sea: 45 }, 7],
+          target: [120, { sea: 0 }, -129],
+          fov: 42,
+          mobile: { pos: [330, { sea: 62 }, 40], target: [110, { sea: 44 }, -150], fov: 50 },
+        },
+      ],
+      fog: [
+        [0, 0.0003],
+        [120, 0.00022],
+        [220, 0.00026],
+      ],
+      cues: { follow: 15, splash: 115, settle: 200 },
+    },
+    dwell: {
+      length: 260,
+      shots: [
+        // Held through the teaser, then a slow drift towards the wharves.
+        {
+          at: 120,
+          pos: [286, { sea: 45 }, 2],
+          target: [114, { sea: 0 }, -134],
+          fov: 42,
+          mobile: { pos: [324, { sea: 62 }, 35], target: [104, { sea: 44 }, -155], fov: 50 },
+        },
+        {
+          at: 260,
+          pos: [250, { sea: 42 }, -25],
+          target: [80, { sea: 0 }, -160],
+          fov: 42,
+          mobile: { pos: [290, { sea: 60 }, 10], target: [70, { sea: 42 }, -180], fov: 50 },
+        },
+      ],
+      fog: [[260, 0.00026]],
+      marks: { teaser: { at: 80, hold: 90 } },
+    },
+    land: 80,
+    panel: {
+      // From over the south side of the basin, looking north-west across the radar's centre to the
+      // wharves: the whole sweep and the ships in the clear (left) half, downtown behind.
+      desktop: { pos: [412, { sea: 110 }, 127], target: [194, { sea: 0 }, -323], fov: 44 },
+      // Phones: higher and looking down, so the harbour sits in the top third above the sheet.
+      mobile: { pos: [412, { sea: 190 }, 160], target: [250, { sea: -220 }, -150], fov: 50 },
+    },
   },
   {
     kind: 'stop',
@@ -274,7 +344,7 @@ export const ROUTE: Entry[] = [
     id: 'port',
     name: 'The port',
     // Harbour Drive piers; J3 picks the exact pier from OSM.
-    place: { lat: 47.5631, lon: -52.7063, source: 'Harbour Drive piers (approximate; J3 verifies)' },
+    place: PORT,
     content: { kind: 'project', slug: 'aws-image-ocr-pipeline' },
     status: 'in-progress',
   },
@@ -323,28 +393,34 @@ export const ROUTE: Entry[] = [
   },
 ];
 
-/** Temporary end (J1): follow the shot's trajectory out over the Narrows to a wide view of the harbour. */
+/** Temporary end (J2): on along the waterfront from the harbour to the port terminal (stop 3's place). */
 export const END: End = {
   kind: 'end',
   id: 'end',
-  name: 'St. John’s Harbour',
-  place: HARBOUR,
+  name: 'The port',
+  place: PORT,
+  // The anchor is the port, local [-1820, 780]; Harbour Drive's berths run north-east from it.
   approach: {
     length: 240,
     shots: [
-      // Rising over the battery, looking along the shot's trajectory to where it came down.
-      { at: 100, pos: [1000, { sea: 160 }, -530], target: [672, { sea: 40 }, -234], fov: 42 },
+      {
+        at: 120,
+        pos: [400, { sea: 30 }, -300],
+        target: [120, { sea: 5 }, -20],
+        fov: 42,
+        mobile: { pos: [420, { sea: 40 }, -290], fov: 48 },
+      },
       {
         at: 240,
-        pos: [800, { sea: 235 }, -250],
-        target: [-480, { sea: 0 }, -30],
+        pos: [220, { sea: 70 }, -220],
+        target: [-80, { sea: 0 }, 120],
         fov: 40,
-        mobile: { pos: [860, { sea: 300 }, -280], target: [-420, { sea: 0 }, -20], fov: 46 },
+        mobile: { pos: [250, { sea: 95 }, -240], fov: 46 },
       },
     ],
     fog: [
-      [0, 0.0003],
-      [240, 0.00018],
+      [0, 0.00026],
+      [240, 0.0002],
     ],
   },
   hold: {
@@ -352,10 +428,10 @@ export const END: End = {
     shots: [
       {
         at: 100,
-        pos: [780, { sea: 240 }, -240],
-        target: [-480, { sea: 0 }, -30],
+        pos: [210, { sea: 72 }, -210],
+        target: [-80, { sea: 0 }, 120],
         fov: 40,
-        mobile: { pos: [840, { sea: 305 }, -270], target: [-420, { sea: 0 }, -20], fov: 46 },
+        mobile: { pos: [240, { sea: 97 }, -230], fov: 46 },
       },
     ],
     marks: { end: { at: 100, hold: 200 } },

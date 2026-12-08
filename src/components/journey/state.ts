@@ -95,3 +95,11 @@ export function fireFromUrl(): number | undefined {
   const t = Number(raw);
   return Number.isFinite(t) ? t : undefined;
 }
+
+/** ?sweep=θ: freezes a radar sweep θ degrees past its start (and holds its splash and tags to match). Review aid only. */
+export function sweepFromUrl(): number | undefined {
+  const raw = new URLSearchParams(location.search).get('sweep');
+  if (raw === null || raw.trim() === '') return undefined;
+  const t = Number(raw);
+  return Number.isFinite(t) ? t : undefined;
+}

@@ -1,11 +1,11 @@
 ---
 /**
- * Temporary end of the built route (J1): a wide view over the harbour, a quiet
+ * Temporary end of the built route: a wide view of the next place, a quiet
  * note that the route continues, the way to the full list, and the data credits.
  * Moves with route.ts's END as stops are added.
  */
 import { withBase } from '../../lib/url';
-import type { TimelineEntry } from '../../journey/route';
+import { ROUTE, type TimelineEntry } from '../../journey/route';
 import terrain from '../../../public/journey/terrain.json';
 
 interface Props {
@@ -13,12 +13,16 @@ interface Props {
 }
 const { entry } = Astro.props;
 const mark = entry.marks.end!;
+// The first entry not built yet: what the route reaches next.
+const next = ROUTE.find((e) => e.status !== 'built');
+const nextName = next ? next.name.replace(/^The /, 'the ') : 'the route';
+const heading = nextName.charAt(0).toUpperCase() + nextName.slice(1);
 ---
 
 <section class="beat beat--end" style={`--at: ${mark.at}`} data-at={mark.at} data-hold={mark.hold} aria-labelledby="end-title">
   <div class="beat-inner" style="margin-bottom: auto; margin-top: 30vh">
     <p class="mono"><span class="accent">●</span> Signal continues</p>
-    <h2 class="headline" id="end-title" style="font-size: clamp(2rem, 5vw, 4rem)">The harbour, next.</h2>
+    <h2 class="headline" id="end-title" style="font-size: clamp(2rem, 5vw, 4rem)">{heading}, next.</h2>
     <p class="caption">The rest of the route is being built. Every project is in the list.</p>
     <p class="actions">
       <a class="act" href={withBase('list/')}>
@@ -33,9 +37,10 @@ const mark = entry.marks.end!;
     <p>
       Terrain: <a href={terrain.source.dataset}>NRCan High Resolution Digital Elevation Model (HRDEM) Mosaic</a>,
       CanElevation Series ({terrain.source.item}, DTM). {terrain.licence.attribution}
-      <a href={terrain.licence.url}>Licence</a>. Landmark positions © <a href="https://www.openstreetmap.org/copyright"
-        >OpenStreetMap contributors</a
-      >. Cabot Tower and Queen's Battery modelled from photographs.
+      <a href={terrain.licence.url}>Licence</a>. Buildings, piers, quays and landmark positions ©
+      <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under the
+      <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. Cabot Tower and Queen's Battery modelled from
+      photographs; the ships are generic.
     </p>
   </footer>
 </section>

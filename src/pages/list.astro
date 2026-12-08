@@ -27,6 +27,7 @@ const dates = (start: string, end?: string) => {
   const b = end ? formatMonth(end) : '';
   return b && b !== a ? `${a} – ${b}` : a;
 };
+import terrain from '../../public/journey/terrain.json';
 ---
 
 <JourneyLayout title={`List: ${site.name}`} description={`${site.headline}. ${site.intro}`}>
@@ -154,6 +155,11 @@ const dates = (start: string, end?: string) => {
       <a class="act" href={withBase('')}>
         <span class="b">[</span>&nbsp;Back to the journey&nbsp;<span class="b">]</span>
       </a>
+      <p class="credits">
+        Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under
+        the <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. Terrain: NRCan HRDEM.{' '}
+        {terrain.licence.attribution} <a href={terrain.licence.url}>Licence</a>.
+      </p>
     </footer>
   </main>
 </JourneyLayout>
