@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Matrix4, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Matrix4, ShapeUtils, Vector2, Vector3 } from 'three';
 
 /**
  * A small mesh builder for landmarks, in the lab's tower style
@@ -74,23 +74,33 @@ export class Builder {
     }
   }
 
+  /** Quad a-b-c-d with each outer edge drawn or not (the a–c diagonal never draws). */
+  quadE(a: Vector3, b: Vector3, c: Vector3, d: Vector3, shade: number, eAB: boolean, eBC: boolean, eCD: boolean, eDA: boolean) {
+    this.tri(a, b, c, shade, eAB, eBC, false);
+    this.tri(a, c, d, shade, false, eCD, eDA);
+  }
+
   /**
-   * A lathe along +x: profile points [x, radius], `seg` sides. Rings and
-   * generatrices draw; quad diagonals don't. Closed with fan caps at both ends.
+   * A lathe along +x: profile points [x, radius], `seg` sides, closed with fan caps.
+   * By default every ring and generatrix draws as wire. `edges` limits the wire to
+   * feature rings (by profile index) and every `gen`-th generatrix, so a smooth,
+   * finely divided profile reads as crisp edges rather than a dense mesh.
    */
-  lathe(profile: [number, number][], seg: number, shade: number) {
+  lathe(profile: [number, number][], seg: number, shade: number, edges?: { ring: (i: number) => boolean; gen: number }) {
     const ring = (x: number, r: number) =>
       Array.from({ length: seg }, (_, k) => {
         const a = (k / seg) * Math.PI * 2;
         return new Vector3(x, Math.sin(a) * r, Math.cos(a) * r);
       });
     const rings = profile.map(([x, r]) => ring(x, r));
+    const rOn = (i: number) => (edges ? edges.ring(i) : true);
+    const gOn = (k: number) => (edges ? edges.gen > 0 && k % edges.gen === 0 : true);
     for (let i = 0; i < rings.length - 1; i++) {
       const A = rings[i]!;
       const B = rings[i + 1]!;
       for (let k = 0; k < seg; k++) {
         const k1 = (k + 1) % seg;
-        this.quad(A[k]!, B[k]!, B[k1]!, A[k1]!, shade);
+        this.quadE(A[k]!, B[k]!, B[k1]!, A[k1]!, shade, gOn(k), rOn(i + 1), gOn(k1), rOn(i));
       }
     }
     const cap = (R: Vector3[], x: number, flip: boolean) => {
@@ -103,6 +113,24 @@ export class Builder {
     };
     cap(rings[0]!, profile[0]![0], false);
     cap(rings[rings.length - 1]!, profile[profile.length - 1]![0], true);
+  }
+
+  /** A flat polygon (x, y in the current frame, any simple shape) extruded along z from z0 to z1. */
+  extrude(poly: [number, number][], z0: number, z1: number, shade: number) {
+    const n = poly.length;
+    for (let k = 0; k < n; k++) {
+      const [ax, ay] = poly[k]!;
+      const [bx, by] = poly[(k + 1) % n]!;
+      this.quad(new Vector3(ax, ay, z0), new Vector3(bx, by, z0), new Vector3(bx, by, z1), new Vector3(ax, ay, z1), shade);
+    }
+    const tris = ShapeUtils.triangulateShape(poly.map(([x, y]) => new Vector2(x, y)), []);
+    const isEdge = (i: number, j: number) => Math.abs(i - j) === 1 || Math.abs(i - j) === n - 1;
+    for (const [a, b, c] of tris) {
+      for (const z of [z0, z1]) {
+        const v = (i: number) => new Vector3(poly[i]![0], poly[i]![1], z);
+        this.tri(v(a!), v(b!), v(c!), shade, isEdge(a!, b!), isEdge(b!, c!), isEdge(c!, a!));
+      }
+    }
   }
 
   geometry() {

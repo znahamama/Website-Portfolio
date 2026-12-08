@@ -1,4 +1,5 @@
 import type { Camera, Object3D, ShaderMaterial, Vector3 } from 'three';
+import type { Lights } from '../effects';
 import type { TimelineEntry } from '../../../../journey/route';
 import type { Shared } from '../../signal/materials';
 import type { Tokens } from '../../signal/tokens';
@@ -23,6 +24,15 @@ export interface LandmarkContext {
   emit(name: string, detail?: unknown): void;
   /** The terrain's materials (the intro owns their reveal). */
   terrain: { land: ShaderMaterial; water: ShaderMaterial; points: ShaderMaterial };
+  /** Two scene lights for one-shot moments (a ground pool and a flash), read by the terrain and patched landmarks. */
+  lights: Lights;
+}
+
+/** The camera the scene is about to use (world space), for a landmark to adjust in place. */
+export interface CameraShot {
+  pos: Vector3;
+  target: Vector3;
+  fov: number;
 }
 
 export interface LandmarkFrame {
@@ -52,6 +62,13 @@ export interface Landmark {
   /** Where the route leaves this landmark (the next one's arrival starts here). */
   exit?: Vector3;
   update(f: LandmarkFrame): void;
+  /**
+   * Optional camera rig, called for the active entry after the route's spline and before
+   * the panel framing: chases, follow turns, shake. Must derive only from the frame.
+   */
+  camera?(f: LandmarkFrame, cam: CameraShot): void;
+  /** A click on one of the picks (before the chapter opens). */
+  onPick?(f: { time: number; reduced: boolean }): void;
   dispose(): void;
 }
 

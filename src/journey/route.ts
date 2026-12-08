@@ -63,6 +63,10 @@ export interface Segment {
   fog?: readonly (readonly [number, number])[];
   /** Named text marks within the segment (beats, teaser, end marker). */
   marks?: Record<string, Mark>;
+  /** Named scroll cues for the scene (vh from segment start): e.g. when a beam leaves, when the camera chases it. */
+  cues?: Record<string, number>;
+  /** How close the camera may come to the ground in this segment (metres). Default 6. */
+  clearance?: number;
 }
 
 export type ContentRef =
@@ -90,8 +94,8 @@ interface EntryBase {
   landmark?: LandmarkId;
   /** Levels the terrain to the anchor's height within `radius`, eased back to the data by radius + blend. */
   ground?: { radius: number; blend: number; offset?: number };
-  /** Terrain LOD focus: 'fine' allows 2 m grid spacing near the anchor. */
-  detail?: 'fine' | 'normal';
+  /** Terrain LOD focus: 'fine' allows 2 m grid spacing near the anchor, 'close' 1 m (for eye-level shots). */
+  detail?: 'close' | 'fine' | 'normal';
 }
 
 export interface Stop extends EntryBase {
@@ -192,38 +196,52 @@ export const ROUTE: Entry[] = [
     status: 'built',
     landmark: 'queens-battery',
     ground: { radius: 20, blend: 14, offset: 0 },
-    detail: 'fine',
-    // The beam leaves the tower's lit window and the camera follows it down the hill.
+    detail: 'close',
+    // The beam leaves the tower's lit window and the camera rides behind it, down the hill
+    // to the hero gun (OSM node 11117330046, at [-19.2, 0, 3.1] from the anchor). Between the
+    // cues the landmark's camera rig chases the beam head; the shots below hold the ends.
     approach: {
-      length: 220,
+      length: 300,
       shots: [
-        { at: 80, pos: [330, { sea: 182 }, -215], target: [150, { sea: 146 }, -70], fov: 42 },
-        { at: 160, pos: [120, { sea: 150 }, -96], target: [6, { sea: 116 }, -2], fov: 40 },
+        // Behind the tower's turret, looking down the hill along the beam's path.
+        { at: 30, pos: [306, { sea: 186 }, -190], target: [150, { sea: 146 }, -70], fov: 46 },
+        // The dive: above and behind the hero gun as the beam comes down onto its vent.
+        { at: 250, pos: [-4, 9, -12], target: [-19, 1, 3], fov: 46, mobile: { pos: [0, 11, -16], target: [-19, 0, 3], fov: 50 } },
       ],
       fog: [
         [0, 0.00015],
-        [220, 0.0004],
+        [300, 0.0004],
       ],
+      cues: { beamLeaves: 30, chaseIn: 55, dive: 235, vent: 275, chaseOut: 292 },
+      clearance: 1.2,
     },
     dwell: {
       length: 260,
       shots: [
-        // From the inland side, above the barracks roofline, looking south-west: the gun line in the
-        // lower third, the Narrows and the Southside Hills behind, and the shot's whole arc over the
-        // harbour mouth on the right, clear of the teaser.
+        // Eye level behind the hero gun's right shoulder, looking south across the breech: the gun
+        // fills a third of the frame, centre-right, its barrel pointing away towards the harbour; the
+        // west parapet and the Narrows behind. Held through the teaser.
         {
           at: 0,
-          pos: [19, 32, -72],
-          target: [-37, -4, 67],
-          fov: 36,
-          mobile: { pos: [19, 36, -78], target: [-37, -10, 67], fov: 40 },
+          pos: [-19.6, 1.8, -3.4],
+          target: [-17.2, 0.7, 9],
+          fov: 40,
+          mobile: { pos: [-19.6, 2.3, -5.6], target: [-18.6, 2.9, 9], fov: 44 },
         },
         {
-          at: 200,
-          pos: [14, 31, -70],
-          target: [-42, -4, 69],
-          fov: 36,
-          mobile: { pos: [14, 35, -76], target: [-42, -10, 69], fov: 40 },
+          at: 120,
+          pos: [-19.3, 1.85, -3.0],
+          target: [-17.4, 0.8, 9],
+          fov: 40,
+          mobile: { pos: [-19.4, 2.35, -5.3], target: [-18.7, 2.9, 9], fov: 44 },
+        },
+        // Low behind the gun, looking out along the trajectory towards the harbour (the shot's way).
+        {
+          at: 220,
+          pos: [-13.5, 3.2, -4.2],
+          target: [-80, 6, 60],
+          fov: 42,
+          mobile: { pos: [-12.5, 4.2, -6.4], target: [-80, 3, 60], fov: 46 },
         },
       ],
       fog: [
@@ -231,13 +249,14 @@ export const ROUTE: Entry[] = [
         [260, 0.0003],
       ],
       marks: { teaser: { at: 80, hold: 90 } },
+      clearance: 1.2,
     },
     land: 80,
     panel: {
-      // A pan from the arrival: the battery moves into the clear (left) half; the fog bank takes the right.
-      desktop: { pos: [19, 32, -72], target: [-73, -4, 46], fov: 36 },
-      // Phones: the battery sits in the top third, above the sheet.
-      mobile: { pos: [10, 40, -70], target: [2.4, 5.5, -51.2], fov: 44 },
+      // A pan from the arrival: the smoking gun moves into the clear (left) half; the fog bank takes the right.
+      desktop: { pos: [-18.6, 2.2, -4.6], target: [-23.6, 1.2, 8], fov: 42 },
+      // Phones: the gun sits in the top third, above the sheet.
+      mobile: { pos: [-19.6, 6, -9], target: [-18.8, -12, 6], fov: 46 },
     },
   },
   {
@@ -361,6 +380,8 @@ export interface TimelineEntry {
   marks: Record<string, { at: number; hold: number }>;
   /** Absolute vh that ?stop=, the map and #hash land on. */
   land: number;
+  /** Absolute vh of each named scroll cue. */
+  cues: Record<string, number>;
 }
 
 export interface TimelineShot extends Shot {
@@ -368,6 +389,8 @@ export interface TimelineShot extends Shot {
   u: number;
   /** The entry whose anchor the shot is relative to. */
   anchor: Built;
+  /** Its segment's ground clearance (metres). */
+  clearance: number;
 }
 
 export interface Timeline {
@@ -380,6 +403,8 @@ export interface Timeline {
 
 /** Default hold for marks: the lab's beats are fully visible for ±16 vh (0.16 of 100 vh). */
 export const DEFAULT_HOLD = 16;
+/** Default ground clearance of the camera (metres). */
+export const DEFAULT_CLEARANCE = 6;
 
 export function isBuilt(e: Entry): boolean {
   return e.status === 'built';
@@ -391,17 +416,20 @@ export function timeline(route: Entry[] = ROUTE, end: End | null = END): Timelin
   const shots: TimelineShot[] = [];
   const fog: [number, number][] = [];
   let u = 0;
+  let cues: Record<string, number> = {};
   const add = (seg: Segment | undefined, anchor: Built, base: number, marks: TimelineEntry['marks']) => {
     if (!seg) return 0;
-    for (const s of seg.shots) shots.push({ ...s, u: base + s.at, anchor });
+    for (const s of seg.shots) shots.push({ ...s, u: base + s.at, anchor, clearance: seg.clearance ?? DEFAULT_CLEARANCE });
     for (const [at, d] of seg.fog ?? []) fog.push([base + at, d]);
     for (const [k, m] of Object.entries(seg.marks ?? {})) marks[k] = { at: base + m.at, hold: m.hold ?? DEFAULT_HOLD };
+    for (const [k, at] of Object.entries(seg.cues ?? {})) cues[k] = base + at;
     return seg.length;
   };
   // Built entries must be contiguous from the start: an in-progress stop ends the walk.
   for (const e of route) {
     if (!isBuilt(e)) break;
     const marks: TimelineEntry['marks'] = {};
+    cues = {};
     const start = u;
     if (e.kind === 'stop') {
       if (e.number > 0 && !e.approach) throw new Error(`route: built stop ${e.id} needs an approach`);
@@ -409,20 +437,21 @@ export function timeline(route: Entry[] = ROUTE, end: End | null = END): Timelin
       u += add(e.approach, e, u, marks);
       const dwellStart = u;
       u += add(e.dwell, e, u, marks);
-      entries.push({ entry: e, index: entries.length, start, dwellStart, end: u, marks, land: dwellStart + (e.land ?? 0) });
+      entries.push({ entry: e, index: entries.length, start, dwellStart, end: u, marks, land: dwellStart + (e.land ?? 0), cues });
     } else {
       if (!e.pass) throw new Error(`route: built moment ${e.id} needs a pass`);
       u += add(e.pass, e, u, marks);
-      entries.push({ entry: e, index: entries.length, start, dwellStart: start, end: u, marks, land: start + e.pass.length / 2 });
+      entries.push({ entry: e, index: entries.length, start, dwellStart: start, end: u, marks, land: start + e.pass.length / 2, cues });
     }
   }
   if (end) {
     const marks: TimelineEntry['marks'] = {};
+    cues = {};
     const start = u;
     u += add(end.approach, end, u, marks);
     const dwellStart = u;
     u += add(end.hold, end, u, marks);
-    entries.push({ entry: end, index: entries.length, start, dwellStart, end: u, marks, land: dwellStart });
+    entries.push({ entry: end, index: entries.length, start, dwellStart, end: u, marks, land: dwellStart, cues });
   }
   for (let i = 1; i < shots.length; i++) {
     if (shots[i]!.u <= shots[i - 1]!.u) throw new Error(`route: camera shots out of order at ${shots[i]!.u} vh`);

@@ -3,40 +3,51 @@ import {
   BufferGeometry,
   BoxGeometry,
   Color,
+  CubicBezierCurve3,
   Group,
   MathUtils,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  PerspectiveCamera,
   Points,
-  QuadraticBezierCurve3,
   Vector3,
 } from 'three';
+import { fireFromUrl } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
-import { createSmoke, glowMaterial } from '../effects';
-import type { Landmark, LandmarkContext } from './types';
+import { createShockwave, createSmoke, glowMaterial, withLights } from '../effects';
+import type { CameraShot, Landmark, LandmarkContext, LandmarkFrame } from './types';
 
 /**
  * Stop 1: Queen's Battery, on Signal Hill above the Narrows → Flame Frontier.
  *
  * Positions (OpenStreetMap, queried 2026-12-07):
  *  - the battery platform: way 227052576 (historic=fort);
- *  - six guns: historic=cannon nodes 11117330041–46, modelled where they stand;
- *  - the barracks: building way 1198432758, just inland of the guns.
+ *  - six guns: historic=cannon nodes 11117330041–46, modelled where they stand.
+ * The barracks (building way 1198432758, just inland) is left out: at eye level
+ * it is behind the camera, and from the beam it only competed with the guns.
  * Appearance (Wikimedia Commons photographs, "Queen's Battery" and "Queen's Battery
  * Barracks canons"): cast-iron smoothbore muzzle-loaders with a cascabel, reinforce
  * rings and a swelled muzzle, on grey timber garrison carriages with stepped cheeks,
  * on timber traversing slides, behind a low dressed-stone parapet; the guns are
- * traversed towards the harbour; a small gabled stone barracks.
+ * traversed towards the harbour.
  * Proportions are read off the photographs and are approximate. Nothing is added
- * that the sources don't show (no flagpole, no doors or windows on the barracks).
+ * that the sources don't show.
  *
- * Arrival: a beam leaves the tower's lit window and comes down the hill; the
- * battery draws itself in as it nears (wire, scan, stone). Once the camera settles,
- * the westernmost gun fires: a muzzle flash in the fire tone, smoke drifting into
- * the fog, and the shot arcing over the Narrows towards the harbour, leaving a
- * dotted trajectory that the camera follows on.
+ * Arrival (scroll-driven, cues in route.ts): a beam leaves the tower's lit window
+ * and the camera rides a few metres behind its head, down the hill, until it dives
+ * onto the vent of the hero gun (node 11117330046, the westernmost, nearest the
+ * harbour) and the camera settles at eye level behind it. The battery draws itself
+ * in as the beam nears (wire, scan, stone).
+ *
+ * Firing (time-driven, about 3 s, once per arrival and on every click of the gun):
+ * the ember at the vent flares, then the muzzle flash lights the parapet, the gun
+ * and the ground, a shockwave ring pushes through the fog, the smoke burst rolls
+ * out and drifts inland, embers fall, the gun recoils along its slide, the camera
+ * shakes, then turns to follow the shot over the Narrows towards the harbour,
+ * leaving a dotted trajectory. Under reduced motion: one still frame of the smoke
+ * and the trajectory.
  */
 const FORT: [number, number][] = [
   [47.5685494, -52.6862371],
@@ -52,36 +63,94 @@ const CANNONS: [number, number][] = [
   [47.5685741, -52.6860937], // 11117330043
   [47.5686089, -52.685873], // 11117330044
   [47.5685645, -52.6859991], // 11117330045
-  [47.5685809, -52.6861911], // 11117330046: the one that fires (westernmost, nearest the harbour)
+  [47.5685809, -52.6861911], // 11117330046: the hero gun (westernmost, nearest the harbour)
 ];
-const BARRACKS: [number, number][] = [
-  [47.5687491, -52.6861825],
-  [47.5687915, -52.6860346],
-  [47.5687371, -52.6860004],
-  [47.5686948, -52.6861483],
-];
-const FIRING = 5;
+const HERO = 5;
 /** Where the shot comes down: open water at the inner end of the Narrows, the harbour mouth (local metres; water in the NRCan grid). */
 const SPLASH = new Vector3(-600, 0, 440);
 const APEX = 45;
-const FLIGHT = 2.2; // seconds
+/** Seconds: the vent burns this long before the gun goes off; the ball's flight. */
+const LEAD = 0.25;
+const FLIGHT = 2.6;
+/** Under reduced motion: the one moment shown (seconds after the shot). */
+const STILL = 0.7;
 /** Tones (× the stone token): monochrome, as the tower. Below 0.62 the shader draws no stone courses. */
-const T = { stone: 1, iron: 0.3, bore: 0.08, timber: 0.55, roof: 0.45 } as const;
+const T = { stone: 1, coping: 0.9, iron: 0.3, bore: 0.08, timber: 0.55 } as const;
 
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
 
+/**
+ * The barrel's lathe profile [x from the breech face, radius] in metres, after the
+ * photographs: cascabel button on its neck, a domed breech, base ring, first
+ * reinforce, reinforce ring, second reinforce, the chase with its astragal and
+ * fillets, then the swelled (tulip) muzzle and its lip. `feature` marks the rings
+ * that draw as wire edges.
+ */
+function barrelProfile() {
+  const pts: [number, number][] = [];
+  const feature: boolean[] = [];
+  const add = (x: number, r: number, f = false) => {
+    pts.push([x, r]);
+    feature.push(f);
+  };
+  // Cascabel button: a ball (centre -0.255, radius 0.085) running into its neck.
+  add(-0.34, 0.001, true);
+  for (let i = 1; i <= 7; i++) {
+    const a = (i / 7) * 2.51;
+    add(-0.255 - 0.085 * Math.cos(a), 0.085 * Math.sin(a), i === 7);
+  }
+  add(-0.15, 0.05, true);
+  // Breech: a dome from the neck out to the base ring.
+  for (let i = 0; i <= 8; i++) {
+    const t = (i / 8) * (Math.PI / 2);
+    add(-0.15 * Math.cos(t), 0.058 + 0.222 * Math.sin(t), i === 0);
+  }
+  // Base ring.
+  add(0, 0.296, true);
+  add(0.07, 0.296, true);
+  add(0.07, 0.276, true);
+  // First reinforce, then the reinforce ring.
+  add(0.94, 0.263, true);
+  add(0.94, 0.279, true);
+  add(1.0, 0.279, true);
+  add(1.0, 0.25, true);
+  // Second reinforce, then an ogee down to the chase.
+  add(1.46, 0.239, true);
+  for (let i = 1; i <= 4; i++) {
+    const s = i / 4;
+    add(1.46 + 0.07 * s, 0.239 - 0.023 * (s * s * (3 - 2 * s)), i === 4);
+  }
+  // Chase, astragal (a half-round) and fillets.
+  add(2.37, 0.172, true);
+  for (let i = 1; i <= 5; i++) {
+    const a = (i / 6) * Math.PI;
+    add(2.37 + 0.04 * (1 - Math.cos(a)), 0.172 + 0.016 * Math.sin(a));
+  }
+  add(2.45, 0.172, true);
+  add(2.49, 0.166, true);
+  // The swell of the muzzle (tulip) and its lip.
+  for (let i = 1; i <= 6; i++) {
+    const s = i / 6;
+    add(2.49 + 0.21 * s, 0.166 + 0.04 * s ** 1.8, i === 6);
+  }
+  add(2.72, 0.213, true);
+  add(2.75, 0.213, true);
+  add(2.75, 0.078, true);
+  return { pts, feature };
+}
+
 export function createQueensBattery(ctx: LandmarkContext): Landmark {
-  const { shared, tokens } = ctx;
+  const { shared, tokens, lights } = ctx;
   const floor = ctx.groundAt(ctx.anchor.x, ctx.anchor.z);
   const local = (ll: [number, number]) => ctx.toWorld(ll[0], ll[1]);
 
   const b = new Builder();
   b.ground = floor;
-  // The firing gun (slide excluded) is its own mesh, so it can recoil.
+  // The hero gun and its carriage (slide excluded) are their own mesh, so they can recoil.
   const bf = new Builder();
   bf.ground = floor;
 
-  // ── Parapet: dressed stone along the platform's seaward edges, down into the slope. ──
+  // ── Parapet: dressed stone along the platform's seaward edges, down into the slope, with a coping course. ──
   const fort = FORT.map(local);
   let area = 0;
   for (let i = 0; i < fort.length; i++) {
@@ -89,7 +158,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
     const q = fort[(i + 1) % fort.length]!;
     area += p.x * q.z - q.x * p.z;
   }
-  const wallTop = floor + 1.1;
+  const wallTop = floor + 1.0;
   for (let i = 0; i < fort.length; i++) {
     const p = fort[i]!;
     const q = fort[(i + 1) % fort.length]!;
@@ -105,77 +174,65 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
     const base = Math.min(ctx.groundAt(p.x, p.z), ctx.groundAt(q.x, q.z), floor) - 1.5;
     b.matrix.makeRotationY(yaw).setPosition(mid.x, 0, mid.z);
     b.box(0, 0, base, wallTop, len + 0.8, 0.8, T.stone);
-  }
-
-  // ── Barracks: a small gabled stone building on its OSM footprint. ──
-  {
-    const ring = BARRACKS.map(local);
-    const e01 = ring[0]!.distanceTo(ring[1]!);
-    const e12 = ring[1]!.distanceTo(ring[2]!);
-    // Rotate the ring so the first edge is a long side.
-    const r = e01 >= e12 ? ring : [ring[1]!, ring[2]!, ring[3]!, ring[0]!];
-    const g0 = Math.min(...r.map((v) => ctx.groundAt(v.x, v.z))) - 0.5;
-    const eaves = floor + 3.4;
-    const ridge = floor + 5.9;
-    b.matrix.identity();
-    b.prism(r.map((v) => [v.x, v.z] as [number, number]), g0, eaves, T.stone, false);
-    const mid = (a: Vector3, c: Vector3) => a.clone().add(c).multiplyScalar(0.5).setY(ridge);
-    const at = (v: Vector3) => v.clone().setY(eaves);
-    const [c0, c1, c2, c3] = r.map(at) as [Vector3, Vector3, Vector3, Vector3];
-    const r12 = mid(c1, c2);
-    const r30 = mid(c3, c0);
-    b.quad(c0, c1, r12, r30, T.roof);
-    b.quad(c2, c3, r30, r12, T.roof);
-    b.tri(c1, c2, r12, T.stone);
-    b.tri(c3, c0, r30, T.stone);
+    b.box(0, 0, wallTop, wallTop + 0.16, len + 0.9, 0.92, T.coping);
   }
 
   // ── Guns on garrison carriages and traversing slides. ──
   const muzzle = new Vector3();
   const axis = new Vector3();
-  const guns: { matrix: Matrix4 }[] = [];
+  const vent = new Vector3();
+  let heroYaw = 0;
   const CHEEK_Z = 0.36;
   const Y0 = 0.28; // top of the slide
   const TRUNNION = { x: 0.45, y: Y0 + 0.94 };
   const BARREL = 2.75;
   const T_AT = 1.1; // trunnions from the breech face
-  const barrelProfile: [number, number][] = [
-    [-0.3, 0.01], [-0.3, 0.06], [-0.24, 0.09], [-0.17, 0.08], [-0.13, 0.05], [-0.09, 0.15],
-    [0, 0.27], [0, 0.29], [0.07, 0.29], [0.07, 0.27], [0.94, 0.255], [0.94, 0.275], [1.0, 0.275],
-    [1.0, 0.24], [1.46, 0.232], [1.46, 0.215], [2.42, 0.168], [2.42, 0.185], [2.48, 0.185],
-    [2.48, 0.165], [2.58, 0.17], [2.68, 0.2], [2.75, 0.195], [2.75, 0.078],
-  ];
+  const profile = barrelProfile();
   const boreProfile: [number, number][] = [
     [2.75, 0.078],
     [2.3, 0.078],
     [2.3, 0.001],
   ];
+  // Stepped cheek, side view (x along the gun, y up from the slide): three steps up to the trunnions.
+  const cheek: [number, number][] = [
+    [-1.05, Y0],
+    [0.8, Y0],
+    [0.8, Y0 + 0.8],
+    [0.64, Y0 + 0.9],
+    [0.28, Y0 + 0.9],
+    [0.28, Y0 + 0.66],
+    [-0.36, Y0 + 0.66],
+    [-0.36, Y0 + 0.42],
+    [-1.05, Y0 + 0.42],
+  ];
   const cannons = CANNONS.map(local);
   const target = SPLASH.clone();
+  const m4 = new Matrix4();
   cannons.forEach((c, i) => {
-    const yaw = Math.atan2(-(target.z - c.z), target.x - c.x) + (i === FIRING ? 0 : ((i * 37) % 9 - 4) * 0.02);
-    const elev = MathUtils.degToRad(i === FIRING ? 8.5 : 2);
+    const hero = i === HERO;
+    const yaw = Math.atan2(-(target.z - c.z), target.x - c.x) + (hero ? 0 : (((i * 37) % 9) - 4) * 0.02);
+    const elev = MathUtils.degToRad(hero ? 8.5 : 2);
     const frame = new Matrix4().makeRotationY(yaw).setPosition(c.x, floor, c.z);
-    guns.push({ matrix: frame });
-    // Slide: two rails and three cross timbers.
+    if (hero) heroYaw = yaw;
+    // Slide: two rails and three cross timbers (stays put when the gun recoils).
     b.matrix.copy(frame);
     b.box(0.2, -0.46, 0, Y0, 3.7, 0.22, T.timber);
     b.box(0.2, 0.46, 0, Y0, 3.7, 0.22, T.timber);
     for (const x of [-1.45, 0.2, 1.85]) b.box(x, 0, 0.02, Y0 - 0.04, 0.24, 1.15, T.timber);
-    // Carriage: stepped cheeks (three steps up to the trunnions), axletrees, trucks.
-    const g = i === FIRING ? bf : b;
-    g.matrix.copy(frame);
+    // Carriage: stepped cheeks, axletrees, trucks.
+    const g = hero ? bf : b;
     for (const z of [-CHEEK_Z, CHEEK_Z]) {
-      g.box(-0.75, z, Y0, Y0 + 0.42, 0.6, 0.12, T.timber);
-      g.box(-0.15, z, Y0, Y0 + 0.66, 0.6, 0.12, T.timber);
-      g.box(0.45, z, Y0, Y0 + 0.9, 0.6, 0.12, T.timber);
+      g.matrix.copy(frame);
+      g.extrude(cheek, z - 0.06, z + 0.06, T.timber);
     }
+    g.matrix.copy(frame);
     g.box(-0.85, 0, Y0 + 0.05, Y0 + 0.26, 0.2, 1.0, T.timber);
     g.box(0.55, 0, Y0 + 0.05, Y0 + 0.26, 0.2, 1.0, T.timber);
+    const wheelSeg = hero ? 20 : 10;
     for (const x of [-0.85, 0.55])
       for (const z of [-0.5, 0.5]) {
-        g.matrix.copy(frame).multiply(new Matrix4().makeTranslation(x, Y0 + 0.16, z)).multiply(new Matrix4().makeRotationY(Math.PI / 2));
-        g.lathe([[-0.05, 0.17], [0.05, 0.17]], 8, T.timber);
+        g.matrix.copy(frame).multiply(m4.makeTranslation(x, Y0 + 0.16, z)).multiply(new Matrix4().makeRotationY(Math.PI / 2));
+        g.lathe([[-0.05, 0.17], [0.05, 0.17]], wheelSeg, T.timber, { ring: () => true, gen: 0 });
       }
     // Barrel: elevated about the trunnions.
     const bm = new Matrix4()
@@ -184,27 +241,31 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
       .multiply(new Matrix4().makeRotationZ(elev))
       .multiply(new Matrix4().makeTranslation(-T_AT, 0, 0));
     g.matrix.copy(bm);
-    g.lathe(barrelProfile, 12, T.iron);
-    g.lathe(boreProfile, 12, T.bore);
-    g.box(T_AT, -0.32, -0.075, 0.075, 0.15, 0.1, T.iron);
-    g.box(T_AT, 0.32, -0.075, 0.075, 0.15, 0.1, T.iron);
-    if (i === FIRING) {
+    const seg = hero ? 40 : 16;
+    g.lathe(profile.pts, seg, T.iron, { ring: (k) => profile.feature[k]!, gen: hero ? 5 : 4 });
+    g.lathe(boreProfile, seg, T.bore, { ring: () => true, gen: 0 });
+    // Trunnions: short cylinders across the gun, resting on the front step.
+    for (const s of [-1, 1]) {
+      g.matrix.copy(bm).multiply(m4.makeTranslation(T_AT, 0, 0)).multiply(new Matrix4().makeRotationY((-s * Math.PI) / 2));
+      g.lathe([[0.2, 0.072], [0.4, 0.072]], hero ? 16 : 8, T.iron, { ring: () => true, gen: 0 });
+    }
+    if (hero) {
       muzzle.set(BARREL + 0.05, 0, 0).applyMatrix4(bm);
       axis.set(1, 0, 0).transformDirection(bm);
+      vent.set(0.13, 0.282, 0).applyMatrix4(bm);
     }
   });
   b.matrix.identity();
 
   const geo = b.geometry();
   const fireGeo = bf.geometry();
-  const mat = structureMaterial(shared, tokens.stone, { vertical: true, shade: true });
+  const mat = withLights(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }), lights);
   mat.uniforms.uOrigin!.value.set(ctx.anchor.x, floor - 0.6, ctx.anchor.z);
   // Its own wire colour, so hover can tint the battery in the accent.
   const wire = { value: tokens.wire.clone() };
   mat.uniforms.uWire = wire;
   const mesh = new Mesh(geo, mat);
   mesh.frustumCulled = false;
-
   const gun = new Mesh(fireGeo, mat);
   gun.frustumCulled = false;
   const recoilDir = axis.clone().setY(0).normalize().negate();
@@ -212,102 +273,245 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   const root = new Group();
   root.add(mesh, gun);
 
-  // ── Pick target: an invisible box around the platform and guns. ──
-  const pick = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ visible: false }));
+  // ── Pick targets: the hero gun (fires it), and the platform. ──
+  const pickMat = new MeshBasicMaterial({ visible: false });
+  const pickGeo = new BoxGeometry(1, 1, 1);
+  const pickGun = new Mesh(pickGeo, pickMat);
+  {
+    const c = cannons[HERO]!;
+    pickGun.position.set(c.x, floor + 1.1, c.z);
+    pickGun.rotation.y = heroYaw;
+    pickGun.scale.set(4.2, 2.4, 2.0);
+  }
+  const pick = new Mesh(pickGeo, pickMat);
   {
     const xs = [...fort, ...cannons].map((v) => v.x);
     const zs = [...fort, ...cannons].map((v) => v.z);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-    pick.position.set(cx, floor + 1.5, cz);
+    pick.position.set((Math.min(...xs) + Math.max(...xs)) / 2, floor + 1.5, (Math.min(...zs) + Math.max(...zs)) / 2);
     pick.scale.set(Math.max(...xs) - Math.min(...xs) + 4, 4, Math.max(...zs) - Math.min(...zs) + 4);
   }
-  root.add(pick);
+  root.add(pickGun, pick);
+  root.updateMatrixWorld(true);
 
-  // ── The beam from the tower's window. ──
+  // ── The beam: from the tower's lit window, over the hill, diving onto the hero gun's vent. ──
   const from = ctx.previousExit ?? new Vector3(0, floor + 40, 0);
-  const land = cannons[FIRING]!.clone().setY(floor + 1.6);
-  const beamCurve = new QuadraticBezierCurve3(
+  const inbound = from.clone().sub(vent).setY(0).normalize();
+  const beamCurve = new CubicBezierCurve3(
     from,
-    from.clone().lerp(land, 0.5).add(new Vector3(0, 46, 0)),
-    land,
+    from.clone().lerp(vent, 0.33).add(new Vector3(0, 26, 0)),
+    vent.clone().addScaledVector(inbound, 30).add(new Vector3(0, 20, 0)),
+    vent,
   );
-  const BEAM_N = 72;
+  beamCurve.arcLengthDivisions = 400;
+  const L = beamCurve.getLength();
+  const TRAIL_M = 70;
+  const TRAIL_N = 220;
   const beamGeo = new BufferGeometry();
-  beamGeo.setAttribute('position', new BufferAttribute(new Float32Array((BEAM_N + 1) * 3), 3));
-  beamGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(BEAM_N + 1), 1));
-  beamGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(BEAM_N + 1), 1));
+  beamGeo.setAttribute('position', new BufferAttribute(new Float32Array((TRAIL_N + 2) * 3), 3));
+  beamGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(TRAIL_N + 2), 1));
+  beamGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(TRAIL_N + 2), 1));
   const beamMat = glowMaterial(shared.uAccent);
   const beam = new Points(beamGeo, beamMat);
   beam.frustumCulled = false;
   beam.renderOrder = 4;
   root.add(beam);
 
-  // ── The shot: flash, ball, trajectory, smoke. ──
+  // ── Sparks: shed by the beam (accent), embers from the muzzle and the vent's fizz (fire). ──
   const fire = { value: new Color() };
   const readFire = () => {
     const v = getComputedStyle(document.documentElement).getPropertyValue('--signal-fire').trim() || '#ff7a3d';
     fire.value.setStyle(v);
   };
   readFire();
+  const SPARK_N = 140;
+  const EMBER_N = 48;
+  const FIZZ_N = 14;
+  const FX_N = SPARK_N + EMBER_N + FIZZ_N;
+  let seed = 11;
+  const rand = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
+  const fxDir = Array.from({ length: FX_N }, () => {
+    const v = new Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
+    return { v, r: rand(), s: rand() };
+  });
+  const fxGeo = new BufferGeometry();
+  fxGeo.setAttribute('position', new BufferAttribute(new Float32Array(FX_N * 3), 3));
+  fxGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(FX_N), 1));
+  fxGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(FX_N), 1));
+  {
+    const tint = new Float32Array(FX_N);
+    tint.fill(1, SPARK_N);
+    fxGeo.setAttribute('aTint', new BufferAttribute(tint, 1));
+  }
+  const fxMat = glowMaterial(shared.uAccent, fire);
+  const fx = new Points(fxGeo, fxMat);
+  fx.frustumCulled = false;
+  fx.renderOrder = 5;
+  root.add(fx);
+
+  // ── The shot: flash, ball, trajectory, shockwave, smoke. ──
   const traj = (s: number, out = new Vector3()) =>
     out.copy(muzzle).lerp(SPLASH, s).add(new Vector3(0, 4 * APEX * s * (1 - s), 0));
-  const TRAIL_N = 220;
+  const DOTS = 220;
   const trailGeo = new BufferGeometry();
   {
-    const p = new Float32Array(TRAIL_N * 3);
+    const p = new Float32Array(DOTS * 3);
     const v = new Vector3();
-    for (let i = 0; i < TRAIL_N; i++) traj((i + 1) / TRAIL_N, v).toArray(p, i * 3);
+    for (let i = 0; i < DOTS; i++) traj((i + 1) / DOTS, v).toArray(p, i * 3);
     trailGeo.setAttribute('position', new BufferAttribute(p, 3));
-    trailGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(TRAIL_N), 1));
-    trailGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(TRAIL_N).fill(2.6), 1));
+    trailGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(DOTS), 1));
+    trailGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(DOTS).fill(2.6), 1));
   }
   const trailMat = glowMaterial(shared.uAccent);
   const trail = new Points(trailGeo, trailMat);
   trail.frustumCulled = false;
+  // Over the smoke, so the trajectory always reads.
+  trail.renderOrder = 8;
   root.add(trail);
 
-  // Flash (two lobes along the barrel) and the ball, in the fire tone.
+  // Flash: a hot core at the muzzle and two lobes along the bore; then the ball.
   const flashGeo = new BufferGeometry();
-  flashGeo.setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
-  flashGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(3), 1));
-  flashGeo.setAttribute('aSize', new BufferAttribute(new Float32Array([-3.2, -2.0, 7]), 1));
+  flashGeo.setAttribute('position', new BufferAttribute(new Float32Array(12), 3));
+  flashGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(4), 1));
+  flashGeo.setAttribute('aSize', new BufferAttribute(new Float32Array([-1.4, -3.2, -4.4, 5.5]), 1));
   const flashMat = glowMaterial(fire);
   const flash = new Points(flashGeo, flashMat);
   flash.frustumCulled = false;
-  flash.renderOrder = 5;
+  flash.renderOrder = 8;
   root.add(flash);
 
-  const smoke = createSmoke(shared, 42);
-  smoke.material.uniforms.uMuzzle!.value.copy(muzzle);
-  smoke.material.uniforms.uAxis!.value.copy(axis);
-  smoke.material.uniforms.uFire = fire;
+  const shock = createShockwave(shared);
+  shock.material.uniforms.uFire = fire;
+  shock.material.uniforms.uCentre!.value.copy(muzzle).addScaledVector(axis, 1.2);
+  const shockMesh = new Mesh(shock.geometry, shock.material);
+  shockMesh.frustumCulled = false;
+  shockMesh.renderOrder = 7;
+  root.add(shockMesh);
+
+  const smoke = createSmoke(shared, 96);
+  const su = smoke.material.uniforms;
+  su.uMuzzle!.value.copy(muzzle);
+  su.uVent!.value.copy(vent);
+  su.uAxis!.value.copy(axis);
+  su.uLead!.value = LEAD;
+  su.uFire = fire;
   const smokeMesh = new Mesh(smoke.geometry, smoke.material);
   smokeMesh.frustumCulled = false;
   smokeMesh.renderOrder = 6;
   root.add(smokeMesh);
 
-  const st = { fired: -1, armed: true, hover: 0 };
+  const freeze = fireFromUrl();
+  const st = { fired: -1, armed: true, hover: 0, emitted: false };
   const accent = new Color();
   const v = new Vector3();
+  const w = new Vector3();
+  const tan = new Vector3();
+  const side = new Vector3();
+  const up = new Vector3(0, 1, 0);
+  const chase = { pos: new Vector3(), target: new Vector3() };
+
+  /** Scroll cues (absolute vh), from route.ts. */
+  const cue = (f: LandmarkFrame, k: string, fallback: number) => f.entry.cues[k] ?? f.entry.start + fallback;
+  /** The beam head, 0..1 by arc length along the curve, from scroll. */
+  const headAt = (f: LandmarkFrame) => {
+    const a = cue(f, 'beamLeaves', 30);
+    const b = cue(f, 'vent', 275);
+    const k = MathUtils.clamp((f.u - a) / (b - a), 0, 1);
+    return MathUtils.lerp(k, k * k * (3 - 2 * k), 0.5);
+  };
+  /** A point on the beam by arc length; before the window it continues straight back. */
+  const beamPoint = (s: number, out: Vector3) => {
+    if (s >= 0) return beamCurve.getPointAt(Math.min(s, 1), out);
+    beamCurve.getTangentAt(0, tan);
+    return out.copy(from).addScaledVector(tan, s * L);
+  };
+  /** Seconds since the trigger (the gun goes off at LEAD); -1 before; frozen under ?fire= and reduced motion. */
+  const tauOf = (f: LandmarkFrame) => {
+    if (st.fired < 0) return f.dwell >= 1 ? 99 : -1;
+    if (f.reduced) return LEAD + STILL;
+    if (freeze !== undefined) return freeze < 0 ? -1 : freeze;
+    return f.time - st.fired;
+  };
+  const fireNow = (time: number) => {
+    st.fired = time;
+    st.armed = false;
+    st.emitted = false;
+    readFire();
+  };
 
   return {
     root,
-    picks: [pick],
+    picks: [pickGun, pick],
     exit: SPLASH.clone(),
+    camera(f, cam: CameraShot) {
+      const portrait = (f.camera as PerspectiveCamera).aspect < 0.9;
+      // Ride the beam: a few metres behind its head and a little above, looking along its path.
+      const wIn = smooth(cue(f, 'beamLeaves', 30), cue(f, 'chaseIn', 55), f.u);
+      const wOut = 1 - smooth(cue(f, 'dive', 235), cue(f, 'chaseOut', 292), f.u);
+      const wc = wIn * wOut;
+      if (wc > 0) {
+        const h = headAt(f);
+        const back = portrait ? 9 : 6;
+        beamPoint(h - back / L, chase.pos);
+        beamCurve.getTangentAt(MathUtils.clamp(h - back / L, 0, 1), tan);
+        side.crossVectors(tan, up).normalize();
+        chase.pos.addScaledVector(up, portrait ? 2.6 : 2.0).addScaledVector(side, 2.2);
+        beamPoint(Math.min(1, h + 14 / L), chase.target).addScaledVector(up, 0.2);
+        cam.pos.lerp(chase.pos, wc);
+        cam.target.lerp(chase.target, wc);
+        cam.fov = MathUtils.lerp(cam.fov, portrait ? 54 : 50, wc);
+      }
+      const tau = tauOf(f);
+      const g = tau - LEAD;
+      if (f.reduced || g < 0 || tau >= 99 || !f.active) return;
+      // Follow the shot: turn towards the ball, rise a little, hold; scrolling on hands back to the route.
+      const wScroll = 1 - smooth(f.entry.land + 30, f.entry.dwellStart + 220, f.u);
+      const wf = smooth(0.3, 1.5, g) * wScroll;
+      if (wf > 0) {
+        traj(Math.min(g / FLIGHT, 1), v);
+        const dist = cam.target.distanceTo(cam.pos);
+        w.copy(cam.target).sub(cam.pos).normalize();
+        v.sub(cam.pos).normalize();
+        // Rise and step back a little so the arc clears the parapet; pan only part of the way.
+        cam.pos.addScaledVector(tan.copy(w).setY(0).normalize(), -1.6 * wf);
+        cam.pos.y += 3.2 * wf;
+        w.lerp(v, 0.62 * wf).normalize();
+        cam.target.copy(cam.pos).addScaledVector(w, dist);
+      }
+      // A small shake as the gun goes off.
+      if (g < 0.7) {
+        const amp = Math.exp(-g / 0.13);
+        const dist = cam.target.distanceTo(cam.pos);
+        const ang = dist * Math.tan(MathUtils.degToRad(0.35)) * amp;
+        cam.pos.x += Math.sin(g * 83) * 0.06 * amp;
+        cam.pos.y += Math.sin(g * 71 + 1) * 0.06 * amp;
+        cam.pos.z += Math.sin(g * 97 + 2) * 0.06 * amp;
+        cam.target.x += Math.sin(g * 61 + 3) * ang;
+        cam.target.y += Math.sin(g * 89 + 4) * ang;
+      }
+    },
+    onPick(f) {
+      fireNow(f.time);
+    },
     update(f) {
       const a = f.approach;
       // Re-arm whenever the visitor is outside the dwell (before or after it), so it fires on every arrival.
       if (f.dwell <= 0 || f.dwell >= 1) st.armed = true;
       if (f.dwell <= 0) st.fired = -1;
+      const h = headAt(f);
+      const travelling = h > 0 && f.dwell <= 0;
       // Hidden until the beam is on its way (unbuilt faces take the sky's colour).
-      root.visible = a > 0.02 || f.dwell > 0;
+      root.visible = h > 0 || f.dwell > 0;
+      if (!root.visible || !f.active) {
+        lights.uPoolColor.value.setRGB(0, 0, 0);
+        lights.uFlashColor.value.setRGB(0, 0, 0);
+      }
       if (!root.visible) return;
 
       // Build: wire, scan, stone, as the beam comes down.
-      const edge = smooth(0.32, 0.72, a);
-      const scan = smooth(0.5, 0.88, a);
-      const fill = smooth(0.68, 1.0, a);
+      const build = Math.max(h, a >= 1 ? 1 : 0);
+      const edge = smooth(0.4, 0.78, build);
+      const scan = smooth(0.55, 0.9, build);
+      const fill = smooth(0.7, 1.0, build);
       const u = mat.uniforms;
       u.uDraw!.value = -1 + 10 * edge;
       u.uScan!.value = -1.5 + 10 * scan;
@@ -318,84 +522,186 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
       accent.copy(shared.uAccent.value);
       wire.value.copy(tokens.wire).lerp(accent, st.hover * 0.85);
 
-      // Beam head travels the curve; a fading trail behind it.
-      const head = smooth(0.06, 0.8, a);
+      // Fire once per arrival, when the camera has settled.
+      if (f.settled && st.armed) fireNow(f.time);
+      const pastDwell = f.dwell >= 1;
+      const tau = tauOf(f);
+      const g = tau - LEAD; // seconds since the shot
+      const fired = tau >= 0 && tau < 99;
+      const motion = !f.reduced;
+
+      // ── The beam: head, halo, trail. Rests at the vent as an ember until the gun goes off. ──
       const pos = beamGeo.getAttribute('position') as BufferAttribute;
       const glow = beamGeo.getAttribute('aGlow') as BufferAttribute;
       const size = beamGeo.getAttribute('aSize') as BufferAttribute;
-      const live = head > 0 && head < 1;
-      beam.visible = live;
-      if (live) {
-        for (let i = 0; i <= BEAM_N; i++) {
-          const k = i / BEAM_N; // 0 = tail, 1 = head
-          const s = Math.max(0, head - 0.2 * (1 - k));
-          beamCurve.getPoint(s, v).toArray(pos.array, i * 3);
-          const isHead = i === BEAM_N;
-          glow.setX(i, isHead ? 7 : 0.9 * k * k);
-          size.setX(i, isHead ? -1.6 : 1.5 + 2.5 * k);
+      const consumed = fired ? g >= 0 : tau >= 99;
+      beam.visible = h > 0 && !consumed;
+      // The trail gathers into the vent as the head arrives.
+      const trailFade = 1 - smooth(cue(f, 'vent', 275) - 10, cue(f, 'vent', 275) + 25, f.u);
+      if (beam.visible) {
+        for (let i = 0; i < TRAIL_N; i++) {
+          const k = i / (TRAIL_N - 1); // 0 = tail, 1 = head
+          // Packed towards the head, so the near end reads as one streak.
+          beamPoint(Math.max(0, h - (1 - k) ** 2 * (TRAIL_M / L)), v).toArray(pos.array, i * 3);
+          glow.setX(i, 1.7 * k ** 1.4 * trailFade);
+          size.setX(i, 2 + 7 * k * k);
         }
+        beamPoint(h, v);
+        v.toArray(pos.array, TRAIL_N * 3);
+        v.toArray(pos.array, (TRAIL_N + 1) * 3);
+        let core = 10;
+        let halo = 1.1;
+        if (h >= 1) {
+          // The ember: a slow pulse at the vent, flaring as the priming burns (the vent spark).
+          core = 4 + (motion ? 1.2 * Math.sin(f.time * 5) : 0);
+          halo = 0.6;
+          if (fired && tau < LEAD) {
+            const flick = motion ? 0.75 + 0.25 * Math.sin(tau * 120) : 1;
+            core = (7 + 16 * (tau / LEAD)) * flick;
+            halo = 0.9;
+          }
+        }
+        glow.setX(TRAIL_N, core);
+        size.setX(TRAIL_N, h >= 1 ? -0.16 : -0.38);
+        glow.setX(TRAIL_N + 1, halo);
+        size.setX(TRAIL_N + 1, h >= 1 ? -0.38 : -2.0);
         pos.needsUpdate = glow.needsUpdate = size.needsUpdate = true;
       }
 
-      // Fire once per arrival, when the camera has settled.
-      if (f.settled && st.armed) {
-        st.armed = false;
-        st.fired = f.time;
-        readFire();
+      // The pool of light the beam sweeps along the ground; a small one at the vent while it smoulders.
+      if (f.active) {
+        if (travelling && h < 1) {
+          beamPoint(h, v);
+          const above = Math.max(0, v.y - ctx.groundAt(v.x, v.z));
+          lights.uPoolPos.value.copy(v);
+          lights.uPoolRadius.value = MathUtils.clamp(5 + 0.35 * above, 5, 18);
+          lights.uPoolColor.value.copy(accent).multiplyScalar(2.4 * Math.exp(-above / 28) * smooth(0, 0.04, h));
+        } else if (beam.visible) {
+          lights.uPoolPos.value.copy(vent);
+          lights.uPoolRadius.value = 0.9;
+          lights.uPoolColor.value.copy(accent).multiplyScalar(fired && tau < LEAD ? 0.9 : 0.35);
+        } else lights.uPoolColor.value.setRGB(0, 0, 0);
+      }
+
+      // ── Sparks. ──
+      const fp = fxGeo.getAttribute('position') as BufferAttribute;
+      const fg = fxGeo.getAttribute('aGlow') as BufferAttribute;
+      const fs = fxGeo.getAttribute('aSize') as BufferAttribute;
+      // Shed by the beam: each one leaves the head as it passes, falls and fades over ~40 m of the beam's travel.
+      for (let i = 0; i < SPARK_N; i++) {
+        const d = fxDir[i]!;
+        const s0 = (i + d.r) / SPARK_N;
+        const t = ((h - s0) * L) / (24 + 22 * d.s);
+        if (t <= 0 || t >= 1 || h <= 0 || consumed) {
+          fg.setX(i, 0);
+          continue;
+        }
+        beamPoint(s0, v).addScaledVector(d.v, 1.6 * t).add(w.set(0, -3.2 * t * t, 0));
+        v.toArray(fp.array, i * 3);
+        fg.setX(i, 1.8 * (1 - t) ** 2 * (0.6 + 0.4 * d.s));
+        fs.setX(i, 1.6 + 1.6 * d.r);
+      }
+      // Embers from the muzzle, and the vent's fizz while the priming burns.
+      for (let j = 0; j < EMBER_N + FIZZ_N; j++) {
+        const i = SPARK_N + j;
+        const d = fxDir[i]!;
+        const ember = j < EMBER_N;
+        const t = ember ? g : tau;
+        const life = ember ? 0.9 + 1.0 * d.s : LEAD + 0.15;
+        if (!motion || !fired || t <= 0 || t >= life) {
+          fg.setX(i, 0);
+          continue;
+        }
+        if (ember) {
+          // Out of the muzzle in a cone, with drag and a little gravity.
+          const spd = 9 + 16 * d.r;
+          const k = 2.4;
+          const along = (spd * (1 - Math.exp(-k * t))) / k;
+          w.copy(axis).addScaledVector(d.v, 0.55).normalize();
+          v.copy(muzzle).addScaledVector(w, along).add(tan.set(0, -2.4 * t * t, 0));
+        } else {
+          w.copy(d.v).setY(Math.abs(d.v.y) + 0.6).normalize();
+          v.copy(vent).addScaledVector(w, 0.9 * t * (0.5 + d.r)).add(tan.set(0, -1.5 * t * t, 0));
+        }
+        v.toArray(fp.array, i * 3);
+        const k = 1 - t / life;
+        fg.setX(i, (ember ? 5 : 4) * k * k * (motion ? 0.7 + 0.3 * Math.sin(f.time * 40 + j) : 1));
+        fs.setX(i, ember ? 2 + 2.2 * d.r : 1.6 + d.r);
+      }
+      fp.needsUpdate = fg.needsUpdate = fs.needsUpdate = true;
+      fx.visible = h > 0;
+
+      // ── Flash, ball, flash light. ──
+      const flashI = fired && g >= 0 && motion ? Math.exp(-g * 14) : 0;
+      const fpos = flashGeo.getAttribute('position') as BufferAttribute;
+      const fglow = flashGeo.getAttribute('aGlow') as BufferAttribute;
+      const fsize = flashGeo.getAttribute('aSize') as BufferAttribute;
+      const grow = 1 + 3 * Math.max(0, g);
+      v.copy(muzzle).addScaledVector(axis, 0.35).toArray(fpos.array, 0);
+      v.copy(muzzle).addScaledVector(axis, 1.9 * grow).toArray(fpos.array, 3);
+      v.copy(muzzle).addScaledVector(axis, 4.2 * grow).toArray(fpos.array, 6);
+      const sBall = fired && g >= 0 ? MathUtils.clamp(g / FLIGHT, 0, 1) : 0;
+      traj(sBall, v).toArray(fpos.array, 9);
+      fglow.setX(0, 30 * flashI);
+      fglow.setX(1, 16 * flashI);
+      fglow.setX(2, 7 * flashI * flashI);
+      fsize.setX(1, -3.2 * grow);
+      fsize.setX(2, -4.4 * grow);
+      fglow.setX(3, fired && g > 0 && sBall < 1 && motion ? 6 : 0);
+      fpos.needsUpdate = fglow.needsUpdate = fsize.needsUpdate = true;
+      flash.visible = fired && g >= 0;
+      if (f.active) {
+        if (flashI > 0.002) {
+          lights.uFlashPos.value.copy(muzzle).addScaledVector(axis, 1.0);
+          lights.uFlashRange.value = 5;
+          lights.uFlashColor.value.copy(fire.value).multiplyScalar(8 * flashI);
+        } else if (fired && tau < LEAD && motion) {
+          lights.uFlashPos.value.copy(vent).add(w.set(0, 0.3, 0));
+          lights.uFlashRange.value = 1.2;
+          lights.uFlashColor.value.copy(fire.value).multiplyScalar(0.6 * (tau / LEAD) * (0.7 + 0.3 * Math.sin(tau * 120)));
+        } else lights.uFlashColor.value.setRGB(0, 0, 0);
+      }
+      if (fired && g >= 0 && !st.emitted) {
+        st.emitted = true;
         ctx.emit('fired');
       }
-      const pastDwell = f.dwell >= 1;
-      // Seconds since firing; a held moment under reduced motion.
-      let tau = st.fired < 0 ? (pastDwell ? 99 : -1) : f.time - st.fired;
-      if (f.reduced && st.fired >= 0) tau = 1.4;
-      const flashI = tau >= 0 && !f.reduced ? Math.exp(-tau * 13) : 0;
-      const fp = flashGeo.getAttribute('position') as BufferAttribute;
-      const fg = flashGeo.getAttribute('aGlow') as BufferAttribute;
-      v.copy(muzzle).addScaledVector(axis, 0.7).toArray(fp.array, 0);
-      v.copy(muzzle).addScaledVector(axis, 2.1).toArray(fp.array, 3);
-      const sBall = tau < 0 ? 0 : MathUtils.clamp((tau - 0.03) / FLIGHT, 0, 1);
-      traj(sBall, v).toArray(fp.array, 6);
-      fg.setX(0, 14 * flashI);
-      fg.setX(1, 8 * flashI * flashI);
-      fg.setX(2, tau > 0 && sBall < 1 && !f.reduced ? 3.2 : 0);
-      fp.needsUpdate = fg.needsUpdate = true;
-      flash.visible = tau >= 0;
-      // Recoil: back along the slide, then run out.
-      const recoil = tau >= 0 && tau < 9 && !f.reduced ? 0.25 * (tau < 0.07 ? tau / 0.07 : Math.exp(-(tau - 0.07) * 2.2)) : 0;
+
+      // Shockwave: out through the fog in under a second.
+      const shockOn = motion && fired && g > 0 && g < 1.1;
+      shockMesh.visible = shockOn;
+      if (shockOn) {
+        shock.material.uniforms.uRadius!.value = 0.5 + 34 * (1 - Math.exp(-g * 3.6));
+        shock.material.uniforms.uI!.value = 1.1 * Math.exp(-g * 3.2) * smooth(0.02, 0.08, g);
+      }
+
+      // Recoil: back along the slide, then a slow run-out.
+      const recoil = motion && fired && g >= 0 ? 0.9 * (g < 0.08 ? g / 0.08 : 1 - smooth(0.9, 3.6, g)) : 0;
       gun.position.copy(recoilDir).multiplyScalar(recoil);
+
       // Trajectory: dots appear behind the ball and stay.
       const tg = trailGeo.getAttribute('aGlow') as BufferAttribute;
-      const drawn = tau < 0 ? 0 : f.reduced || pastDwell ? 1 : sBall;
-      for (let i = 0; i < TRAIL_N; i++) {
-        const s = (i + 1) / TRAIL_N;
+      const drawn = !fired ? (tau >= 99 ? 1 : 0) : f.reduced || pastDwell ? 1 : sBall;
+      for (let i = 0; i < DOTS; i++) {
+        const s = (i + 1) / DOTS;
         const on = s <= drawn ? 1 : 0;
-        tg.setX(i, on * (0.55 + 0.25 * (i % 3 === 0 ? 1 : 0)) * (i % 2 === 0 ? 1 : 0.35));
+        tg.setX(i, on * (0.9 + 0.4 * (i % 3 === 0 ? 1 : 0)) * (i % 2 === 0 ? 1 : 0.35));
       }
       tg.needsUpdate = true;
       trail.visible = drawn > 0;
-      // Smoke.
-      smoke.material.uniforms.uT!.value = tau < 0 || pastDwell ? -1 : tau;
-      smokeMesh.visible = tau >= 0 && !pastDwell && tau < 9;
 
-      for (const m of [beamMat, trailMat, flashMat]) {
+      // Smoke (the vent's wisp starts with the priming).
+      su.uT!.value = fired ? g : -1;
+      su.uFlash!.value = flashI;
+      smokeMesh.visible = fired && !pastDwell && g < 13;
+
+      for (const m of [beamMat, trailMat, flashMat, fxMat]) {
         m.uniforms.uPixelRatio!.value = f.pixelRatio;
         m.uniforms.uHeight!.value = (f.camera as { userData: { height?: number } }).userData.height ?? 900;
       }
     },
     dispose() {
-      geo.dispose();
-      fireGeo.dispose();
-      mat.dispose();
-      pick.geometry.dispose();
-      beamGeo.dispose();
-      beamMat.dispose();
-      trailGeo.dispose();
-      trailMat.dispose();
-      flashGeo.dispose();
-      flashMat.dispose();
-      smoke.geometry.dispose();
-      smoke.quad.dispose();
-      smoke.material.dispose();
+      for (const x of [geo, fireGeo, pickGeo, beamGeo, fxGeo, trailGeo, flashGeo, shock.geometry, smoke.geometry, smoke.quad]) x.dispose();
+      for (const m of [mat, pickMat, beamMat, fxMat, trailMat, flashMat, shock.material, smoke.material]) m.dispose();
     },
   };
 }

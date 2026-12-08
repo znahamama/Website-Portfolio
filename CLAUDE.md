@@ -61,7 +61,7 @@ legacy/                 old site. Source material only, never built or imported
   - Pacing lives **only** in `src/journey/route.ts` (segment lengths, shot `at`s, text marks). CSS, Astro and the scene read offsets from `timeline()`; never hard-code a vh value elsewhere.
   - Adding a stop: set its entry to `status: 'built'` with an `approach`, a `dwell` (shots, marks, `land`) and a `panel` framing; write `src/components/three/journey/landmarks/<id>.ts` (a `LandmarkFactory`) and register it in `landmarks/index.ts`; add a branch to `ChapterPanel.astro` only for a new content kind (experience, contact). Engine, scroll, terrain LOD, map, list and `?stop=` pick it up.
   - The scene is imported only after a WebGL2 context exists and the page is idle; terrain geometry is built in a worker. Pause the loop when hidden; `frameloop="demand"` under reduced motion.
-  - Review aids: `?stop=N`, `?p=0..1`, `?debug` (stats, stop jumps, pacing, `window.journey`), `?accent=`, `?motion=on`.
+  - Review aids: `?stop=N`, `?p=0..1`, `?debug` (stats, stop jumps, pacing, `window.journey`), `?accent=`, `?motion=on`, `?fire=τ` (freezes a firing τ s after its trigger; negative holds before it).
   - `/lab/signal/` stays exactly as it is (lab files untouched; compare with `screenshots/j1/baseline/`).
 - `legacy/` is excluded from TypeScript (`tsconfig.json`) and from Tailwind scanning (`@source not` in `global.css`). Don't import from it. Copy what you need into `src/` or `public/`.
 

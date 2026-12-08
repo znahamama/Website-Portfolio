@@ -87,3 +87,11 @@ export function motionForced(): boolean {
 export function prefersReduced(): boolean {
   return matchMedia('(prefers-reduced-motion: reduce)').matches && !motionForced();
 }
+
+/** ?fire=τ: freezes a landmark's firing clock τ seconds after the trigger (negative: holds before it). Review aid only. */
+export function fireFromUrl(): number | undefined {
+  const raw = new URLSearchParams(location.search).get('fire');
+  if (raw === null || raw.trim() === '') return undefined;
+  const t = Number(raw);
+  return Number.isFinite(t) ? t : undefined;
+}

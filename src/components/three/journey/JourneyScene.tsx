@@ -34,11 +34,12 @@ import { HarbourFog } from '../signal/fog';
 import { applyTokens, createShared, pointsMaterial, skyMaterial, structureMaterial, waterMaterial, type Shared } from '../signal/materials';
 import { readTokens } from '../signal/tokens';
 import { anchorOf, createCamera, resolveShot, track, type Anchor } from './camera';
+import { createLights, withLights } from './effects';
 import { FogBank } from './fog-bank';
 import { gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
 import { createCabotTower } from './landmarks/cabot-tower';
 import { LANDMARKS } from './landmarks/index';
-import type { Landmark, LandmarkContext } from './landmarks/types';
+import type { Landmark, LandmarkContext, LandmarkFrame } from './landmarks/types';
 import type { FromWorker, MeshArrays, ToWorker } from './terrain.worker';
 import { TerrainTiles, type Focus } from './tiles';
 
@@ -204,7 +205,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     const ta = anchors.get(towerEntry.entry.id)!;
     const origin = new Vector3(ta.x, ta.ground, ta.z);
 
-    const land = structureMaterial(shared, tokens.land, { vertical: false, shade: false });
+    const lights = createLights();
+    const land = withLights(structureMaterial(shared, tokens.land, { vertical: false, shade: false }), lights);
     land.uniforms.uOrigin!.value.copy(origin);
     const water = waterMaterial(shared, tokens.water);
     water.uniforms.uOrigin!.value.copy(origin);
@@ -236,6 +238,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
         previousExit,
         emit: (name, detail) => journey.emit(name, { entry: e.entry.id, detail }),
         terrain: { land, water, points },
+        lights,
       };
     };
     const tower = createCabotTower(ctxFor(towerEntry));
@@ -359,7 +362,10 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     };
     const click = (e: MouseEvent) => {
       const id = hit(e.clientX, e.clientY);
-      if (id) journey.openChapter(id);
+      if (!id) return;
+      const en = journey.timeline.entries.find((x) => x.entry.id === id);
+      if (en) landmarkOf(en.entry)?.onPick?.({ time: performance.now() / 1000 - clockOffset.current, reduced: journey.stats.reduced });
+      journey.openChapter(id);
     };
     const probe = () => {
       if (!ray.dirty) return;
@@ -394,6 +400,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     lastPanel: undefined as undefined | { desktop: ReturnType<typeof resolveShot>; mobile: ReturnType<typeof resolveShot> },
   });
   const lastSelect = useRef({ x: Infinity, z: Infinity, index: -1, force: false });
+  /** performance.now()/1000 minus the render clock, so DOM events can be stamped in scene time. */
+  const clockOffset = useRef(0);
   const desired = useMemo(
     () => ({ pos: new Vector3(), target: new Vector3(), right: new Vector3(), up: new Vector3(), focus: new Vector3() }),
     [],
@@ -408,6 +416,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     const sh = scene.shared;
     const dt = Math.min(dtRaw, 1 / 20);
     const now = state.clock.elapsedTime;
+    clockOffset.current = performance.now() / 1000 - now;
 
     // Damp the camera independently of native scroll.
     const target = journey.u;
@@ -422,10 +431,40 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       loadAround(te.index);
     }
 
-    // Camera on the path (portrait framing on tall screens), plus a small cursor parallax.
+    // Landmark frames (the camera rig and the update share them).
+    const settledBase = Math.abs(u - journey.u) < 3 && journey.retune === 0;
+    const frame = (e: TimelineEntry): LandmarkFrame => {
+      const approach = e.dwellStart > e.start ? MathUtils.clamp((u - e.start) / (e.dwellStart - e.start), 0, 1) : 1;
+      const dwell = MathUtils.clamp((u - e.dwellStart) / Math.max(1, e.end - e.dwellStart), 0, 1);
+      const active = u >= e.start && u < e.end;
+      return {
+        u,
+        entry: e,
+        approach,
+        dwell: u < e.dwellStart ? 0 : u >= e.end ? 1 : Math.min(dwell, 0.9999),
+        active,
+        settled: active && settledBase && u >= e.dwellStart + 10 && u <= e.end - 30,
+        time: now,
+        dt,
+        reduced,
+        hovered: ray.hovered === e.entry.id,
+        camera,
+        pixelRatio: gl.getPixelRatio(),
+      };
+    };
+
+    // Camera on the path (portrait framing on tall screens), the landmark's rig, a small cursor parallax.
     const aspect = size.width / size.height;
     const path = aspect < 0.9 ? scene.portrait : scene.desktop;
     let fov = path.sample(u, desired.pos, desired.target, terrain.at);
+    const rig = landmarkOf(te.entry);
+    if (rig?.camera) {
+      const shot = { pos: desired.pos, target: desired.target, fov };
+      rig.camera(frame(te), shot);
+      fov = shot.fov;
+      const floor = terrain.at(desired.pos.x, desired.pos.z) + path.clearance;
+      if (desired.pos.y < floor) desired.pos.y = floor;
+    }
     // The chapter panel's framing: the landmark moves into the clear part of the frame.
     const open = journey.dialog?.kind === 'chapter' ? scene.panels.get(journey.dialog.entry ?? '') : undefined;
     const k = reduced ? (open ? 1 : 0) : s.panel + ((open ? 1 : 0) - s.panel) * (1 - Math.exp(-dt * 2.4));
@@ -448,7 +487,9 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     if (!reduced) {
       const a = scene.anchors.get(te.entry.id)!;
       desired.focus.set(a.x, a.ground + 20, a.z);
-      const reach = Math.min(desired.pos.distanceTo(desired.focus) * 0.035, 22);
+      // Past the intro, close shots keep the parallax to their own scale.
+      const near = te.index > 0 ? desired.pos.distanceTo(desired.target) : Infinity;
+      const reach = Math.min(Math.min(desired.pos.distanceTo(desired.focus), near) * 0.035, 22);
       desired.right.setFromMatrixColumn(camera.matrix, 0);
       desired.up.setFromMatrixColumn(camera.matrix, 1);
       camera.position.addScaledVector(desired.right, s.par.x * reach).addScaledVector(desired.up, s.par.y * reach * 0.6);
@@ -490,26 +531,6 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     (ray as { probe?: () => void }).probe?.();
 
     // Landmarks.
-    const settledBase = Math.abs(u - journey.u) < 3 && journey.retune === 0;
-    const frame = (e: TimelineEntry) => {
-      const approach = e.dwellStart > e.start ? MathUtils.clamp((u - e.start) / (e.dwellStart - e.start), 0, 1) : 1;
-      const dwell = MathUtils.clamp((u - e.dwellStart) / Math.max(1, e.end - e.dwellStart), 0, 1);
-      const active = u >= e.start && u < e.end;
-      return {
-        u,
-        entry: e,
-        approach,
-        dwell: u < e.dwellStart ? 0 : u >= e.end ? 1 : Math.min(dwell, 0.9999),
-        active,
-        settled: active && settledBase && u >= e.dwellStart + 10 && u <= e.end - 30,
-        time: now,
-        dt,
-        reduced,
-        hovered: ray.hovered === e.entry.id,
-        camera,
-        pixelRatio: gl.getPixelRatio(),
-      };
-    };
     scene.tower.update(frame(t.entries[0]!));
     for (const [id, lm] of loaded.current) {
       if (lm === 'loading') continue;
@@ -531,7 +552,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           const en = t.entries[i]!.entry;
           const a = scene.anchors.get(en.id)!;
           const detail = en.kind !== 'end' ? en.detail : undefined;
-          foci.push({ x: a.x, z: a.z, spacing: detail === 'fine' ? 2 : 4 });
+          foci.push({ x: a.x, z: a.z, spacing: detail === 'close' ? 1 : detail === 'fine' ? 2 : 4 });
         }
         const lift = Math.max(0, camera.position.y - terrain.at(camera.position.x, camera.position.z) - 40);
         foci.push({ x: camera.position.x, z: camera.position.z, spacing: 8, lift });

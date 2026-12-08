@@ -46,6 +46,7 @@ export function createCamera(t: Timeline, anchors: Map<string, Anchor>, portrait
       pos: resolve(m?.pos ?? s.pos, a),
       target: resolve(m?.target ?? s.target, a),
       fov: m?.fov ?? s.fov,
+      clearance: s.clearance,
     };
   });
   const pos = new CatmullRomCurve3(keys.map((k) => k.pos), false, 'centripetal');
@@ -53,9 +54,12 @@ export function createCamera(t: Timeline, anchors: Map<string, Anchor>, portrait
   const n = keys.length - 1;
   return {
     keys,
+    /** Ground clearance at the last sampled position (the lower of the two keys around it). */
+    clearance: keys[0]?.clearance ?? 6,
     /** Camera at journey position u (vh). Returns the field of view. */
     sample(u: number, outPos: Vector3, outTarget: Vector3, groundAt: (x: number, z: number) => number): number {
       if (n < 1) {
+        this.clearance = keys[0]!.clearance;
         outPos.copy(keys[0]!.pos);
         outTarget.copy(keys[0]!.target);
         return keys[0]!.fov;
@@ -71,7 +75,8 @@ export function createCamera(t: Timeline, anchors: Map<string, Anchor>, portrait
       pos.getPoint(p, outPos);
       tgt.getPoint(p, outTarget);
       // Never inside the hill.
-      const floor = groundAt(outPos.x, outPos.z) + 6;
+      this.clearance = Math.min(a.clearance, b.clearance);
+      const floor = groundAt(outPos.x, outPos.z) + this.clearance;
       if (outPos.y < floor) outPos.y = floor;
       return MathUtils.lerp(a.fov, b.fov, e);
     },
