@@ -106,6 +106,9 @@ a { color: inherit; }
 /* Teaser (a stop's arrival). */
 .teaser-title {
   margin: 0.75rem 0 0;
+  /* Long project names wrap into a column (the scene keeps the other side of the frame). */
+  max-width: 19ch;
+  text-wrap: balance;
   font-size: clamp(2.25rem, 4.6vw, 4rem);
   font-weight: 300;
   line-height: 1;

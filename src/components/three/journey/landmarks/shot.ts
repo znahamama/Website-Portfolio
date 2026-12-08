@@ -45,6 +45,8 @@ export const flight = {
   sLead: LEAD_M / 900,
   /** 0..sLead: how far the fired ball has run on its own. 0 when the gun is not fired. */
   lead: 0,
+  /** Scene time (s) of the splash, set by the harbour; -1 above the splash cue. The ribbon fades from it. */
+  splashAt: -1,
 };
 
 /** Sets the muzzle (the battery, once built) and the arc lengths that depend on it. */

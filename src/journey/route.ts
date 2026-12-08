@@ -84,7 +84,7 @@ export interface Place {
   source: string;
 }
 
-export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour';
+export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port';
 
 interface EntryBase {
   id: string;
@@ -147,7 +147,13 @@ const QUEENS_BATTERY: Place = {
 };
 const CABOT_TOWER: Place = { lat: ORIGIN.lat, lon: ORIGIN.lon, source: 'OSM relation 7531386 (Cabot Tower)' };
 const HARBOUR: Place = { lat: 47.56406, lon: -52.69901, source: 'OSM relation 13591771 (St. John’s Harbour)' };
-const PORT: Place = { lat: 47.5631, lon: -52.7063, source: 'Harbour Drive piers (approximate; J3 verifies)' };
+/**
+ * Berth 5 (OSM way 119104089): the west face of the pier at the harbour's west end, between Berth 4
+ * (way 115010465, its east face) and the slip along the West End shore. The anchor is the middle of
+ * the berth line (its two nodes at local [-1963.0, 1134.2] and [-2080.5, 1245.7]).
+ */
+const PORT: Place = { lat: 47.5594118, lon: -52.7090015, source: 'OSM way 119104089 (Berth 5, Harbour Drive)' };
+const JELLYBEAN_ROW: Place = { lat: 47.56739, lon: -52.70448, source: 'OSM node 11118258222 (Jelly Bean Row)' };
 
 export const ROUTE: Entry[] = [
   {
@@ -291,11 +297,13 @@ export const ROUTE: Entry[] = [
       length: 210,
       shots: [
         // Arrival: east-south-east of the splash, looking west-north-west across the radar to the
-        // ships and the lit downtown behind the teaser; the splash and its rings below, in front.
+        // ships and the lit downtown; the splash and its rings below, in front. Pitched a little up
+        // (J3): the horizon at about 55% of the height at 1440, so the teaser sits over the sky and
+        // the city spreads out below it; low enough (85 m) that the radar's centre stays in frame.
         {
           at: 210,
-          pos: [502, { sea: 120 }, -43],
-          target: [-428, { sea: 20 }, -323],
+          pos: [502, { sea: 85 }, -43],
+          target: [-428, { sea: 122 }, -323],
           fov: 46,
           mobile: { pos: [512, { sea: 150 }, -13], target: [-288, { sea: 40 }, -343], fov: 54 },
         },
@@ -319,15 +327,15 @@ export const ROUTE: Entry[] = [
         // Held through the teaser (a slow drift on, forward along the view), then on towards the wharves.
         {
           at: 120,
-          pos: [494, { sea: 119 }, -45],
-          target: [-436, { sea: 20 }, -325],
+          pos: [494, { sea: 84 }, -45],
+          target: [-436, { sea: 121 }, -325],
           fov: 46,
           mobile: { pos: [504, { sea: 149 }, -15], target: [-296, { sea: 40 }, -345], fov: 54 },
         },
         {
           at: 260,
-          pos: [459, { sea: 116 }, -56],
-          target: [-471, { sea: 18 }, -336],
+          pos: [459, { sea: 81 }, -56],
+          target: [-471, { sea: 118 }, -336],
           fov: 46,
           mobile: { pos: [469, { sea: 146 }, -26], target: [-331, { sea: 38 }, -356], fov: 54 },
         },
@@ -350,17 +358,63 @@ export const ROUTE: Entry[] = [
     number: 3,
     id: 'port',
     name: 'The port',
-    // Harbour Drive piers; J3 picks the exact pier from OSM.
     place: PORT,
     content: { kind: 'project', slug: 'aws-image-ocr-pipeline' },
-    status: 'in-progress',
+    status: 'built',
+    landmark: 'port',
+    // A low camera over the pier apron: 2 m terrain near the anchor. No levelling (the anchor is the quay edge).
+    detail: 'fine',
+    // From the harbour, one continuous move: down from the radar to 25–40 m and west along the waterfront,
+    // past the ships at berths 12–14 and at anchor, round the pier's north end into the slip off Berth 5.
+    // Its distance to the anchor never increases (journey.traceShot(n, 'port')).
+    approach: {
+      length: 155,
+      shots: [
+        { at: 60, pos: [640, { sea: 44 }, -470], target: [180, { sea: 14 }, -200], fov: 44, mobile: { pos: [660, { sea: 48 }, -470], fov: 52 } },
+        { at: 112, pos: [190, { sea: 34 }, -205], target: [40, { sea: 8 }, -60], fov: 44, mobile: { pos: [200, { sea: 38 }, -210], fov: 52 } },
+        // Arrival: over the harbour off the pier's north-west corner, looking south along Berth 5: open water
+        // north of Berth 4 on the left (the teaser), the pipeline on the berth's north half on the right.
+        { at: 155, pos: [56, { sea: 30 }, -115], target: [70.3, { sea: 3 }, -6.1], fov: 46, mobile: { pos: [56, { sea: 44 }, -122], target: [34, { sea: 27 }, -4], fov: 50 } },
+      ],
+      fog: [
+        [0, 0.00026],
+        [155, 0.00024],
+      ],
+      banks: [
+        [0, 1],
+        [155, 0.6],
+      ],
+      clearance: 8,
+    },
+    dwell: {
+      length: 300,
+      shots: [
+        { at: 120, pos: [56.2, { sea: 30 }, -113], target: [70.5, { sea: 3 }, -4.1], fov: 46, mobile: { pos: [55.7, { sea: 44 }, -120], target: [33.7, { sea: 27 }, -2], fov: 50 } },
+        { at: 300, pos: [56.6, { sea: 30 }, -109], target: [70.9, { sea: 3 }, -0.1], fov: 46, mobile: { pos: [55, { sea: 44 }, -116], target: [33, { sea: 27 }, 2], fov: 50 } },
+      ],
+      fog: [[300, 0.00024]],
+      banks: [[300, 0.6]],
+      marks: { teaser: { at: 80, hold: 90 } },
+      // The pipeline's beats (landmarks/port.ts), in its real order: each runs from its cue to the next
+      // (`done` closes the last), with a real-time minimum per beat; parked, the sequence loops.
+      cues: { upload: 30, trigger: 75, read: 110, store: 160, serve: 205, done: 245 },
+      clearance: 8,
+    },
+    land: 80,
+    panel: {
+      // A turn to the right: the pipeline moves into the clear (left) half; the fog bank takes the right.
+      // The pipeline (shed at about (55, −32) to the beam's end at (13, −12)) in the clear left half.
+      desktop: { pos: [75, { sea: 34 }, -100], target: [15, { sea: 6 }, -36], fov: 46 },
+      // Phones: higher and looking down, the pipeline in the top third above the sheet.
+      mobile: { pos: [60, { sea: 80 }, -140], target: [49, { sea: -22 }, -81], fov: 50 },
+    },
   },
   {
     kind: 'stop',
     number: 4,
     id: 'jellybean-row',
     name: 'Jellybean Row',
-    place: { lat: 47.56739, lon: -52.70448, source: 'OSM node 11118258222 (Jelly Bean Row)' },
+    place: JELLYBEAN_ROW,
     content: { kind: 'project', slug: 'jobdone' },
     status: 'in-progress',
   },
@@ -400,46 +454,49 @@ export const ROUTE: Entry[] = [
   },
 ];
 
-/** Temporary end (J2): on along the waterfront from the harbour to the port terminal (stop 3's place). */
+/** Temporary end (J3, until stop 4): on from the port, up off the water towards Jellybean Row. */
 export const END: End = {
   kind: 'end',
   id: 'end',
-  name: 'The port',
-  place: PORT,
-  // The anchor is the port, local [-1820, 780]; Harbour Drive's berths run north-east from it.
+  name: 'Jellybean Row',
+  place: JELLYBEAN_ROW,
+  // The anchor is the Jelly Bean Row node, local [-1683, 303]; the port lies 940 m south-south-west of it.
   approach: {
-    length: 240,
+    length: 200,
     shots: [
       {
-        at: 120,
-        pos: [400, { sea: 30 }, -300],
-        target: [120, { sea: 5 }, -20],
+        at: 110,
+        pos: [-300, { sea: 70 }, 740],
+        target: [0, { sea: 40 }, 0],
         fov: 42,
-        mobile: { pos: [420, { sea: 40 }, -290], fov: 48 },
+        mobile: { pos: [-300, { sea: 90 }, 740], fov: 50 },
       },
       {
-        at: 240,
-        pos: [220, { sea: 70 }, -220],
-        target: [-80, { sea: 0 }, 120],
-        fov: 40,
-        mobile: { pos: [250, { sea: 95 }, -240], fov: 46 },
+        at: 200,
+        pos: [-250, { sea: 110 }, 620],
+        target: [0, { sea: 30 }, 0],
+        fov: 42,
+        mobile: { pos: [-250, { sea: 130 }, 620], fov: 50 },
       },
     ],
     fog: [
-      [0, 0.00026],
-      [240, 0.0002],
+      [0, 0.00024],
+      [200, 0.0002],
     ],
-    banks: [[240, 0.7]],
+    banks: [
+      [0, 0.6],
+      [200, 0.2],
+    ],
   },
   hold: {
     length: 100,
     shots: [
       {
         at: 100,
-        pos: [210, { sea: 72 }, -210],
-        target: [-80, { sea: 0 }, 120],
-        fov: 40,
-        mobile: { pos: [240, { sea: 97 }, -230], fov: 46 },
+        pos: [-245, { sea: 112 }, 610],
+        target: [0, { sea: 30 }, 0],
+        fov: 42,
+        mobile: { pos: [-245, { sea: 132 }, 610], fov: 50 },
       },
     ],
     marks: { end: { at: 100, hold: 200 } },

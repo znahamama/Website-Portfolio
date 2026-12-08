@@ -28,6 +28,8 @@ export interface LandmarkContext {
   lights: Lights;
   /** The whole route's timeline (for moments that span two entries, such as the cannon shot). */
   timeline: Timeline;
+  /** A group in the scene for layers several stops share (the city): always visible, never under a landmark's root. */
+  stage: Object3D;
   /** The route's camera (the spline alone, no rigs) at journey position u, in either framing. */
   shotAt(u: number, portrait: boolean): CameraShot;
 }
@@ -76,4 +78,5 @@ export interface Landmark {
   dispose(): void;
 }
 
-export type LandmarkFactory = (ctx: LandmarkContext) => Landmark;
+/** Creates a landmark (asynchronously for those that wait on shared data, such as the city layer). */
+export type LandmarkFactory = (ctx: LandmarkContext) => Landmark | Promise<Landmark>;

@@ -29,7 +29,7 @@ import {
 } from 'three';
 import { usePrefersReducedMotion } from '../../../lib/motion';
 import { ROUTE, toLocal, type Built, type TimelineEntry } from '../../../journey/route';
-import { journey, motionForced, type ShotSample } from '../../journey/state';
+import { journey, motionForced, type ShotSample, type StopSample } from '../../journey/state';
 import { HarbourFog } from '../signal/fog';
 import { applyTokens, createShared, pointsMaterial, skyMaterial, structureMaterial, waterMaterial, type Shared } from '../signal/materials';
 import { readTokens } from '../signal/tokens';
@@ -228,6 +228,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     pointsGeo.computeBoundingSphere();
 
     const paths = { desktop: createCamera(t, anchors, false), portrait: createCamera(t, anchors, true) };
+    /** Shared layers (the city), outside every landmark's root. */
+    const stage = new Group();
     const ctxFor = (e: TimelineEntry, previousExit?: Vector3): LandmarkContext => {
       const a = anchors.get(e.entry.id)!;
       return {
@@ -244,6 +246,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
         terrain: { land, water, points },
         lights,
         timeline: t,
+        stage,
         shotAt: (u, portrait) => {
           const pos = new Vector3();
           const target = new Vector3();
@@ -290,6 +293,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       tiles,
       panels,
       ctxFor,
+      stage,
       desktop: paths.desktop,
       portrait: paths.portrait,
     };
@@ -306,8 +310,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       loaded.current.set(te.entry.id, 'loading');
       const prev = i > 0 ? landmarkOf(t.entries[i - 1]!.entry) : undefined;
       LANDMARKS[id]()
-        .then((create) => {
-          const lm = create(scene.ctxFor(te, prev?.exit));
+        .then((create) => create(scene.ctxFor(te, prev?.exit)))
+        .then((lm) => {
           loaded.current.set(te.entry.id, lm);
           group.current?.add(lm.root);
           invalidate();
@@ -491,7 +495,35 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       // ?debug: the shot's transition, sampled through the same path and rigs from before the firing to
       // the arrival, at this viewport: the camera's distance to the splash, the ball on screen, the
       // camera's ground clearance, its glide after the splash and where the radar's centre lies.
-      journey.traceShot = (n = 240) => {
+      journey.traceShot = (n = 240, stop?: string) => {
+        // A stop's approach and dwell (J3+): the camera's distance to its anchor must never increase.
+        if (stop) {
+          const te = t.entries.find((e) => e.entry.id === stop);
+          if (!te) throw new Error(`traceShot: no built entry '${stop}'`);
+          const a = scene.anchors.get(stop)!;
+          const p = new Vector3();
+          const q = new Vector3();
+          const prev = new Vector3();
+          const samples: StopSample[] = [];
+          let worst = 0;
+          let at: number | null = null;
+          let minClear = Infinity;
+          for (let i = 0; i <= n; i++) {
+            const uu = te.start + ((te.end - te.start) * i) / n;
+            poseAt(uu, p, q);
+            const dist = Math.hypot(p.x - a.x, p.z - a.z);
+            const view = q.clone().sub(p).normalize();
+            const clear = p.y - terrain.at(p.x, p.z);
+            minClear = Math.min(minClear, clear);
+            if (i > 0 && dist - samples[i - 1]!.dist > worst) {
+              worst = dist - samples[i - 1]!.dist;
+              at = uu;
+            }
+            samples.push({ u: uu, dist, dist3: Math.hypot(p.x - a.x, p.y - a.ground, p.z - a.z), y: p.y, clear, forward: i > 0 ? p.clone().sub(prev).dot(view) : 0 });
+            prev.copy(p);
+          }
+          return { stop, from: te.start, to: te.end, samples, worstIncrease: worst, at, minClear, pass: worst <= 0.01 };
+        }
         const span = flightSpan(t);
         const arrive = t.entries.find((e) => e.entry.id === 'harbour')!.dwellStart;
         const muzzle = flight.muzzle ?? SPLASH;
@@ -685,6 +717,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
         <planeGeometry args={[40000, 40000, 1, 1]} />
       </mesh>
       <primitive object={scene.tower.root} />
+      <primitive object={scene.stage} />
       <group ref={group} />
       <Atmosphere fog={scene.fog} banks={scene.banks} bank={scene.fogBank} />
       <Resize shared={scene.shared} size={size} />

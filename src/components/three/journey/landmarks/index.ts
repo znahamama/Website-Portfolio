@@ -1,5 +1,6 @@
 import type { LandmarkId } from '../../../../journey/route';
-import type { LandmarkFactory } from './types';
+import type { SharedCity } from '../city/shared';
+import type { Landmark, LandmarkContext, LandmarkFactory } from './types';
 
 /**
  * Landmark registry: each route entry's `landmark` id → its module, loaded lazily
@@ -9,10 +10,18 @@ import type { LandmarkFactory } from './types';
 export const LANDMARKS: Record<Exclude<LandmarkId, 'cabot-tower'>, () => Promise<LandmarkFactory>> = {
   'queens-battery': () => import('./queens-battery').then((m) => m.createQueensBattery),
   // The harbour stands in the city layer: its module and the downtown OSM data load together.
-  harbour: () =>
-    Promise.all([import('./harbour'), import('../city/city').then((c) => c.loadCity('downtown'))]).then(
-      ([m, data]): LandmarkFactory =>
-        (ctx) =>
-          m.createHarbour(ctx, data),
-    ),
+  harbour: () => import('./harbour').then((m) => inCity(m.createHarbour)),
+  // The port (Berth 5): the pipeline on the pier apron, in the same city layer.
+  port: () => import('./port').then((m) => inCity(m.createPort)),
 };
+
+/**
+ * A landmark that stands in the downtown city layer: the layer (city/shared.ts,
+ * with the OSM data) is loaded once and shared by every such stop.
+ */
+function inCity(create: (ctx: LandmarkContext, city: SharedCity) => Landmark): LandmarkFactory {
+  return async (ctx) => {
+    const { sharedCity } = await import('../city/shared');
+    return create(ctx, await sharedCity(ctx, 'downtown'));
+  };
+}

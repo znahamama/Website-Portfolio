@@ -72,6 +72,8 @@ const CANNONS: [number, number][] = [
 const HERO = 5;
 /** Seconds: the vent burns this long before the gun goes off (the flight, landing point and arc are in shot.ts). */
 const LEAD = 0.25;
+/** Seconds of real time after the splash over which the ribbon fades out (it also sinks by the `splashEnd` cue). */
+const RIBBON_FADE = 1;
 /** Seconds after the shot for the ball's own lead (out of the bore, shot.ts LEAD_M) to run out. */
 const LEAD_T = 0.45;
 /** The ribbon behind the ball (metres of arc). */
@@ -380,7 +382,10 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   flashGeo.setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
   flashGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(3), 1));
   flashGeo.setAttribute('aSize', new BufferAttribute(new Float32Array([-2.2, -4.4, -6.0]), 1));
+  /** Phones (the close portrait framing): a smaller, dimmer flash and a tighter shockwave. */
+  const small = Math.min(innerWidth, innerHeight) < 700;
   const flashMat = glowMaterial(fire);
+  if (small) flashMat.uniforms.uMax!.value = 0.3;
   const flash = new Points(flashGeo, flashMat);
   flash.frustumCulled = false;
   // Late, over the smoke it lights (drawn first, it would vanish behind the burst).
@@ -405,6 +410,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
 
   const shock = createShockwave(shared);
   shock.material.uniforms.uFire = fire;
+  if (small) shock.material.uniforms.uMaxFrac!.value = 0.24;
   shock.material.uniforms.uCentre!.value.copy(muzzle).addScaledVector(axis, 1.2);
   const shockMesh = new Mesh(shock.geometry, shock.material);
   shockMesh.frustumCulled = false;
@@ -679,9 +685,11 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
       v.copy(muzzle).addScaledVector(axis, 0.4).toArray(fpos.array, 0);
       v.copy(muzzle).addScaledVector(axis, 2.2 * grow).toArray(fpos.array, 3);
       v.copy(muzzle).addScaledVector(axis, 5.0 * grow).toArray(fpos.array, 6);
-      fglow.setX(0, 36 * flashI);
-      fglow.setX(1, 16 * flashI);
-      fglow.setX(2, 7 * flashI * flashI);
+      // Phones: the camera is close to the gun, so the flash is kept small and dim (no orange wash).
+      const fk = small ? 0.45 : 1;
+      fglow.setX(0, 36 * flashI * fk);
+      fglow.setX(1, 16 * flashI * fk);
+      fglow.setX(2, 7 * flashI * flashI * fk);
       fsize.setX(1, -4.4 * grow);
       fsize.setX(2, -6.0 * grow);
       fpos.needsUpdate = fglow.needsUpdate = fsize.needsUpdate = true;
@@ -705,8 +713,11 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
         bs.setX(1, px * 1.9);
         bp.needsUpdate = bs.needsUpdate = true;
       }
-      // The ribbon: the last RIBBON_M of the arc, from the muzzle at first; it sinks with the spray.
-      const sinks = 1 - smooth(span.splash, splashEnd, f.u);
+      // The ribbon: the last RIBBON_M of the arc, from the muzzle at first. It goes within RIBBON_FADE s
+      // of the splash (real time, from the harbour's clock) and by the `splashEnd` cue at the latest.
+      const sinceSplash = flight.splashAt >= 0 ? f.time - flight.splashAt : -1;
+      const sinks =
+        f.reduced && f.u >= span.splash ? 0 : (1 - smooth(span.splash, splashEnd, f.u)) * (sinceSplash >= 0 ? 1 - smooth(0, RIBBON_FADE, sinceSplash) : 1);
       ribbon.mesh.visible = sBall > 0.0005 && (fired ? g > 0 : f.u > span.fire) && sinks > 0;
       if (ribbon.mesh.visible) {
         const head = sBall;
@@ -736,7 +747,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
         if (flashI > 0.002) {
           lights.uFlashPos.value.copy(muzzle).addScaledVector(axis, 1.2);
           lights.uFlashRange.value = 9;
-          lights.uFlashColor.value.copy(fire.value).multiplyScalar(13 * flashI);
+          lights.uFlashColor.value.copy(fire.value).multiplyScalar((small ? 2.5 : 13) * flashI);
         } else if (fired && tau < LEAD && motion) {
           lights.uFlashPos.value.copy(vent).add(w.set(0, 0.3, 0));
           lights.uFlashRange.value = 1.2;
@@ -765,7 +776,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
 
       // Smoke (the vent's wisp starts with the priming).
       su.uT!.value = fired ? g : -1;
-      su.uFlash!.value = flashI;
+      su.uFlash!.value = flashI * (small ? 0.25 : 1);
       smokeMesh.visible = fired && !pastDwell && g < 13;
 
       for (const m of [beamMat, flashMat, ballMat, fxMat]) {

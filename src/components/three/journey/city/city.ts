@@ -136,11 +136,21 @@ export function withReveal<M extends ShaderMaterial>(material: M, k: number): M 
   if (!material.fragmentShader.includes(axis)) throw new Error('city: unexpected structure shader');
   const out = 'gl_FragColor = vec4(col, 1.0);';
   material.fragmentShader = material.fragmentShader
-    .replace('void main()', 'uniform float uRadial;\nvoid main()')
-    .replace(axis, 'float axis = wp.y - uOrigin.y + uRadial * length(wp.xz - uOrigin.xz);')
+    .replace('void main()', 'uniform float uRadial, uNear;\nvoid main()')
+    .replace(
+      axis,
+      // uNear (metres): what stands within it of the camera dissolves (a screen-space dither), so lone
+      // buildings on the slope under a low camera never read as stray boxes. 0: off.
+      `if (uNear > 0.0) {
+    float keep = smoothstep(uNear * 0.88, uNear, length(wp - cameraPosition));
+    if (keep < 1.0 && keep <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+  }
+  float axis = wp.y - uOrigin.y + uRadial * length(wp.xz - uOrigin.xz);`,
+    )
     // Not yet reached by the draw front: nothing (seen from above, sky-coloured faces would show against the water).
     .replace(out, 'if (drawn <= 0.002 && solid <= 0.002) discard;\n  ' + out);
   material.uniforms.uRadial = { value: k };
+  material.uniforms.uNear = { value: 0 };
   material.needsUpdate = true;
   return material;
 }
@@ -179,6 +189,8 @@ export class CityLayer {
     this.wire = { value: ctx.tokens.wire.clone() };
     mat.uniforms.uWire = this.wire;
     this.material = mat;
+    // Fully built until a stop drives the reveal (the harbour does, from its splash).
+    this.setReveal(new Vector3(), 1e5, 1e5, 1e5);
     const add = (kind: Item['kind'], rec: number[], x: number, z: number) => {
       const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
       let c = this.cells.get(key);
@@ -217,6 +229,17 @@ export class CityLayer {
     u.uDraw!.value = draw;
     u.uScan!.value = scan;
     u.uBuild!.value = build;
+  }
+
+  private lastTick = -1;
+  /**
+   * Once per frame, whichever city stop calls it first (several are loaded at once): builds the cells
+   * within `range` of p, at most `budget` ms.
+   */
+  tick(time: number, p: Vector3, range: number, budget = 4) {
+    if (time === this.lastTick) return;
+    this.lastTick = time;
+    this.update(p, range, budget);
   }
 
   /** Builds the cells within `range` of p, nearest first, spending at most `budget` ms. */

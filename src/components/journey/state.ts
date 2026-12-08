@@ -37,6 +37,32 @@ export interface ShotSample {
   radarZ: number;
 }
 
+/** One sample of journey.traceShot(n, stopId): a stop's approach and dwell. */
+export interface StopSample {
+  u: number;
+  /** Camera to the stop's anchor (m), horizontal and 3D. */
+  dist: number;
+  dist3: number;
+  /** The camera's height above sea level and above the ground under it (m). */
+  y: number;
+  clear: number;
+  /** The camera's step along its own view since the previous sample (m). */
+  forward: number;
+}
+
+/** The summary journey.traceShot(n, stopId) returns. */
+export interface StopTrace {
+  stop: string;
+  from: number;
+  to: number;
+  samples: StopSample[];
+  /** The largest step-to-step increase of the distance to the anchor (m): 0 when it never increases. */
+  worstIncrease: number;
+  at: number | null;
+  minClear: number;
+  pass: boolean;
+}
+
 type Listener = (name: string, detail?: unknown) => void;
 const listeners = new Set<Listener>();
 
@@ -68,7 +94,7 @@ export const journey = {
   /** The visible teaser's text block (CSS px, viewport), set by the scroll controller: scene tags keep clear of it. */
   avoid: null as null | { x0: number; y0: number; x1: number; y1: number },
   /** ?debug, set by the scene: the cannon shot's transition sampled through the camera path and rigs (see JourneyScene). */
-  traceShot: undefined as undefined | ((n?: number) => ShotSample[]),
+  traceShot: undefined as undefined | ((n?: number, stop?: string) => ShotSample[] | StopTrace),
   /** Events between the scene and the page (e.g. 'fired'). */
   emit(name: string, detail?: unknown) {
     for (const l of listeners) l(name, detail);

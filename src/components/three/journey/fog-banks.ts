@@ -24,9 +24,10 @@ const fragment = /* glsl */ `
   }
   // Banks: a few hundred metres across, with ragged edges; thicker low down.
   float bank(vec3 p) {
-    vec2 q = p.xz / 210.0 + uTime * vec2(0.0042, 0.0016);
-    float n = 0.68 * n2(q) + 0.32 * n2(q * 2.7 + vec2(3.1, -1.7) - uTime * vec2(0.0035, 0.0));
-    float cover = smoothstep(0.44, 0.6, n);
+    vec2 q = p.xz / 210.0 + uTime * vec2(0.0075, 0.0028);
+    float n = 0.68 * n2(q) + 0.32 * n2(q * 2.7 + vec2(3.1, -1.7) - uTime * vec2(0.006, 0.0));
+    // Sparse wisps over open water (J3: the water between wide banks read as dark stains).
+    float cover = smoothstep(0.56, 0.8, n);
     float height = 1.0 - smoothstep(${(TOP * 0.25).toFixed(1)}, ${TOP.toFixed(1)}, p.y + (n - 0.5) * 10.0);
     return cover * height;
   }
@@ -58,10 +59,11 @@ const fragment = /* glsl */ `
       prev = next;
     }
     // Capped, so the sweep and the ships always show through as glows and shapes.
-    float k = (1.0 - trans) * 0.8 * uAmount;
-    // Lit grey, like the smoke and the intro's banks: a little brighter than the fog behind it.
-    vec3 fog = mix(uFog, uHaze, 0.55) * 1.3;
-    result = vec4(mix(color.rgb, fog, k), color.a);
+    float k = (1.0 - trans) * 0.6 * uAmount;
+    // Faintly lit grey, like the smoke and the intro's banks. A bank never darkens what lies under
+    // it (over the lit water a darker fog read as stains): it only lifts it towards its own tone.
+    vec3 fog = mix(uFog, uHaze, 0.7) * 1.35;
+    result = vec4(mix(color.rgb, max(color.rgb, fog), k), color.a);
   }`;
 
 export class FogBanks extends Effect {

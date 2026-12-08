@@ -100,7 +100,7 @@ export function withEdges<M extends ShaderMaterial>(material: M, o: { fill: numb
  */
 export function glowMaterial(color: { value: Color }, color2?: { value: Color }) {
   return new ShaderMaterial({
-    uniforms: { uColor: color, uColor2: color2 ?? color, uPixelRatio: { value: 1 }, uGain: { value: 1 }, uHeight: { value: 900 } },
+    uniforms: { uColor: color, uColor2: color2 ?? color, uPixelRatio: { value: 1 }, uGain: { value: 1 }, uHeight: { value: 900 }, uMax: { value: 0.8 } },
     defines: color2 ? { USE_TINT: '' } : {},
     vertexShader: /* glsl */ `
       attribute float aGlow;
@@ -109,7 +109,7 @@ export function glowMaterial(color: { value: Color }, color2?: { value: Color })
       attribute float aTint;
       varying float vTint;
       #endif
-      uniform float uPixelRatio, uHeight;
+      uniform float uPixelRatio, uHeight, uMax;
       varying float vGlow;
       void main() {
         #ifdef USE_TINT
@@ -121,7 +121,8 @@ export function glowMaterial(color: { value: Color }, color2?: { value: Color })
         // aSize > 0: pixels; aSize < 0: metres (perspective).
         float px = aSize > 0.0 ? aSize : -aSize * projectionMatrix[1][1] * 0.5 * uHeight / -mv.z;
         // Capped well under the GPU's point size limit (a sprite clamped there shows a hard rim).
-        gl_PointSize = clamp(px, 0.0, 0.8 * uHeight) * uPixelRatio;
+        // uMax: the largest sprite, as a fraction of the viewport height (default 0.8).
+        gl_PointSize = clamp(px, 0.0, uMax * uHeight) * uPixelRatio;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor, uColor2;
@@ -292,29 +293,43 @@ export function createShockwave(shared: Shared) {
       ...shared,
       uCentre: { value: new Vector3() },
       uRadius: { value: 0 },
+      /** The ring's largest on-screen radius, as a fraction of the viewport's shorter side. */
+      uMaxFrac: { value: 0.3 },
       uI: { value: 0 },
       uFire: { value: new Color() },
     },
     vertexShader: /* glsl */ `
       uniform vec3 uCentre;
-      uniform float uRadius;
+      uniform vec2 uResolution;
+      uniform float uRadius, uMaxFrac;
       varying vec2 vP;
+      varying float vFade;
       void main() {
         vP = position.xy;
         vec4 mv = viewMatrix * vec4(uCentre, 1.0);
-        mv.xy += position.xy * uRadius;
+        // On screen the ring grows to at most uMaxFrac of the viewport's shorter side (a soft
+        // limit), and fades as it saturates and as it nears the camera, so a close camera (phones)
+        // never sees a hard arc sweep across the frame.
+        float depth = max(-mv.z, 0.5);
+        float pxPerM = projectionMatrix[1][1] * 0.5 * uResolution.y / depth;
+        float maxR = uMaxFrac * min(uResolution.x, uResolution.y) / pxPerM;
+        float r = maxR * (1.0 - exp(-uRadius / maxR));
+        vFade = (1.0 - 0.6 * smoothstep(0.6, 0.95, r / maxR)) * (1.0 - smoothstep(0.5, 0.9, uRadius / depth));
+        mv.xy += position.xy * r;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uHaze, uFire;
       uniform float uI;
       varying vec2 vP;
+      varying float vFade;
       void main() {
         float r = length(vP);
         if (r > 1.0 || uI <= 0.0) discard;
-        float edge = exp(-pow((1.0 - r) / 0.035, 2.0)) * smoothstep(1.0, 0.97, r);
-        float inner = smoothstep(0.5, 1.0, r) * 0.06;
-        vec3 col = mix(uHaze * 1.4, uFire, 0.35) * (edge + inner) * uI;
+        // A soft front (no hard rim), falling to zero at the quad's edge.
+        float edge = exp(-pow((0.9 - r) / 0.09, 2.0)) * smoothstep(1.0, 0.86, r);
+        float inner = smoothstep(0.4, 0.9, r) * smoothstep(1.0, 0.86, r) * 0.05;
+        vec3 col = mix(uHaze * 1.4, uFire, 0.35) * (edge + inner) * uI * vFade;
         gl_FragColor = vec4(col, 1.0);
       }`,
     transparent: true,

@@ -1,17 +1,12 @@
 import {
   AdditiveBlending,
   BoxGeometry,
-  CanvasTexture,
   Color,
   Group,
-  InstancedBufferAttribute,
-  InstancedBufferGeometry,
-  LinearFilter,
   MathUtils,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  NormalBlending,
   PlaneGeometry,
   ShaderMaterial,
   Vector3,
@@ -20,11 +15,13 @@ import {
 import { journey, sweepFromUrl } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
-import { CityLayer, withReveal, type CityData } from '../city/city';
+import { withReveal } from '../city/city';
+import type { SharedCity } from '../city/shared';
 import { createSplash, withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
 import { addShip, type ShipBox, type ShipSpec } from './ship';
 import { flight, flightCamera, flightSpan, HERO_GUN, progress, SPLASH } from './shot';
+import { projectBox, TagLayer } from './tags';
 import type { CameraShot, Landmark, LandmarkContext, LandmarkFrame } from './types';
 
 /**
@@ -58,9 +55,6 @@ import type { CameraShot, Landmark, LandmarkContext, LandmarkFrame } from './typ
  * sweep θ degrees past its start, for review.
  */
 
-/** A ship's tag on screen (device px): brackets and label together. */
-type Tag = { i: number; d: number; x0: number; x1: number; y0: number; y1: number };
-
 /** Ships (local metres). Amber: the eligible ones. */
 const SHIPS: (ShipSpec & { amber: boolean })[] = [
   { kind: 'supply', x: -978, z: 68, yaw: -0.4, amber: false }, // berth 17 quay
@@ -86,23 +80,24 @@ const SWEEP_DELAY = 1.6;
 const RING_SPEED = 140;
 /** Seconds from a lock to an eligible ship's flip to MATCH. */
 const MATCH_DELAY = 0.4;
-/** Tags keep this far (CSS px) from the teaser's text block (closer, they are hidden), and start fading out FADE_ZONE further out. */
-const TEASER_GAP = 24;
-const FADE_ZONE = 48;
+/**
+ * During the descent and the impact, city buildings within this many metres of the camera dissolve: the two
+ * lone ones on the south-side slope under the impact camera (OSM ways 199699121 and 199699124, about 110 and
+ * 330 m off); downtown starts about 520 m away. Back to none by the glide's end.
+ */
+const NEAR_FADE = 440;
 /** Reveal: how far the fronts travel (metres along height + distance from the splash). */
 const REVEAL = 1500;
 
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
 
-export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
+export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landmark {
   const { shared, tokens } = ctx;
   const root = new Group();
 
-  // ── The city layer (OSM), revealed from the splash. ──
-  const city = new CityLayer(ctx, data);
-  root.add(city.root);
+  // ── The city layer (OSM, shared with the stops after this one), revealed from the splash. ──
+  const city = shared_.layer;
   const origin = SPLASH.clone();
-  city.setReveal(origin, -1, -1.5, -1.5);
 
   // ── Ships: one mesh, the city's reveal, lifted edges so they read at a distance. ──
   const sb = new Builder();
@@ -159,8 +154,8 @@ export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
         float d = length(p);
         if (d > uR) discard;
         vec3 col = vec3(0.0);
-        // The splash: two rings running out over the water.
-        col += mix(uHaze, uAccent, 0.35) * uRingI * (line(d - uRing, 1.6) + 0.5 * line(d - uRing * 0.62, 1.6));
+        // The splash: two rings running out over the water; the leading one the brighter.
+        col += mix(uHaze, uAccent, 0.45) * uRingI * (1.6 * line(d - uRing, 2.0) + 0.5 * line(d - uRing * 0.62, 1.6));
         if (uI > 0.0) {
           // The sweep turns towards decreasing angle: 'behind' is the angle it has already passed.
           float behind = mod(atan(p.y, p.x) - uAngle, TAU);
@@ -172,10 +167,12 @@ export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
           // The wedge: bright just behind the edge, a long phosphor tail.
           float wedge = trail * (0.5 * exp(-behind / 0.18) + 0.5 * exp(-behind / 0.7));
           float rings = line(mod(d + 50.0, 100.0) - 50.0, 0.7);
+          // The range ring nearest the camera reads a little brighter (radar, not a searchlight).
+          float ringNear = 1.0 + 1.4 * (1.0 - smoothstep(120.0, 420.0, length(vW - cameraPosition)));
           float fade = smoothstep(uR, uR * 0.8, d) * smoothstep(6.0, 30.0, d);
           // Close to the camera the edge would fill the frame: let it fall off.
           float near = smoothstep(50.0, 260.0, length(vW - cameraPosition));
-          col += uAccent * uI * fade * near * (0.9 * edge + 0.075 * wedge + rings * (0.05 + 0.45 * wedge));
+          col += uAccent * uI * fade * near * (0.9 * edge + 0.075 * wedge + rings * (0.08 * ringNear + 0.45 * wedge));
           col += uWire * uI * 0.05 * line(d - uR * 0.985, 0.8);
         }
         if (max(col.r, max(col.g, col.b)) < 0.002) discard;
@@ -214,7 +211,7 @@ export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
   // Brighter than the default: it is seen from a few hundred metres at the impact.
   (splash.water.material as ShaderMaterial).uniforms.uGain!.value = 1.7;
 
-  // ── Acquisition tags: corner brackets and a mono label per ship, in screen space (late layer, unfogged). ──
+  // ── Acquisition tags: corner brackets and a mono label per ship (tags.ts: in screen space, late layer). ──
   const N = SHIPS.length;
   // TRK numbers in the order the ring reaches the ships (nearest first); the last row is MATCH.
   const reach = boxes.map((b) => Math.max(0, Math.hypot(b.centre.x - SPLASH.x, b.centre.z - SPLASH.z) - Math.max(b.half.x, b.half.z)));
@@ -222,156 +219,8 @@ export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
   const trk = new Array<number>(N);
   order.forEach(([, i], k) => (trk[i] = k + 1));
   const labels = [...SHIPS.map((_, i) => `TRK ${String(trk[i]).padStart(2, '0')}`), 'MATCH'];
-  const ROW = 32;
-  const atlas = document.createElement('canvas');
-  atlas.width = 256;
-  atlas.height = ROW * (N + 1);
-  const atlasTex = new CanvasTexture(atlas);
-  atlasTex.minFilter = atlasTex.magFilter = LinearFilter;
-  atlasTex.generateMipmaps = false;
-  const labelW = new Float32Array(N + 1);
-  const drawAtlas = () => {
-    const c = atlas.getContext('2d')!;
-    const family = getComputedStyle(document.documentElement).getPropertyValue('--signal-mono').trim() || 'monospace';
-    c.clearRect(0, 0, atlas.width, atlas.height);
-    c.font = `500 20px ${family}`;
-    c.textBaseline = 'middle';
-    c.fillStyle = '#fff';
-    labels.forEach((t, i) => {
-      // Letter-spaced like the HUD's mono labels.
-      let x = 2;
-      for (const ch of t) {
-        c.fillText(ch, x, i * ROW + ROW / 2);
-        x += c.measureText(ch).width + 2.6;
-      }
-      labelW[i] = x;
-    });
-    tagUniforms.uMatchW.value = labelW[N]!;
-    atlasTex.needsUpdate = true;
-  };
-
-  const quad = new PlaneGeometry(2, 2);
-  const tagGeo = new InstancedBufferGeometry();
-  tagGeo.index = quad.index;
-  tagGeo.setAttribute('position', quad.getAttribute('position'));
-  tagGeo.instanceCount = N;
-  const aRect = new InstancedBufferAttribute(new Float32Array(N * 4), 4);
-  const aState = new InstancedBufferAttribute(new Float32Array(N * 4), 4);
-  const aFx = new InstancedBufferAttribute(new Float32Array(N * 4), 4);
-  tagGeo.setAttribute('aRect', aRect);
-  tagGeo.setAttribute('aState', aState);
-  tagGeo.setAttribute('aFx', aFx);
-  const tagUniforms = {
-    uRes: shared.uResolution,
-    uAccent: shared.uAccent,
-    uWire: shared.uWire,
-    uDpr: { value: 1 },
-    uAtlas: { value: atlasTex },
-    uMatchW: { value: 0 },
-  };
-  drawAtlas();
-  document.fonts?.ready.then(drawAtlas).catch(() => {});
-  const tagVert = (label: boolean) => /* glsl */ `
-    attribute vec4 aRect;   // centre (device px), half size (device px)
-    attribute vec4 aState;  // age since lock (s, <0 not locked), age since MATCH (s, <0 not), TRK label width (atlas px), index
-    attribute vec4 aFx;     // opacity (the teaser fade), sweep ping (0..1)
-    uniform vec2 uRes;
-    uniform float uDpr, uMatchW;
-    varying vec2 vP;
-    varying vec2 vHalf;
-    varying vec4 vState;
-    varying vec4 vFx;
-    varying vec2 vUv;
-    void main() {
-      vState = aState;
-      vFx = aFx;
-      if (aState.x < 0.0 || aFx.x < 0.003) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-      // The lock: brackets close in from 1.5x over a quarter second; a ping pops them a little.
-      float k = 1.0 + 0.5 * exp(-aState.x * 14.0) + 0.1 * aFx.y;
-      vec2 hs = aRect.zw * k + 6.0 * uDpr;
-      vHalf = hs;
-      vec2 px;
-      ${
-        label
-          ? `
-      // The label sits on the bracket's top-left corner, above it.
-      bool match = aState.y >= 0.0;
-      float lw = match ? uMatchW : aState.z;
-      float row = match ? ${N}.0 : aState.w;
-      vec2 size = vec2(lw, 32.0) * 0.5 * uDpr * 0.55;
-      vec2 c = aRect.xy + vec2(-hs.x + size.x, hs.y + size.y + 3.0 * uDpr);
-      px = c + position.xy * size;
-      vUv = vec2((position.x * 0.5 + 0.5) * lw / 256.0, 1.0 - (row + 0.5 - position.y * 0.5) / ${N + 1}.0);`
-          : `
-      px = aRect.xy + position.xy * hs;
-      vP = position.xy * hs;
-      vUv = vec2(0.0);`
-      }
-      gl_Position = vec4(px / uRes * 2.0 - 1.0, 0.0, 1.0);
-    }`;
-  const tagColour = /* glsl */ `
-    float matched = vState.y >= 0.0 ? smoothstep(0.0, 0.08, vState.y) : 0.0;
-    vec3 tint = mix(uWire * 0.62, uAccent * 1.15, matched) * (1.0 + 0.9 * vFx.y);
-    float on = smoothstep(0.0, 0.06, vState.x) * vFx.x;
-    float blink = matched > 0.0 ? 0.82 + 0.18 * step(0.5, fract(vState.y * 1.6)) * (1.0 - step(2.0, vState.y)) : 1.0;
-  `;
-  const bracketMat = new ShaderMaterial({
-    uniforms: tagUniforms,
-    vertexShader: tagVert(false),
-    fragmentShader: /* glsl */ `
-      uniform vec3 uWire, uAccent;
-      uniform float uDpr;
-      varying vec2 vP;
-      varying vec2 vHalf;
-      varying vec4 vState;
-      varying vec4 vFx;
-      void main() {
-        ${tagColour}
-        vec2 q = vHalf - abs(vP);      // distance in from each edge (px)
-        float len = min(12.0 * uDpr, min(vHalf.x, vHalf.y) * 0.45);
-        float w = 1.3 * uDpr;
-        float h = step(q.y, w) * step(q.x, len);
-        float v = step(q.x, w) * step(q.y, len);
-        float a = max(h, v);
-        if (a <= 0.0) discard;
-        gl_FragColor = vec4(tint * blink, on);
-      }`,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    blending: NormalBlending,
-    toneMapped: false,
-  });
-  const labelMat = new ShaderMaterial({
-    uniforms: tagUniforms,
-    vertexShader: tagVert(true),
-    fragmentShader: /* glsl */ `
-      uniform vec3 uWire, uAccent;
-      uniform sampler2D uAtlas;
-      varying vec4 vState;
-      varying vec4 vFx;
-      varying vec2 vUv;
-      void main() {
-        ${tagColour}
-        // Types on after the brackets lock, and again as it flips to MATCH.
-        float shown = smoothstep(0.12, 0.3, vState.x) * (vState.y >= 0.0 ? smoothstep(0.0, 0.12, vState.y) : 1.0) * vFx.x;
-        float a = texture2D(uAtlas, vUv).a * shown;
-        if (a < 0.02) discard;
-        gl_FragColor = vec4(tint * blink, a);
-      }`,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    blending: NormalBlending,
-    toneMapped: false,
-  });
-  const brackets = late(new Mesh(tagGeo, bracketMat));
-  const tagLabels = late(new Mesh(tagGeo, labelMat));
-  for (const m of [brackets, tagLabels]) {
-    m.frustumCulled = false;
-    m.renderOrder = 20;
-    root.add(m);
-  }
+  const tags = new TagLayer(shared, N, labels);
+  for (const m of tags.meshes) root.add(m);
 
   // ── Picks: the amber ships, once locked. ──
   const PICK_OFF = 31;
@@ -400,11 +249,12 @@ export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
   /** Seconds after the splash at which the ring reaches each ship (its near edge). */
   const lockT = reach.map((r) => Math.max(0, r - 3) / RING_SPEED);
   const st = { splashAt: -1, hover: 0 };
-  /** Which ships' tags were placed last frame (for the overlap test's grace), and each tag's opacity. */
-  const shown = SHIPS.map(() => false);
-  const alpha = SHIPS.map(() => 0);
-  const corner = new Vector3();
   const m4 = new Matrix4();
+  /** Each ship's tag box corners: the hull and the house (not the mast), so the brackets hug the ship. */
+  const shipCorners = boxes.map((b) => {
+    const top = b.half.y * 0.66;
+    return Array.from({ length: 8 }, (_, k) => new Vector3(k & 1 ? b.half.x : -b.half.x, k & 2 ? top : 0, k & 4 ? b.half.z : -b.half.z));
+  });
   const accent = new Color();
   /** The route's camera at the arrival (the dwell's start), per framing: where the glide from the splash ends. */
   const arrivals = new Map<boolean, CameraShot>();
@@ -428,8 +278,14 @@ export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
     if (f.u < span.splash) return -1;
     if (freeze !== undefined) return SWEEP_DELAY + (MathUtils.degToRad(freeze) / (Math.PI * 2)) * SWEEP_PERIOD;
     if (f.reduced) return SWEEP_DELAY + (STILL_SWEEP / 360) * SWEEP_PERIOD;
-    if (st.splashAt < 0) st.splashAt = f.time;
+    if (st.splashAt < 0) st.splashAt = flight.splashAt = f.time;
     return f.time - st.splashAt;
+  };
+
+  /** Seconds since ship i flipped to MATCH (-1: not), at lock time tl. */
+  const matchAgeOf = (i: number, splashed: boolean, tl: number) => {
+    const age = splashed && tl >= lockT[i]! ? tl - lockT[i]! : -1;
+    return SHIPS[i]!.amber && age >= MATCH_DELAY ? age - MATCH_DELAY : -1;
   };
 
   return {
@@ -462,13 +318,15 @@ export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
     update(f) {
       const visible = f.u >= f.entry.start - 1 || f.dwell > 0;
       // Build the city near the splash ahead of time (a few ms a frame), then near the camera.
-      city.update(visible ? f.camera.position : SPLASH, 1700, f.reduced ? 50 : small ? 2.5 : 4);
-      // Under reduced motion frames come on demand: ask for more until the city is built.
-      if (f.reduced && city.pending()) journey.invalidate();
+      shared_.frame(f, SPLASH, small ? 2.5 : 4);
       // Above the splash cue (wherever the camera is, even far back up the route), every lock is
       // cleared: the chain plays again on the next pass, and after a jump.
       const splashCue = span.splash;
-      if (f.u < splashCue) st.splashAt = -1;
+      if (f.u < splashCue) st.splashAt = flight.splashAt = -1;
+      // The descent and the impact: lone buildings right under the low camera dissolve; they come back
+      // in over the glide up to the arrival.
+      const nearOn = f.u >= span.fire && f.u < arrive && !f.reduced;
+      city.material.uniforms.uNear!.value = nearOn ? NEAR_FADE * (1 - smooth(cue(f, 'splashEnd'), arrive, f.u)) : 0;
       root.visible = visible;
       if (!visible) return;
       const motion = !f.reduced;
@@ -507,29 +365,15 @@ export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
       radarMat.uniforms.uAngle!.value = SWEEP_A0 - swept;
       radarMat.uniforms.uI!.value = ts > 0 ? (motion ? smooth(0, 0.5, ts) : 1) : 0;
 
-      // ── Tags: lock as the ring reaches each ship; brackets around its projected box. ──
-      // Brackets never overlap another ship's: where two ships overlap on screen, the amber one
-      // (or else the nearer one) keeps its tag and the other's is hidden, recomputed every frame.
-      // Nor do they come within TEASER_GAP of the teaser's text: those fade out.
+      // ── Tags: lock as the ring reaches each ship; brackets around its projected hull. ──
+      // Where two ships' tags overlap, the amber one (or else the nearer) keeps its tag; tags keep
+      // clear of the teaser and the frame's edges (tags.ts).
       const cam = f.camera as PerspectiveCamera;
       cam.updateMatrixWorld();
       const res = shared.uResolution.value;
-      const dpr = f.pixelRatio;
-      tagUniforms.uDpr.value = dpr;
       // Frozen states (reduced motion, ?sweep=) show every lock settled.
       const frozen = !motion || freeze !== undefined;
       const tl = frozen && splashed ? Math.max(t, 6) : t;
-      const avoid = journey.avoid;
-      /** Whether a tag's box comes within `gap` (CSS px) of the teaser block (device px from the bottom, like the tags). */
-      const within = (t: Tag, gap: number) => {
-        if (!avoid) return false;
-        const g = gap * dpr;
-        return t.x0 < avoid.x1 * dpr + g && avoid.x0 * dpr - g < t.x1 && t.y0 < res.y - avoid.y0 * dpr + g && res.y - avoid.y1 * dpr - g < t.y1;
-      };
-      const cands: Tag[] = [];
-      /** Near the teaser: fading out (FADE_ZONE), or hidden outright (TEASER_GAP). */
-      const near = SHIPS.map(() => false);
-      const touching = SHIPS.map(() => false);
       boxes.forEach((b, i) => {
         const age = splashed && tl >= lockT[i]! ? tl - lockT[i]! : -1;
         const matchAge = SHIPS[i]!.amber && age >= MATCH_DELAY ? age - MATCH_DELAY : -1;
@@ -539,96 +383,39 @@ export function createHarbour(ctx: LandmarkContext, data: CityData): Landmark {
           const since = (MathUtils.euclideanModulo(swept - sweepAt[i]!, Math.PI * 2) / (Math.PI * 2)) * SWEEP_PERIOD;
           if (t - since >= lockT[i]!) ping = frozen ? 0 : Math.exp(-since / 0.35);
         }
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        let behind = false;
         m4.makeRotationY(b.yaw).setPosition(b.centre.x, 0, b.centre.z);
-        for (let k = 0; k < 8; k++) {
-          corner.set(k & 1 ? b.half.x : -b.half.x, k & 2 ? b.half.y : 0, k & 4 ? b.half.z : -b.half.z).applyMatrix4(m4);
-          corner.applyMatrix4(cam.matrixWorldInverse);
-          if (corner.z > -1) behind = true;
-          corner.applyMatrix4(cam.projectionMatrix);
-          const x = (corner.x * 0.5 + 0.5) * res.x;
-          const y = (corner.y * 0.5 + 0.5) * res.y;
-          minX = Math.min(minX, x);
-          maxX = Math.max(maxX, x);
-          minY = Math.min(minY, y);
-          maxY = Math.max(maxY, y);
-        }
-        const hx = Math.max(6, (maxX - minX) / 2);
-        const hy = Math.max(6, (maxY - minY) / 2);
-        aRect.setXYZW(i, (minX + maxX) / 2, (minY + maxY) / 2, hx, hy);
-        aState.setXYZW(i, -1, matchAge, labelW[i]!, i);
-        aFx.setY(i, ping);
-        if (behind || age < 0 || f.dwell >= 1) return;
-        // The brackets' box and the label's (device px), as the vertex shader places them (at the
-        // lock's full 1.5x and the label's wider MATCH width, so nothing grows into the teaser).
-        const bx = hx * 1.5 + 6 * dpr;
-        const by = hy * 1.5 + 6 * dpr;
-        const cx = (minX + maxX) / 2;
-        const cy = (minY + maxY) / 2;
-        const lw = Math.max(labelW[i]!, SHIPS[i]!.amber ? labelW[N]! : 0);
-        const tag = {
-          i,
-          d: b.centre.distanceTo(cam.position),
-          x0: cx - bx,
-          x1: Math.max(cx + bx, cx - bx + lw * dpr * 0.55 + 8 * dpr),
-          y0: cy - by,
-          y1: cy + by + 22 * dpr,
-        };
-        aState.setX(i, age);
-        near[i] = within(tag, TEASER_GAP + FADE_ZONE);
-        touching[i] = within(tag, TEASER_GAP);
-        cands.push(tag);
+        const pb = projectBox(shipCorners[i]!, cam, res, m4);
+        tags.set(i, {
+          ...pb,
+          age: f.dwell >= 1 ? -1 : age,
+          altAge: matchAge,
+          row: i,
+          altRow: N,
+          ping,
+          hidden: pb.behind,
+          priority: SHIPS[i]!.amber ? 1 : 0,
+          distance: b.centre.distanceTo(cam.position),
+        });
       });
-      // Amber first, then nearer; a tag that would overlap one already placed is left out. A tag
-      // shown last frame gets a few pixels of grace, so one at the edge of an overlap doesn't flicker.
-      cands.sort((a, b) => Number(SHIPS[b.i]!.amber) - Number(SHIPS[a.i]!.amber) || a.d - b.d);
-      const placed: Tag[] = [];
-      for (const c of cands) {
-        if (near[c.i]) {
-          shown[c.i] = false;
-          continue;
-        }
-        const m = (shown[c.i] ? -3 : 3) * dpr;
-        const hit = placed.some((p) => c.x0 - m < p.x1 && p.x0 < c.x1 + m && c.y0 - m < p.y1 && p.y0 < c.y1 + m);
-        shown[c.i] = !hit;
-        if (!hit) placed.push(c);
+      tags.end(f.dt, f.pixelRatio, frozen);
+      for (const p of picks) {
+        const i = p.userData.ship as number;
+        p.layers.set(tags.visible(i) && matchAgeOf(i, splashed, tl) >= 0 ? 0 : PICK_OFF);
       }
-      // Each tag fades in and out over 0.15 s (at once under reduced motion); a tag nearing the teaser
-      // fades out, one within TEASER_GAP of it or overlapping another is hidden at once.
-      const fade = frozen ? 1 : 1 - Math.exp(-f.dt / 0.15);
-      for (let i = 0; i < N; i++) {
-        const isCand = cands.some((c) => c.i === i);
-        if (!isCand) shown[i] = false;
-        const goal = shown[i] ? 1 : 0;
-        if (!isCand || touching[i] || (!shown[i] && !near[i])) alpha[i] = goal;
-        else alpha[i] = alpha[i]! + (goal - alpha[i]!) * fade;
-        aFx.setX(i, alpha[i]!);
-        const pick = picks.find((p) => p.userData.ship === i);
-        if (pick) pick.layers.set(shown[i] && aState.getY(i) >= 0 ? 0 : PICK_OFF);
-      }
-      aRect.needsUpdate = aState.needsUpdate = aFx.needsUpdate = true;
-      // ?debug: each drawn tag's box (CSS px from the top left, as tested above) and opacity, for review.
+      // ?debug: each drawn tag's box (CSS px from the top left, as tested) and opacity, for review.
       if (journey.traceShot) {
         (journey as unknown as { __locks: unknown }).__locks = SHIPS.map((x, i) => ({ trk: trk[i], amber: x.amber, lock: lockT[i], match: x.amber ? lockT[i]! + MATCH_DELAY : null }));
-        (journey as unknown as { __tags: unknown }).__tags = cands
-          .filter((c) => alpha[c.i]! > 0.005)
-          .map((c) => ({ i: c.i, label: aState.getY(c.i) >= 0 ? 'MATCH' : labels[c.i], alpha: alpha[c.i], x0: c.x0 / dpr, x1: c.x1 / dpr, y0: (res.y - c.y1) / dpr, y1: (res.y - c.y0) / dpr }));
+        (journey as unknown as { __tags: unknown }).__tags = tags.boxes;
+        (journey as unknown as { __edge: unknown }).__edge = tags.edgeHidden.map((i) => labels[i]);
       }
     },
     dispose() {
-      unlate(brackets);
       unlate(splash.water);
       unlate(splash.mist);
       splash.dispose();
-      unlate(tagLabels);
-      city.dispose();
-      for (const x of [shipGeo, radarGeo, quad, tagGeo, pickGeo]) x.dispose();
-      for (const m of [shipMat, radarMat, bracketMat, labelMat, pickMat]) m.dispose();
-      atlasTex.dispose();
+      tags.dispose();
+      for (const x of [shipGeo, radarGeo, pickGeo]) x.dispose();
+      for (const m of [shipMat, radarMat, pickMat]) m.dispose();
     },
   };
 }
