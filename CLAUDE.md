@@ -3,7 +3,7 @@
 ## Context
 - Ziad: CS grad (Memorial University of Newfoundland), applying for junior software and AI roles. AWS Certified Solutions Architect. Strongest in Python, Django, REST APIs, LLM integration and AWS.
 - The homepage is a scroll journey through St. John's, in the dark Signal look of the lab (`/lab/signal/` at 3a9dfb4): Cabot Tower (intro) → Queen's Battery (Flame Frontier) → Harbour (Tender Radar) → Port terminal (AWS OCR pipeline) → Jellybean Row (JobDone) → George Street, a passing moment (Playlist Migrator) → Memorial University (CAIR internship, BSc, AWS certification) → the night sky, a passing moment (Satellite Launch dashboard) → back to Cabot Tower (contact). `/list/` holds everything as one plain document.
-  - **J1 (built):** the engine, stop 0 (intro) and stop 1 (Queen's Battery). **J2 (built):** stop 2 (the harbour: the shot lands, the OSM city layer, generic ships, the radar sweep), then a temporary end marker at the port. **J3–J4** add the remaining stops as route data and landmark modules.
+  - **J1 (built):** the engine, stop 0 (intro) and stop 1 (Queen's Battery). **J2 (built):** stop 2 (the harbour: the shot lands, the OSM city layer, generic ships, the radar sweep), then a temporary end marker at the port. **J2b (built):** one continuous shot from the battery to the harbour, the splash spray, windows on the city, fog banks on the water, the chapter dots. **J3–J4** add the remaining stops as route data and landmark modules.
   - **Never** open on the name, put dark scrims or backdrops behind text (the only exception is the lab's soft radial gradient behind phone beat text), or put a band behind the top bar.
 - Live today: the old static site at https://znahamama.github.io/Website-Portfolio/, served from `main`. It stays live until the `rebuild` branch is merged. The old site's source is in `legacy/`.
 
@@ -36,10 +36,10 @@ src/content.config.ts   collection schemas (Zod, strict)
 src/content/            content entries (single source of truth), see Content below
 src/assets/projects/    project images, one folder per slug (Astro optimizes them)
 src/journey/route.ts    the journey as data: stops, real positions, camera shots, every scroll length (vh)
-src/components/journey/ the journey's page side: top bar, beats, teaser, chapter panel, map, boot, scroll, state (no three.js)
+src/components/journey/ the journey's page side: top bar, beats, teaser, chapter panel, map, chapter dots, boot, scroll, state (no three.js)
 src/components/ui/      Astro UI for the case-study pages (no three.js)
 src/components/three/   R3F scenes; three.js is only imported here
-  journey/              the journey scene: camera, terrain worker + LOD tiles, fog bank, late pass, landmarks/<id>.ts
+  journey/              the journey scene: camera, terrain worker + LOD tiles, fog bank (dialogs), fog banks (on the water), late pass, landmarks/<id>.ts
     city/               the city layer (OSM buildings, tanks, piers): shared by every stop in the city
   signal/               the lab (/lab/signal/); the journey imports from it but never edits it
 src/layouts/            page layouts (BaseLayout imports global.css)
@@ -51,7 +51,7 @@ public/models/          glTF/GLB models fetched at runtime
 public/media/           static images/video fetched by URL (fallbacks, MP4/WebM, posters)
 public/journey/         terrain-core.png (= the lab's heightmap), terrain-outer.png, terrain.json, still.webp, city/<region>.json (OSM)
 scripts/                dev scripts (content-todo.mjs; signal-terrain.mjs, `--region journey` regenerates public/journey/; osm-city.mjs, `--region downtown` regenerates public/journey/city/)
-screenshots/            review screenshots (j1/, j1b/, j2/; the lab baseline in j1/baseline/)
+screenshots/            review screenshots (j1/, j1b/, j2/, j2b/; the lab baseline in j1/baseline/)
 legacy/                 old site. Source material only, never built or imported
 .github/workflows/      GitHub Pages deploy
 ```
@@ -63,8 +63,13 @@ legacy/                 old site. Source material only, never built or imported
   - Adding a stop: set its entry to `status: 'built'` with an `approach`, a `dwell` (shots, marks, `land`) and a `panel` framing; write `src/components/three/journey/landmarks/<id>.ts` (a `LandmarkFactory`) and register it in `landmarks/index.ts`; add a branch to `ChapterPanel.astro` only for a new content kind (experience, contact). Engine, scroll, terrain LOD, map, list and `?stop=` pick it up.
   - The scene is imported only after a WebGL2 context exists and the page is idle; terrain geometry is built in a worker. Pause the loop when hidden; `frameloop="demand"` under reduced motion.
   - **City layer:** OSM data © OpenStreetMap contributors (ODbL), credited in the end marker and on `/list/`. Heights come from `height`, then `building:levels`, else an estimate by type (`HEIGHTS` in `scripts/osm-city.mjs`); most downtown buildings have no height tag. Cells are built near the camera, time-sliced. A stop in the city loads the region with `loadCity()` and drives the layer's reveal.
-  - **Late layer:** soft effects that write no depth (smoke, tags) go on `LATE_LAYER` via `late()` (`late-pass.ts`). They are drawn after the depth-based harbour fog, which would otherwise fog them as if they stood at whatever lies behind them.
-  - Review aids: `?stop=N`, `?p=0..1`, `?debug` (stats, stop jumps, pacing, `window.journey`), `?accent=`, `?motion=on`, `?fire=τ` (freezes a firing τ s after its trigger; negative holds before it), `?sweep=θ` (freezes the harbour's radar sweep θ° past its start).
+  - **Late layer:** soft effects that write no depth (smoke, spray, tags) go on `LATE_LAYER` via `late()` (`late-pass.ts`). They are drawn after the depth-based harbour fog and the fog banks, which would otherwise fog them as if they stood at whatever lies behind them.
+  - **The cannon shot (stop 1 → stop 2)** is one ball (`landmarks/shot.ts`). Scrolling past stop 1's `fire` cue fires it (a click on the gun fires it sooner): it clears the muzzle on its own (`LEAD_M`) and then waits there for scroll. `fire`→`clear` (stop 1) covers only the first `CLEAR_M` metres, so the launch, the gun and its smoke stay in frame; then scroll accelerates it to stop 2's `splash` cue, and back. From `fire` to `splash` the camera is `flightCamera()`: locked on the ball (held just below the centre, horizon in the upper third, glow 14–24 px at 1440), coming in low from the east-south-east for the impact. A distance guard makes its distance to the splash non-increasing by construction. From `splash` to the arrival the harbour's rig glides it only forward and up to stop 2's first shot; the spray plays over `splash`→`splashEnd`. Never give either landmark a second ball or a time-driven flight. Check it with `journey.traceShot()` under `?debug`: distance (non-increasing), the ball on screen (size, NDC, in frame), the glide's forward step and rise, and the radar centre's view depth.
+  - **Harbour radar:** the splash rings lock each ship as they reach it (TRK, numbered in lock order; the eligible ones flip to MATCH 0.4 s later; all within 4 s), then the sweep re-pings locked ships. Scrolling back above `splash` clears every lock, so the chain replays (also after `?p=` and map jumps). Tags keep `TEASER_GAP` (24 px) clear of the teaser's text block (`journey.avoid`, from `scroll.ts`): hidden within it, fading out from 48 px further.
+  - **RANGE:** during the shot the bottom-left HUD reads the ball's horizontal distance to the splash (`rangeAt()`, from the real muzzle and splash positions; the scene emits `range`).
+  - **Fog banks:** low fog on the water (`fog-banks.ts`, composited after the lab's harbour fog), amount from `banks` keys in route.ts segments (none before the first key).
+  - **City windows:** `CityLayer.setWindows(which, { lit, gain })` sets each building's lit fraction and brightness (by OSM id or index); the default is a sparse, varied base. J3's Jellybean Row lights its row with it.
+  - Review aids: `?stop=N`, `?p=0..1`, `?debug` (stats, stop jumps, pacing, `window.journey`, `journey.traceShot()`), `?accent=`, `?motion=on`, `?fire=τ` (freezes a firing τ s after its trigger, firing on arrival; negative holds before it), `?sweep=θ` (freezes the harbour's radar sweep θ° past its start).
   - `/lab/signal/` stays exactly as it is (lab files untouched; compare with `screenshots/j1/baseline/`).
 - `legacy/` is excluded from TypeScript (`tsconfig.json`) and from Tailwind scanning (`@source not` in `global.css`). Don't import from it. Copy what you need into `src/` or `public/`.
 

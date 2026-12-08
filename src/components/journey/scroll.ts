@@ -19,9 +19,30 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
     at: Number(el.dataset.at),
     hold: Number(el.dataset.hold ?? 16),
     inner: el.querySelector<HTMLElement>('.beat-inner')!,
+    teaser: el.dataset.teaser !== undefined,
   }));
   const texts = document.querySelectorAll<HTMLElement>('[data-progress-text]');
+  // The chapter dots (ProgressDots.astro): passed, current, ahead.
+  const dots = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-dot]'), (el) => ({
+    el,
+    start: el.dataset.start === undefined ? Infinity : Number(el.dataset.start),
+    end: el.dataset.end === undefined ? Infinity : Number(el.dataset.end),
+  }));
+  const dotsNum = document.querySelector<HTMLElement>('[data-dots-num]');
+  const setDots = (u: number) => {
+    let num = '';
+    for (const d of dots) {
+      const passed = u >= d.end;
+      const here = !passed && u >= d.start;
+      d.el.classList.toggle('passed', passed);
+      d.el.classList.toggle('here', here);
+      if (here) num = d.el.dataset.num ?? '';
+    }
+    if (dotsNum) dotsNum.textContent = num;
+  };
+  for (const d of dots) d.el.addEventListener('click', () => d.el.dataset.jump && journey.jumpTo(Number(d.el.dataset.jump)));
   const root = document.documentElement;
+  const range = document.createRange();
   const max = () => Math.max(1, root.scrollHeight - innerHeight);
   let current: TimelineEntry | undefined;
 
@@ -33,19 +54,40 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
     root.classList.toggle('scrolled', scrollY > 8);
     const pct = String(Math.round(journey.progress * 100)).padStart(3, '0');
     for (const t of texts) t.textContent = pct;
-    if (smooth) {
+    // The visible teaser's text block, for the scene's tags to keep clear of (journey.avoid).
+    let avoid: typeof journey.avoid = null;
+    for (const { at, hold, inner, teaser } of marks) {
       // The lab's fade, in vh: fully visible within ±hold, gone 68 vh further out.
-      for (const { at, hold, inner } of marks) {
-        const offset = at - u;
-        const fade = Math.min(1, Math.max(0, (Math.abs(offset) - hold) / 68));
+      const offset = at - u;
+      const fade = Math.min(1, Math.max(0, (Math.abs(offset) - hold) / 68));
+      if (smooth) {
         inner.style.opacity = String(1 - fade * fade);
         inner.style.transform = 'translateY(' + Math.sign(offset) * fade * 28 + 'px)';
       }
+      if (teaser && !avoid && fade < 0.98) {
+        // Label, title, line and OPEN: the union of their text (block elements run the column's full width).
+        let x0 = Infinity;
+        let y0 = Infinity;
+        let x1 = -Infinity;
+        let y1 = -Infinity;
+        for (const c of Array.from(inner.children)) {
+          range.selectNodeContents(c);
+          const r = range.getBoundingClientRect();
+          if (!r.width || !r.height) continue;
+          x0 = Math.min(x0, r.left);
+          y0 = Math.min(y0, r.top);
+          x1 = Math.max(x1, r.right);
+          y1 = Math.max(y1, r.bottom);
+        }
+        if (x1 > x0 && y1 > 0 && y0 < innerHeight) avoid = { x0, y0, x1, y1 };
+      }
     }
+    journey.avoid = avoid;
     const e = entryAt(journey.timeline, u);
     if (e !== current) {
       current = e;
       onEntry(e);
+      setDots(u);
     }
     journey.invalidate();
   };
@@ -92,6 +134,7 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
   };
 
   report();
+  setDots(journey.u);
   window.addEventListener('scroll', report, { passive: true });
   window.addEventListener('resize', report);
   return {

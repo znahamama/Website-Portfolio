@@ -136,6 +136,30 @@ a { color: inherit; }
 .transmission--bar { display: inline; }
 .transmission--hud { display: none; }
 .place .coords { margin-left: 0.75rem; }
+.range { margin-left: 1.5rem; opacity: 0; transition: opacity 300ms var(--signal-ease); }
+.range.on { opacity: 1; }
+.range [data-range-value] { color: var(--signal-paper); font-variant-numeric: tabular-nums; }
+/* Chapter dots (bottom right): filled behind, accent here, empty ahead. */
+.hud--br { bottom: 1.25rem; right: clamp(1.25rem, 6vw, 6rem); }
+.dots { display: flex; align-items: center; gap: 0.6rem; transition: opacity 400ms var(--signal-ease); }
+.dots ol { display: flex; margin: 0; padding: 0; list-style: none; }
+.dots button {
+  all: unset; pointer-events: auto; cursor: pointer; display: grid; place-items: center;
+  width: 1.125rem; height: 1.125rem;
+}
+.dots button::before {
+  content: ''; width: 0.375rem; height: 0.375rem; border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--signal-dim) 80%, transparent);
+  transition: background 300ms var(--signal-ease), border-color 300ms var(--signal-ease);
+}
+.dots button.passed::before { background: var(--signal-muted); border-color: var(--signal-muted); }
+.dots button.here::before { background: var(--signal-accent); border-color: var(--signal-accent); }
+.dots button:hover:not(:disabled)::before { border-color: var(--signal-paper); }
+.dots button:disabled { cursor: default; }
+.dots button:disabled::before { border-color: color-mix(in srgb, var(--signal-dim) 45%, transparent); }
+.dots-num { min-width: 1.4em; text-align: right; color: var(--signal-paper); }
+.dialog-open .dots { opacity: 0; }
+.dialog-open .dots button { pointer-events: none; }
 
 .beat--end { justify-content: flex-end; padding-bottom: 3.75rem; }
 .credits { max-width: 60ch; line-height: 1.6; text-transform: none; letter-spacing: 0.02em; font-size: 0.6875rem; }
@@ -241,7 +265,10 @@ html:not(.scene-live) .hud-dialog { background: var(--signal-fog); }
   .topbar nav { gap: 1rem; }
   .transmission--bar, .place { display: none; }
   .transmission--hud { display: inline; }
+  .range { position: absolute; left: 0; bottom: 1.65rem; margin-left: 0; white-space: nowrap; } /* one line above TRANSMISSION */
   .dialog-open .hud--bl { opacity: 0; } /* under the sheet */
+  .hud--br { bottom: 2.9rem; } /* one line above the TRANSMISSION readout */
+  .dots-num { display: none; }
   .hud-dialog { inset: 28vh 0 0 0; width: auto; border-width: 1px 0 0; }
   .map-dialog { inset: 4.25rem 0 0 0; width: auto; max-height: none; }
   .map-dialog .dialog-body { max-height: none; }

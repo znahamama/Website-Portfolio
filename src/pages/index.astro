@@ -12,6 +12,7 @@ import Teaser from '../components/journey/Teaser.astro';
 import ChapterPanel from '../components/journey/ChapterPanel.astro';
 import RouteMap from '../components/journey/RouteMap.astro';
 import HudPlace from '../components/journey/HudPlace.astro';
+import ProgressDots from '../components/journey/ProgressDots.astro';
 import EndMarker from '../components/journey/EndMarker.astro';
 import { getContent } from '../lib/content';
 import { pacing, timeline } from '../journey/route';
@@ -37,6 +38,7 @@ const projectStops = t.entries.flatMap((te) => {
   <JourneyStage timeline={t} />
   <TopBar mode="home" />
   <HudPlace timeline={t} />
+  <ProgressDots timeline={t} />
 
   <main class="story" id="content" style={`height: calc(${t.total + 100} * 1vh)`}>
     <IntroBeats entry={tower} coord={coord} />

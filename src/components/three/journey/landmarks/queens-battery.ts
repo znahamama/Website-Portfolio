@@ -16,9 +16,9 @@ import {
 import { fireFromUrl } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
-import { createShockwave, createSmoke, glowMaterial, withEdges, withLights } from '../effects';
+import { createDust, createRibbon, createShockwave, createSmoke, glowMaterial, withEdges, withLights } from '../effects';
 import { late, unlate } from '../late-pass';
-import { FLIGHT, SPLASH, trajectory } from './shot';
+import { ballPx, flight, flightCamera, flightSpan, progress, setMuzzle, SPLASH, trajectory } from './shot';
 import type { CameraShot, Landmark, LandmarkContext, LandmarkFrame } from './types';
 
 /**
@@ -43,13 +43,15 @@ import type { CameraShot, Landmark, LandmarkContext, LandmarkFrame } from './typ
  * harbour) and the camera settles at eye level behind it. The battery draws itself
  * in as the beam nears (wire, scan, stone).
  *
- * Firing (time-driven, about 3 s, once per arrival and on every click of the gun):
- * the ember at the vent flares, then the muzzle flash lights the parapet, the gun
- * and the ground, a shockwave ring pushes through the fog, the smoke burst rolls
+ * Firing (once per arrival: when scroll passes the dwell's `fire` cue, after the
+ * teaser, or sooner on a click of the gun; the blast itself is time-driven, about
+ * 3 s): the ember at the vent flares, then the muzzle flash lights the parapet, the
+ * gun and the ground, a shockwave ring pushes through the fog, the smoke burst rolls
  * out and drifts inland, embers fall, the gun recoils along its slide, the camera
- * shakes, then turns to follow the shot over the Narrows towards the harbour,
- * leaving a dotted trajectory. Under reduced motion: one still frame of the smoke
- * and the trajectory.
+ * shakes and turns onto the ball, and dust kicks off the platform. The ball is the
+ * journey's one shot (shot.ts): it clears the muzzle and waits there for scroll, which
+ * carries it, and the camera behind it, down to the harbour, a glowing ribbon tapering
+ * behind it. Under reduced motion: one still frame of the smoke.
  */
 const FORT: [number, number][] = [
   [47.5685494, -52.6862371],
@@ -70,6 +72,10 @@ const CANNONS: [number, number][] = [
 const HERO = 5;
 /** Seconds: the vent burns this long before the gun goes off (the flight, landing point and arc are in shot.ts). */
 const LEAD = 0.25;
+/** Seconds after the shot for the ball's own lead (out of the bore, shot.ts LEAD_M) to run out. */
+const LEAD_T = 0.45;
+/** The ribbon behind the ball (metres of arc). */
+const RIBBON_M = 260;
 /** Under reduced motion: the one moment shown (seconds after the shot). */
 const STILL = 0.7;
 /** Tones (× the stone token): monochrome, as the tower. Below 0.62 the shader draws no stone courses. */
@@ -257,6 +263,8 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
     }
   });
   b.matrix.identity();
+  // The shot leaves this muzzle (the harbour reads it for its camera and splash).
+  setMuzzle(muzzle);
 
   const geo = b.geometry();
   const gunsGeo = bg.geometry();
@@ -360,35 +368,40 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   fx.renderOrder = 5;
   root.add(fx);
 
-  // ── The shot: flash, ball, trajectory, shockwave, smoke. ──
+  // ── The shot: flash, ball, ribbon, shockwave, smoke, dust. ──
   const traj = (s: number, out = new Vector3()) => trajectory(muzzle, s, out);
-  const DOTS = 220;
-  const trailGeo = new BufferGeometry();
-  {
-    const p = new Float32Array(DOTS * 3);
-    const v = new Vector3();
-    for (let i = 0; i < DOTS; i++) traj((i + 1) / DOTS, v).toArray(p, i * 3);
-    trailGeo.setAttribute('position', new BufferAttribute(p, 3));
-    trailGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(DOTS), 1));
-    trailGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(DOTS).fill(2.6), 1));
-  }
-  const trailMat = glowMaterial(shared.uAccent);
-  const trail = new Points(trailGeo, trailMat);
-  trail.frustumCulled = false;
-  // Over the smoke, so the trajectory always reads.
-  trail.renderOrder = 8;
-  root.add(trail);
+  // The ribbon: a continuous glowing trail behind the ball (late layer: unfogged, over the smoke).
+  const ribbon = createRibbon(shared, 72, fire, shared.uAccent);
+  ribbon.mesh.renderOrder = 8;
+  root.add(late(ribbon.mesh));
 
-  // Flash: a hot core at the muzzle and two lobes along the bore; then the ball.
+  // Flash: a hot core at the muzzle and two lobes along the bore.
   const flashGeo = new BufferGeometry();
-  flashGeo.setAttribute('position', new BufferAttribute(new Float32Array(12), 3));
-  flashGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(4), 1));
-  flashGeo.setAttribute('aSize', new BufferAttribute(new Float32Array([-1.4, -3.2, -4.4, 5.5]), 1));
+  flashGeo.setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
+  flashGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array(3), 1));
+  flashGeo.setAttribute('aSize', new BufferAttribute(new Float32Array([-2.2, -4.4, -6.0]), 1));
   const flashMat = glowMaterial(fire);
   const flash = new Points(flashGeo, flashMat);
   flash.frustumCulled = false;
-  flash.renderOrder = 8;
-  root.add(flash);
+  // Late, over the smoke it lights (drawn first, it would vanish behind the burst).
+  flash.renderOrder = 9;
+  root.add(late(flash));
+
+  // The ball: a white-hot ember core and an amber halo, held to a readable size on screen (late layer).
+  const ballGeo = new BufferGeometry();
+  ballGeo.setAttribute('position', new BufferAttribute(new Float32Array(6), 3));
+  ballGeo.setAttribute('aGlow', new BufferAttribute(new Float32Array([18, 1.4]), 1));
+  ballGeo.setAttribute('aSize', new BufferAttribute(new Float32Array([16, 40]), 1));
+  const ballMat = glowMaterial(fire);
+  const ball = new Points(ballGeo, ballMat);
+  ball.frustumCulled = false;
+  ball.renderOrder = 9;
+  root.add(late(ball));
+
+  // Dust off the platform, in front of the carriage.
+  const dust = createDust(shared, 14);
+  const dustAt = new Vector3(muzzle.x, floor + 0.1, muzzle.z).addScaledVector(axis.clone().setY(0).normalize(), -1.4);
+  root.add(late(dust.mesh));
 
   const shock = createShockwave(shared);
   shock.material.uniforms.uFire = fire;
@@ -419,6 +432,15 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   const side = new Vector3();
   const up = new Vector3(0, 1, 0);
   const chase = { pos: new Vector3(), target: new Vector3() };
+  const fwd = new Vector3();
+  const span = flightSpan(ctx.timeline);
+  /** The route's camera at the `fire` cue, per framing: where the shot's rig starts. */
+  const starts = new Map<boolean, CameraShot>();
+  const startOf = (portrait: boolean) => {
+    let s = starts.get(portrait);
+    if (!s) starts.set(portrait, (s = ctx.shotAt(span.fire, portrait)));
+    return s;
+  };
 
   /** Scroll cues (absolute vh), from route.ts. */
   const cue = (f: LandmarkFrame, k: string) => {
@@ -452,6 +474,15 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
     st.emitted = false;
     readFire();
   };
+  /** The ball's own lead (0..sLead): out of the bore after the shot, then it waits for scroll; none under reduced motion. */
+  const leadOf = (f: LandmarkFrame, g: number, fired: boolean) => {
+    if (!fired || g < 0 || f.reduced) return 0;
+    const k = MathUtils.clamp(g / LEAD_T, 0, 1);
+    // Fast out of the muzzle, slowing to a stop.
+    return flight.sLead * (1 - (1 - k) ** 3);
+  };
+  /** The harbour's `splashEnd` cue: the ribbon sinks with the spray. */
+  const splashEnd = ctx.timeline.entries.find((e) => e.entry.id === 'harbour')?.cues.splashEnd ?? span.splash + 28;
 
   return {
     root,
@@ -475,43 +506,36 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
         cam.target.lerp(chase.target, wc);
         cam.fov = MathUtils.lerp(cam.fov, portrait ? 54 : 50, wc);
       }
+      if (!f.active) return;
+      // The shot: from the `fire` cue the shot's rig has the camera (it only ever closes on the
+      // splash); fired sooner by a click, the camera turns onto the ball where it stands.
+      const sBall = progress(span, f.u);
+      if (f.u >= span.fire || sBall > 0) flightCamera(muzzle, sBall, startOf(portrait), (f.camera as PerspectiveCamera).aspect, cam);
       const tau = tauOf(f);
       const g = tau - LEAD;
-      if (f.reduced || g < 0 || tau >= 99 || !f.active) return;
-      // Follow the shot: turn towards the ball, rise a little, hold; scrolling on hands back to the route.
-      const wScroll = 1 - smooth(f.entry.land + 30, f.entry.dwellStart + 220, f.u);
-      const wf = smooth(0.3, 1.5, g) * wScroll;
-      if (wf > 0) {
-        traj(Math.min(g / FLIGHT, 1), v);
-        const dist = cam.target.distanceTo(cam.pos);
-        w.copy(cam.target).sub(cam.pos).normalize();
-        v.sub(cam.pos).normalize();
-        // Rise and step back a little so the arc clears the parapet; pan only part of the way.
-        cam.pos.addScaledVector(tan.copy(w).setY(0).normalize(), -1.6 * wf);
-        cam.pos.y += 3.2 * wf;
-        w.lerp(v, 0.62 * wf).normalize();
-        cam.target.copy(cam.pos).addScaledVector(w, dist);
-      }
-      // A small shake as the gun goes off.
+      if (f.reduced || g < 0 || tau >= 99) return;
+      // A small shake as the gun goes off (the aim only: the camera itself never moves back).
       if (g < 0.7) {
         const amp = Math.exp(-g / 0.13);
         const dist = cam.target.distanceTo(cam.pos);
-        const ang = dist * Math.tan(MathUtils.degToRad(0.35)) * amp;
-        cam.pos.x += Math.sin(g * 83) * 0.06 * amp;
-        cam.pos.y += Math.sin(g * 71 + 1) * 0.06 * amp;
-        cam.pos.z += Math.sin(g * 97 + 2) * 0.06 * amp;
+        const ang = dist * Math.tan(MathUtils.degToRad(0.4)) * amp;
+        cam.target.z += Math.sin(g * 97 + 2) * ang;
         cam.target.x += Math.sin(g * 61 + 3) * ang;
         cam.target.y += Math.sin(g * 89 + 4) * ang;
       }
     },
     onPick(f) {
-      fireNow(f.time);
+      // Once per arrival: the shot is already on its way after that.
+      if (st.fired < 0) fireNow(f.time);
     },
     update(f) {
       const a = f.approach;
-      // Re-arm whenever the visitor is outside the dwell (before or after it), so it fires on every arrival.
-      if (f.dwell <= 0 || f.dwell >= 1) st.armed = true;
-      if (f.dwell <= 0) st.fired = -1;
+      // Re-arm when the visitor leaves the dwell backwards (it fires on every arrival). Going on to the
+      // harbour and coming back does not: the ball is out there, and firing again would replay it.
+      if (f.dwell <= 0) {
+        st.armed = true;
+        st.fired = -1;
+      }
       const h = headAt(f);
       const travelling = h > 0 && f.dwell <= 0;
       // Hidden until the beam is on its way (unbuilt faces take the sky's colour).
@@ -537,8 +561,8 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
       accent.copy(shared.uAccent.value);
       wire.value.copy(tokens.wire).lerp(accent, st.hover * 0.85);
 
-      // Fire once per arrival, when the camera has settled.
-      if (f.settled && st.armed) fireNow(f.time);
+      // Fire once per arrival, when scroll passes the `fire` cue (?fire= review: on arrival).
+      if (st.armed && (freeze !== undefined ? f.settled : f.u >= span.fire && f.dwell > 0 && f.dwell < 1)) fireNow(f.time);
       const pastDwell = f.dwell >= 1;
       const tau = tauOf(f);
       const g = tau - LEAD; // seconds since the shot
@@ -647,29 +671,72 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
       fx.visible = h > 0;
 
       // ── Flash, ball, flash light. ──
-      const flashI = fired && g >= 0 && motion ? Math.exp(-g * 14) : 0;
+      const flashI = fired && g >= 0 && motion ? Math.exp(-g * 12) : 0;
       const fpos = flashGeo.getAttribute('position') as BufferAttribute;
       const fglow = flashGeo.getAttribute('aGlow') as BufferAttribute;
       const fsize = flashGeo.getAttribute('aSize') as BufferAttribute;
       const grow = 1 + 3 * Math.max(0, g);
-      v.copy(muzzle).addScaledVector(axis, 0.35).toArray(fpos.array, 0);
-      v.copy(muzzle).addScaledVector(axis, 1.9 * grow).toArray(fpos.array, 3);
-      v.copy(muzzle).addScaledVector(axis, 4.2 * grow).toArray(fpos.array, 6);
-      const sBall = fired && g >= 0 ? MathUtils.clamp(g / FLIGHT, 0, 1) : 0;
-      traj(sBall, v).toArray(fpos.array, 9);
-      fglow.setX(0, 30 * flashI);
+      v.copy(muzzle).addScaledVector(axis, 0.4).toArray(fpos.array, 0);
+      v.copy(muzzle).addScaledVector(axis, 2.2 * grow).toArray(fpos.array, 3);
+      v.copy(muzzle).addScaledVector(axis, 5.0 * grow).toArray(fpos.array, 6);
+      fglow.setX(0, 36 * flashI);
       fglow.setX(1, 16 * flashI);
       fglow.setX(2, 7 * flashI * flashI);
-      fsize.setX(1, -3.2 * grow);
-      fsize.setX(2, -4.4 * grow);
-      fglow.setX(3, fired && g > 0 && sBall < 1 && motion ? 6 : 0);
+      fsize.setX(1, -4.4 * grow);
+      fsize.setX(2, -6.0 * grow);
       fpos.needsUpdate = fglow.needsUpdate = fsize.needsUpdate = true;
-      flash.visible = fired && g >= 0;
+      flash.visible = flashI > 0.002;
+
+      // The ball: the journey's one shot (shot.ts): out of the bore on its own, then scroll.
+      flight.lead = leadOf(f, g, fired);
+      const sBall = progress(span, f.u);
+      const ballOn = sBall > 0.0005 && sBall < 1 && (fired ? g > 0 : f.u > span.fire);
+      ball.visible = ballOn;
+      if (ballOn) {
+        const bp = ballGeo.getAttribute('position') as BufferAttribute;
+        const bs = ballGeo.getAttribute('aSize') as BufferAttribute;
+        traj(sBall, v);
+        v.toArray(bp.array, 0);
+        v.toArray(bp.array, 3);
+        const cam = f.camera as PerspectiveCamera;
+        const H = (cam.userData as { height?: number }).height ?? 900;
+        const px = ballPx(v.distanceTo(cam.position), cam.fov, H, H * cam.aspect);
+        bs.setX(0, px);
+        bs.setX(1, px * 1.9);
+        bp.needsUpdate = bs.needsUpdate = true;
+      }
+      // The ribbon: the last RIBBON_M of the arc, from the muzzle at first; it sinks with the spray.
+      const sinks = 1 - smooth(span.splash, splashEnd, f.u);
+      ribbon.mesh.visible = sBall > 0.0005 && (fired ? g > 0 : f.u > span.fire) && sinks > 0;
+      if (ribbon.mesh.visible) {
+        const head = sBall;
+        let tail = Math.max(0, head - RIBBON_M / flight.length);
+        // Only the part in front of the camera (a strip through the camera plane would break up):
+        // the arc moves away from a chasing camera, so the cut is found by bisection.
+        const cam = f.camera as PerspectiveCamera;
+        cam.getWorldDirection(fwd);
+        const ahead = (x: number) => traj(x, v).sub(cam.position).dot(fwd) > 1.5;
+        if (!ahead(head)) ribbon.mesh.visible = false;
+        else if (!ahead(tail)) {
+          let lo = tail;
+          let hi = head;
+          for (let i = 0; i < 14; i++) {
+            const mid = (lo + hi) / 2;
+            if (ahead(mid)) hi = mid;
+            else lo = mid;
+          }
+          tail = hi;
+        }
+        ribbon.setPoints((k, out) => traj(MathUtils.lerp(tail, head, k), out));
+        const H = (f.camera as { userData: { height?: number } }).userData.height ?? 900;
+        ribbon.material.uniforms.uWidth!.value = 0.45 * ballPx(30, 48, H, H * (f.camera as PerspectiveCamera).aspect) * f.pixelRatio;
+        ribbon.material.uniforms.uGain!.value = sinks;
+      }
       if (f.active) {
         if (flashI > 0.002) {
-          lights.uFlashPos.value.copy(muzzle).addScaledVector(axis, 1.0);
-          lights.uFlashRange.value = 5;
-          lights.uFlashColor.value.copy(fire.value).multiplyScalar(8 * flashI);
+          lights.uFlashPos.value.copy(muzzle).addScaledVector(axis, 1.2);
+          lights.uFlashRange.value = 9;
+          lights.uFlashColor.value.copy(fire.value).multiplyScalar(13 * flashI);
         } else if (fired && tau < LEAD && motion) {
           lights.uFlashPos.value.copy(vent).add(w.set(0, 0.3, 0));
           lights.uFlashRange.value = 1.2;
@@ -689,35 +756,29 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
         shock.material.uniforms.uI!.value = 1.1 * Math.exp(-g * 3.2) * smooth(0.02, 0.08, g);
       }
 
-      // Recoil: back along the slide, then a slow run-out.
-      const recoil = motion && fired && g >= 0 ? 0.9 * (g < 0.08 ? g / 0.08 : 1 - smooth(0.9, 3.6, g)) : 0;
+      // Recoil: the gun and its carriage kick back along the slide, then a slow run-out.
+      const recoil = motion && fired && g >= 0 ? 1.2 * (g < 0.06 ? Math.sin((g / 0.06) * Math.PI * 0.5) : 1 - smooth(0.9, 3.6, g)) : 0;
       gun.position.copy(recoilDir).multiplyScalar(recoil);
 
-      // Trajectory: dots appear behind the ball and stay.
-      const tg = trailGeo.getAttribute('aGlow') as BufferAttribute;
-      const drawn = !fired ? (tau >= 99 ? 1 : 0) : f.reduced || pastDwell ? 1 : sBall;
-      for (let i = 0; i < DOTS; i++) {
-        const s = (i + 1) / DOTS;
-        const on = s <= drawn ? 1 : 0;
-        tg.setX(i, on * (0.9 + 0.4 * (i % 3 === 0 ? 1 : 0)) * (i % 2 === 0 ? 1 : 0.35));
-      }
-      tg.needsUpdate = true;
-      trail.visible = drawn > 0;
+      // Dust off the platform (the blast pushes it out ahead of the gun).
+      dust.set(motion && fired && !pastDwell ? g : -1, dustAt, w.copy(axis).setY(0).normalize());
 
       // Smoke (the vent's wisp starts with the priming).
       su.uT!.value = fired ? g : -1;
       su.uFlash!.value = flashI;
       smokeMesh.visible = fired && !pastDwell && g < 13;
 
-      for (const m of [beamMat, trailMat, flashMat, fxMat]) {
+      for (const m of [beamMat, flashMat, ballMat, fxMat]) {
         m.uniforms.uPixelRatio!.value = f.pixelRatio;
         m.uniforms.uHeight!.value = (f.camera as { userData: { height?: number } }).userData.height ?? 900;
       }
     },
     dispose() {
-      unlate(smokeMesh);
-      for (const x of [geo, gunsGeo, fireGeo, pickGeo, beamGeo, fxGeo, trailGeo, flashGeo, shock.geometry, smoke.geometry, smoke.quad]) x.dispose();
-      for (const m of [mat, gunMat, pickMat, beamMat, fxMat, trailMat, flashMat, shock.material, smoke.material]) m.dispose();
+      for (const o of [smokeMesh, ribbon.mesh, ball, flash, dust.mesh]) unlate(o);
+      ribbon.dispose();
+      dust.dispose();
+      for (const x of [geo, gunsGeo, fireGeo, pickGeo, beamGeo, fxGeo, flashGeo, ballGeo, shock.geometry, smoke.geometry, smoke.quad]) x.dispose();
+      for (const m of [mat, gunMat, pickMat, beamMat, fxMat, flashMat, ballMat, shock.material, smoke.material]) m.dispose();
     },
   };
 }

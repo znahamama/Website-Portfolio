@@ -1,8 +1,13 @@
 import {
   AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
   Color,
+  DoubleSide,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  MathUtils,
+  Mesh,
   NormalBlending,
   PlaneGeometry,
   ShaderMaterial,
@@ -115,7 +120,8 @@ export function glowMaterial(color: { value: Color }, color2?: { value: Color })
         gl_Position = projectionMatrix * mv;
         // aSize > 0: pixels; aSize < 0: metres (perspective).
         float px = aSize > 0.0 ? aSize : -aSize * projectionMatrix[1][1] * 0.5 * uHeight / -mv.z;
-        gl_PointSize = max(px, 0.0) * uPixelRatio;
+        // Capped well under the GPU's point size limit (a sprite clamped there shows a hard rim).
+        gl_PointSize = clamp(px, 0.0, 0.8 * uHeight) * uPixelRatio;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor, uColor2;
@@ -207,7 +213,7 @@ export function createSmoke(shared: Shared, count: number, seed = 7) {
       uniform float uT, uLead;
       uniform vec3 uMuzzle, uVent, uAxis, uWind;
       varying vec2 vUv;
-      varying float vAge, vSeed, vVent;
+      varying float vAge, vSeed, vVent, vNear;
       void main() {
         float age = uT + aVent * uLead - aDelay;
         vAge = age;
@@ -234,13 +240,15 @@ export function createSmoke(shared: Shared, count: number, seed = 7) {
         float spin = aSeed * 6.2832 + age * 0.2 * (aSeed - 0.5);
         vec2 q = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * position.xy;
         mv.xy += q * size;
+        // A puff the camera is inside or right behind would fill the frame: fade it out close up.
+        vNear = smoothstep(1.0 + 0.4 * size, 3.0 + 1.2 * size, -mv.z);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uFog, uHaze, uWire, uFire;
       uniform float uFlash;
       varying vec2 vUv;
-      varying float vAge, vSeed, vVent;
+      varying float vAge, vSeed, vVent, vNear;
       float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float n2(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -255,7 +263,7 @@ export function createSmoke(shared: Shared, count: number, seed = 7) {
         float puff = smoothstep(1.0, 0.2, r + (n - 0.5) * 0.6) * smoothstep(1.0, 0.72, r);
         // Dense at first, thinning as it swells, gone into the fog by about 12 s.
         float life = smoothstep(0.0, 0.05, vAge) * (1.0 - smoothstep(0.8, 7.5, vAge)) / (1.0 + 0.5 * vAge);
-        float a = puff * life * (vVent > 0.5 ? 0.3 : 0.7);
+        float a = puff * life * (vVent > 0.5 ? 0.3 : 0.7) * vNear;
         if (a < 0.004) discard;
         // Dense grey as it leaves the bore, then grey-white as it rolls out and thins into the fog.
         float pale = smoothstep(0.1, 1.2, vAge);
@@ -315,4 +323,379 @@ export function createShockwave(shared: Shared) {
     toneMapped: false,
   });
   return { geometry: geo, material: mat };
+}
+
+/**
+ * A splash: water thrown up where something hits the surface, all motion in the
+ * shader from one clock (uT, seconds since the impact; < 0 hides it).
+ *  - streaks: fast jets up from the impact, each drawn from its position a moment
+ *    ago to now, so it stretches along its velocity and thins as it slows;
+ *  - crown: droplets leaving in a ring at 30–60°, arcing up and falling back,
+ *    gone where they meet the water;
+ *  - mist: a few large, dim, soft sprites that rise slowly, drift with the wind
+ *    and fade (normal blending, the haze colour).
+ * Two meshes (additive water, normal mist), both for the late layer (they write
+ * no depth). Physical scale: metres and seconds.
+ */
+export function createSplash(shared: Shared, o: { streaks: number; crown: number; mist: number; seed?: number }) {
+  let seed = o.seed ?? 23;
+  const rand = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
+  const quad = new PlaneGeometry(2, 2);
+
+  // Water: streaks (kind 0) and the crown (kind 1).
+  const nWater = o.streaks + o.crown;
+  const vel = new Float32Array(nWater * 3);
+  const info = new Float32Array(nWater * 4); // kind, delay (s), width (m), tail (s)
+  for (let i = 0; i < nWater; i++) {
+    const a = rand() * Math.PI * 2;
+    if (i < o.streaks) {
+      // Near-vertical jets, the tallest in the middle.
+      const up = 10 + 12 * rand() ** 1.5;
+      const out = 0.4 + 2.4 * rand();
+      vel.set([Math.cos(a) * out, up, Math.sin(a) * out], i * 3);
+      info.set([0, rand() * 0.12, 0.22 + 0.3 * rand(), 0.16 + 0.1 * rand()], i * 4);
+    } else {
+      const el = MathUtils.degToRad(30 + 30 * rand());
+      const speed = 7 + 7 * rand();
+      vel.set([Math.cos(a) * Math.cos(el) * speed, Math.sin(el) * speed, Math.sin(a) * Math.cos(el) * speed], i * 3);
+      info.set([1, 0.04 + rand() * 0.1, 0.16 + 0.16 * rand(), 0.05 + 0.03 * rand()], i * 4);
+    }
+  }
+  const waterGeo = new InstancedBufferGeometry();
+  waterGeo.index = quad.index;
+  waterGeo.setAttribute('position', quad.getAttribute('position'));
+  waterGeo.setAttribute('aVel', new InstancedBufferAttribute(vel, 3));
+  waterGeo.setAttribute('aInfo', new InstancedBufferAttribute(info, 4));
+  waterGeo.instanceCount = nWater;
+  const common = {
+    uOrigin: { value: new Vector3() },
+    uT: { value: -1 },
+    uRes: shared.uResolution,
+  };
+  const water = new ShaderMaterial({
+    uniforms: { ...common, uWire: shared.uWire, uHaze: shared.uHaze, uGain: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute vec3 aVel;
+      attribute vec4 aInfo;
+      uniform vec3 uOrigin;
+      uniform float uT;
+      uniform vec2 uRes;
+      varying vec2 vQ;
+      varying float vA;
+      const float G = 9.8;
+      vec3 at(float t) { return uOrigin + aVel * t + vec3(0.0, -0.5 * G * t * t, 0.0); }
+      void main() {
+        float t = uT - aInfo.y;
+        // Streaks die as they slow at the top of their rise; droplets where they meet the water.
+        float rise = aVel.y / G;
+        float life = aInfo.x < 0.5 ? rise * 1.25 : 2.0 * rise;
+        vec3 head = at(t);
+        if (t <= 0.0 || t >= life || head.y < uOrigin.y - 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        vec3 tail = at(max(0.0, t - aInfo.w));
+        vec4 h = projectionMatrix * viewMatrix * vec4(head, 1.0);
+        vec4 b = projectionMatrix * viewMatrix * vec4(tail, 1.0);
+        if (h.w <= 0.1 || b.w <= 0.1) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        vec2 hs = h.xy / h.w * uRes * 0.5;
+        vec2 bs = b.xy / b.w * uRes * 0.5;
+        vec2 d = hs - bs;
+        float L = length(d);
+        vec2 dir = L > 1e-3 ? d / L : vec2(0.0, 1.0);
+        vec2 n = vec2(-dir.y, dir.x);
+        // Width: metres in perspective, at least about a pixel (fainter then, not thinner).
+        float wpx = aInfo.z * projectionMatrix[1][1] * 0.5 * uRes.y / h.w;
+        float w = max(wpx, 1.2);
+        float k = position.x * 0.5 + 0.5;
+        // Tapered: full width at the head, a thread at the tail.
+        vec2 p = mix(bs, hs + dir * w * 0.5, k) + n * position.y * w * 0.5 * mix(0.25, 1.0, k);
+        gl_Position = vec4(p / (uRes * 0.5) * h.w, h.z, h.w);
+        vQ = position.xy;
+        float age = t / life;
+        vA = (wpx / w) * (aInfo.x < 0.5 ? (1.0 - age * age) * smoothstep(0.0, 0.05, t) : (1.0 - age) * 0.9);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uWire, uHaze;
+      uniform float uGain;
+      varying vec2 vQ;
+      varying float vA;
+      void main() {
+        // Brightest at the head, soft across.
+        float across = 1.0 - vQ.y * vQ.y;
+        float along = smoothstep(-1.0, 0.6, vQ.x) * (0.35 + 0.65 * smoothstep(-0.2, 0.9, vQ.x));
+        float a = across * along * vA;
+        if (a <= 0.003) discard;
+        vec3 col = mix(uHaze, uWire, 0.7) * 1.5;
+        gl_FragColor = vec4(col * a * uGain, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    toneMapped: false,
+  });
+
+  // Mist.
+  const mvec = new Float32Array(o.mist * 4); // dir x, dir z, delay, size
+  for (let i = 0; i < o.mist; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = rand();
+    mvec.set([Math.cos(a) * (0.3 + r), Math.sin(a) * (0.3 + r), 0.1 + 0.6 * rand(), 0.4 + 0.6 * rand()], i * 4);
+  }
+  const mistGeo = new InstancedBufferGeometry();
+  mistGeo.index = quad.index;
+  mistGeo.setAttribute('position', quad.getAttribute('position'));
+  mistGeo.setAttribute('aMist', new InstancedBufferAttribute(mvec, 4));
+  mistGeo.instanceCount = o.mist;
+  const mist = new ShaderMaterial({
+    uniforms: { ...common, uFog: shared.uFog, uHaze: shared.uHaze, uWind: { value: new Vector3(1.6, 0, 0.6) }, uLife: { value: 4.5 } },
+    vertexShader: /* glsl */ `
+      attribute vec4 aMist;
+      uniform vec3 uOrigin, uWind;
+      uniform float uT, uLife;
+      uniform vec2 uRes;
+      varying vec2 vQ;
+      varying float vA;
+      varying vec2 vSeed;
+      void main() {
+        vSeed = aMist.xy * 7.0 + aMist.w * 3.0;
+        float t = uT - aMist.z;
+        if (t <= 0.0 || t >= uLife) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        // Spreads out of the impact, rises, slows; the wind takes it.
+        float spread = 1.0 - exp(-t * 1.4);
+        vec3 c = uOrigin + vec3(aMist.x, 0.0, aMist.y) * 12.0 * spread + vec3(0.0, 1.5 + 6.0 * spread * aMist.w, 0.0) + uWind * t;
+        float size = aMist.w * (2.5 + 5.5 * spread);
+        vec4 h = projectionMatrix * viewMatrix * vec4(c, 1.0);
+        vec2 px = vec2(projectionMatrix[0][0], projectionMatrix[1][1]) * size;
+        gl_Position = h + vec4(position.xy * px, 0.0, 0.0);
+        vQ = position.xy;
+        vA = smoothstep(0.0, 0.5, t) * (1.0 - smoothstep(uLife * 0.35, uLife, t));
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uFog, uHaze;
+      varying vec2 vQ;
+      varying float vA;
+      varying vec2 vSeed;
+      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y);
+      }
+      void main() {
+        float r = dot(vQ, vQ);
+        if (r > 1.0) discard;
+        // Wisps, not discs: the sprite broken up by a little noise of its own.
+        float wisp = 0.45 + 0.55 * n2(vQ * 2.3 + vSeed) * n2(vQ * 4.7 - vSeed);
+        float a = exp(-r * 3.0) * (1.0 - r) * wisp * vA * 0.22;
+        gl_FragColor = vec4(mix(uFog, uHaze, 0.6) * 1.2, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: NormalBlending,
+    toneMapped: false,
+  });
+
+  const waterMesh = new Mesh(waterGeo, water);
+  const mistMesh = new Mesh(mistGeo, mist);
+  for (const m of [waterMesh, mistMesh]) m.frustumCulled = false;
+  waterMesh.renderOrder = 8;
+  mistMesh.renderOrder = 7;
+  return {
+    water: waterMesh,
+    mist: mistMesh,
+    /** Seconds since the impact (< 0: hidden), at a point on the water. */
+    set(t: number, origin: Vector3) {
+      water.uniforms.uT!.value = t;
+      mist.uniforms.uT!.value = t;
+      water.uniforms.uOrigin!.value.copy(origin);
+      mist.uniforms.uOrigin!.value.copy(origin);
+      const on = t >= 0 && t < 6;
+      waterMesh.visible = mistMesh.visible = on;
+    },
+    dispose() {
+      quad.dispose();
+      waterGeo.dispose();
+      mistGeo.dispose();
+      water.dispose();
+      mist.dispose();
+    },
+  };
+}
+
+/**
+ * A glowing ribbon along a polyline (the cannon ball's trail): one continuous strip,
+ * extruded in screen space so it keeps at least a pixel of width at any distance,
+ * tapered from `uWidth` (device px) at the head to a thread at the tail, and
+ * fading towards the tail. Points are written by the caller (setPoints), head last.
+ * Additive and unfogged: for the late layer.
+ */
+export function createRibbon(shared: Shared, n: number, color: { value: Color }, color2: { value: Color }) {
+  const geo = new BufferGeometry();
+  const pos = new Float32Array(n * 2 * 3);
+  const next = new Float32Array(n * 2 * 3);
+  const k = new Float32Array(n * 2);
+  const side = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    k[i * 2] = k[i * 2 + 1] = i / (n - 1);
+    side[i * 2] = -1;
+    side[i * 2 + 1] = 1;
+  }
+  const index: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const a = i * 2;
+    index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  geo.setIndex(index);
+  const aPos = new BufferAttribute(pos, 3);
+  const aNext = new BufferAttribute(next, 3);
+  geo.setAttribute('position', aPos);
+  geo.setAttribute('aNext', aNext);
+  geo.setAttribute('aK', new BufferAttribute(k, 1));
+  geo.setAttribute('aSide', new BufferAttribute(side, 1));
+  const mat = new ShaderMaterial({
+    uniforms: { uRes: shared.uResolution, uWidth: { value: 8 }, uColor: color, uColor2: color2, uGain: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute vec3 aNext;
+      attribute float aK, aSide;
+      uniform vec2 uRes;
+      uniform float uWidth;
+      varying float vK, vSide, vA;
+      void main() {
+        vK = aK;
+        vSide = aSide;
+        vec4 c = projectionMatrix * viewMatrix * vec4(position, 1.0);
+        vec4 m = projectionMatrix * viewMatrix * vec4(aNext, 1.0);
+        if (c.w <= 0.05 || m.w <= 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; return; }
+        vec2 cs = c.xy / c.w * uRes * 0.5;
+        vec2 ms = m.xy / m.w * uRes * 0.5;
+        vec2 d = ms - cs;
+        float L = length(d);
+        vec2 dir = L > 1e-4 ? d / L : vec2(1.0, 0.0);
+        vec2 nrm = vec2(-dir.y, dir.x);
+        float w = uWidth * mix(0.1, 1.0, pow(aK, 1.6));
+        float wd = max(w, 1.4);
+        vA = w / wd;
+        vec2 p = cs + nrm * aSide * wd * 0.5;
+        gl_Position = vec4(p / (uRes * 0.5) * c.w, c.z, c.w);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor, uColor2;
+      uniform float uGain;
+      varying float vK, vSide, vA;
+      void main() {
+        float across = exp(-vSide * vSide * 2.6) * (1.0 - vSide * vSide);
+        float along = pow(vK, 1.7);
+        float a = across * along * vA * uGain;
+        if (a <= 0.003) discard;
+        // Hot near the ball, the accent's glow along the tail.
+        vec3 col = mix(uColor2 * 0.9, uColor * 2.2, smoothstep(0.75, 1.0, vK));
+        gl_FragColor = vec4(col * a, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    toneMapped: false,
+    // The strip's winding on screen follows its direction: draw both faces.
+    side: DoubleSide,
+  });
+  const mesh = new Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  return {
+    mesh,
+    material: mat,
+    /** Writes the ribbon's points (tail first, head last) from a sampler over 0..1. */
+    setPoints(at: (k: number, out: Vector3) => Vector3) {
+      const v = new Vector3();
+      const w = new Vector3();
+      for (let i = 0; i < n; i++) {
+        at(i / (n - 1), v);
+        // The neighbour towards the head (the head's own: towards the tail; only the line matters).
+        at(i < n - 1 ? (i + 1) / (n - 1) : (i - 1) / (n - 1), w);
+        for (const j of [i * 2, i * 2 + 1]) {
+          v.toArray(pos, j * 3);
+          w.toArray(next, j * 3);
+        }
+      }
+      aPos.needsUpdate = aNext.needsUpdate = true;
+    },
+    dispose() {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+/**
+ * Dust kicked off the ground by the blast: a few dim, soft sprites that spread low
+ * and fast from a point, rise a little and settle into the fog in under two
+ * seconds. Normal blending, the haze colour; for the late layer. uT: seconds since
+ * the blast (< 0 hides it).
+ */
+export function createDust(shared: Shared, count: number, seed = 41) {
+  let s = seed;
+  const rand = () => ((s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296);
+  const quad = new PlaneGeometry(2, 2);
+  const v = new Float32Array(count * 4); // dir x, dir z, delay, seed
+  for (let i = 0; i < count; i++) {
+    const a = rand() * Math.PI * 2;
+    v.set([Math.cos(a), Math.sin(a), rand() * 0.06, rand()], i * 4);
+  }
+  const geo = new InstancedBufferGeometry();
+  geo.index = quad.index;
+  geo.setAttribute('position', quad.getAttribute('position'));
+  geo.setAttribute('aDust', new InstancedBufferAttribute(v, 4));
+  geo.instanceCount = count;
+  const mat = new ShaderMaterial({
+    uniforms: { uFog: shared.uFog, uHaze: shared.uHaze, uOrigin: { value: new Vector3() }, uPush: { value: new Vector3() }, uT: { value: -1 } },
+    vertexShader: /* glsl */ `
+      attribute vec4 aDust;
+      uniform vec3 uOrigin, uPush;
+      uniform float uT;
+      varying vec2 vQ;
+      varying float vA, vSeed;
+      void main() {
+        vSeed = aDust.w;
+        float t = uT - aDust.z;
+        if (t <= 0.0 || t >= 1.9) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        float spread = 1.0 - exp(-t * 4.0);
+        vec3 dir = vec3(aDust.x, 0.0, aDust.y);
+        // Pushed out mostly ahead of the gun (the blast), and back under the carriage (the recoil).
+        float push = 0.5 + 0.5 * max(0.0, dot(dir, uPush));
+        vec3 c = uOrigin + dir * (0.4 + 3.2 * spread * push * (0.6 + 0.6 * aDust.w)) + vec3(0.0, 0.15 + 0.7 * spread * aDust.w, 0.0);
+        float size = 0.35 + 1.3 * spread * (0.6 + 0.5 * aDust.w);
+        vec4 h = projectionMatrix * viewMatrix * vec4(c, 1.0);
+        gl_Position = h + vec4(position.xy * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) * size, 0.0, 0.0);
+        vQ = position.xy;
+        vA = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.5, 1.9, t));
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uFog, uHaze;
+      varying vec2 vQ;
+      varying float vA, vSeed;
+      void main() {
+        float r = dot(vQ, vQ);
+        if (r > 1.0) discard;
+        float a = exp(-r * 3.0) * (1.0 - r) * vA * (0.22 + 0.12 * vSeed);
+        gl_FragColor = vec4(mix(uFog, uHaze, 0.75) * 1.1, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: NormalBlending,
+    toneMapped: false,
+  });
+  const mesh = new Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 6;
+  return {
+    mesh,
+    set(t: number, origin: Vector3, push: Vector3) {
+      mat.uniforms.uT!.value = t;
+      mat.uniforms.uOrigin!.value.copy(origin);
+      mat.uniforms.uPush!.value.copy(push);
+      mesh.visible = t >= 0 && t < 2;
+    },
+    dispose() {
+      quad.dispose();
+      geo.dispose();
+      mat.dispose();
+    },
+  };
 }

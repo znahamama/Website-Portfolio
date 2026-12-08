@@ -61,6 +61,8 @@ export interface Segment {
   shots: Shot[];
   /** Fog density keys [vh from segment start, density]; eased like the lab's FOG track. */
   fog?: readonly (readonly [number, number])[];
+  /** Low fog banks on the water (fog-banks.ts), keys [vh from segment start, 0..1]; none before the first key. */
+  banks?: readonly (readonly [number, number])[];
   /** Named text marks within the segment (beats, teaser, end marker). */
   marks?: Record<string, Mark>;
   /** Named scroll cues for the scene (vh from segment start): e.g. when a beam leaves, when the camera chases it. */
@@ -237,14 +239,14 @@ export const ROUTE: Entry[] = [
           fov: 40,
           mobile: { pos: [-17.2, 2.35, -5.1], target: [-20.2, 2.9, 8.9], fov: 44 },
         },
-        // Low behind the gun, looking out along the trajectory towards the harbour (the shot's way;
-        // the landing point is in landmarks/shot.ts).
+        // Held until the gun goes off at the `fire` cue; from there the shot's rig (landmarks/shot.ts)
+        // takes the camera from this pose down the arc to the splash, only ever closer to it.
         {
-          at: 220,
-          pos: [-13.5, 3.2, -4.2],
-          target: [-93, 9, 38],
-          fov: 42,
-          mobile: { pos: [-12.5, 4.2, -6.4], target: [-92, 6, 36], fov: 46 },
+          at: 165,
+          pos: [-17.6, 1.85, -2.6],
+          target: [-19.1, 0.8, 9.3],
+          fov: 40,
+          mobile: { pos: [-17.1, 2.35, -4.9], target: [-20.3, 2.9, 8.9], fov: 44 },
         },
       ],
       fog: [
@@ -252,6 +254,10 @@ export const ROUTE: Entry[] = [
         [260, 0.0003],
       ],
       marks: { teaser: { at: 80, hold: 90 } },
+      // Scrolling past `fire` sets the gun off (a click on it fires it sooner); `fire`→`clear` carries
+      // the ball only its first few metres out of the muzzle (the launch, gun and smoke in frame),
+      // then scroll carries it on to the harbour (stop 2's `splash` cue).
+      cues: { fire: 165, clear: 174 },
       clearance: 1.2,
     },
     land: 80,
@@ -275,58 +281,59 @@ export const ROUTE: Entry[] = [
     detail: 'normal',
     // The anchor is the harbour's OSM centroid, on the water (local [-1272, 673]); the shot comes
     // down at [232, 0, -113] from it (landmarks/shot.ts), the downtown wharves (Harbour Drive,
-    // berths 12–17) run from about [-320, ·, -230] to [180, ·, -650].
-    // Between `follow` and `splash` the landmark's rig chases the ball down its arc; the shots
-    // below hold the ends: high behind the battery, then low over the water off the wharves.
+    // berths 12–17) run from about [-320, ·, -230] to [180, ·, -650], the ships lie north-west of
+    // it and the downtown core west-north-west, behind them.
+    // Until `splash` the shot's rig has the camera (from stop 1's `fire` cue, behind the ball,
+    // only ever closer to the splash), and it comes in low from the east-south-east. From the
+    // splash to the arrival the harbour's rig glides it forward and up from there to the first
+    // key below (barely moving until `splashEnd`, while the spray plays), only ever forward.
     approach: {
-      length: 220,
+      length: 210,
       shots: [
-        { at: 20, pos: [1072, { sea: 110 }, -563], target: [592, { sea: 120 }, -308], fov: 44 },
-        // Just after the splash, low behind it, turning towards the radar's centre and the wharves.
+        // Arrival: east-south-east of the splash, looking west-north-west across the radar to the
+        // ships and the lit downtown behind the teaser; the splash and its rings below, in front.
         {
-          at: 160,
-          pos: [300, { sea: 34 }, 60],
-          target: [110, { sea: 0 }, -140],
-          fov: 42,
-          mobile: { pos: [330, { sea: 44 }, 80], fov: 48 },
-        },
-        // Settled south-east of the basin, about 45 m up, looking north-west across the radar's centre
-        // to the berths of Harbour Drive: the sweep and the ships in the right half, beside the teaser.
-        {
-          at: 220,
-          pos: [292, { sea: 45 }, 7],
-          target: [120, { sea: 0 }, -129],
-          fov: 42,
-          mobile: { pos: [330, { sea: 62 }, 40], target: [110, { sea: 44 }, -150], fov: 50 },
+          at: 210,
+          pos: [502, { sea: 120 }, -43],
+          target: [-428, { sea: 20 }, -323],
+          fov: 46,
+          mobile: { pos: [512, { sea: 150 }, -13], target: [-288, { sea: 40 }, -343], fov: 54 },
         },
       ],
       fog: [
         [0, 0.0003],
-        [120, 0.00022],
-        [220, 0.00026],
+        [100, 0.00022],
+        [210, 0.00026],
       ],
-      cues: { follow: 15, splash: 115, settle: 200 },
+      // The banks gather over the water after the splash.
+      banks: [
+        [100, 0],
+        [200, 1],
+      ],
+      // The spray plays over `splash`→`splashEnd` (and at least 1.2 s of real time).
+      cues: { splash: 100, splashEnd: 128, settle: 190 },
     },
     dwell: {
       length: 260,
       shots: [
-        // Held through the teaser, then a slow drift towards the wharves.
+        // Held through the teaser (a slow drift on, forward along the view), then on towards the wharves.
         {
           at: 120,
-          pos: [286, { sea: 45 }, 2],
-          target: [114, { sea: 0 }, -134],
-          fov: 42,
-          mobile: { pos: [324, { sea: 62 }, 35], target: [104, { sea: 44 }, -155], fov: 50 },
+          pos: [494, { sea: 119 }, -45],
+          target: [-436, { sea: 20 }, -325],
+          fov: 46,
+          mobile: { pos: [504, { sea: 149 }, -15], target: [-296, { sea: 40 }, -345], fov: 54 },
         },
         {
           at: 260,
-          pos: [250, { sea: 42 }, -25],
-          target: [80, { sea: 0 }, -160],
-          fov: 42,
-          mobile: { pos: [290, { sea: 60 }, 10], target: [70, { sea: 42 }, -180], fov: 50 },
+          pos: [459, { sea: 116 }, -56],
+          target: [-471, { sea: 18 }, -336],
+          fov: 46,
+          mobile: { pos: [469, { sea: 146 }, -26], target: [-331, { sea: 38 }, -356], fov: 54 },
         },
       ],
       fog: [[260, 0.00026]],
+      banks: [[260, 1]],
       marks: { teaser: { at: 80, hold: 90 } },
     },
     land: 80,
@@ -422,6 +429,7 @@ export const END: End = {
       [0, 0.00026],
       [240, 0.0002],
     ],
+    banks: [[240, 0.7]],
   },
   hold: {
     length: 100,
@@ -473,6 +481,7 @@ export interface Timeline {
   entries: TimelineEntry[];
   shots: TimelineShot[];
   fog: [number, number][];
+  banks: [number, number][];
   /** Total scroll length in vh (the page scrolls through this; the story element is one screen taller). */
   total: number;
 }
@@ -491,12 +500,14 @@ export function timeline(route: Entry[] = ROUTE, end: End | null = END): Timelin
   const entries: TimelineEntry[] = [];
   const shots: TimelineShot[] = [];
   const fog: [number, number][] = [];
+  const banks: [number, number][] = [];
   let u = 0;
   let cues: Record<string, number> = {};
   const add = (seg: Segment | undefined, anchor: Built, base: number, marks: TimelineEntry['marks']) => {
     if (!seg) return 0;
     for (const s of seg.shots) shots.push({ ...s, u: base + s.at, anchor, clearance: seg.clearance ?? DEFAULT_CLEARANCE });
     for (const [at, d] of seg.fog ?? []) fog.push([base + at, d]);
+    for (const [at, d] of seg.banks ?? []) banks.push([base + at, d]);
     for (const [k, m] of Object.entries(seg.marks ?? {})) marks[k] = { at: base + m.at, hold: m.hold ?? DEFAULT_HOLD };
     for (const [k, at] of Object.entries(seg.cues ?? {})) cues[k] = base + at;
     return seg.length;
@@ -532,7 +543,7 @@ export function timeline(route: Entry[] = ROUTE, end: End | null = END): Timelin
   for (let i = 1; i < shots.length; i++) {
     if (shots[i]!.u <= shots[i - 1]!.u) throw new Error(`route: camera shots out of order at ${shots[i]!.u} vh`);
   }
-  return { entries, shots, fog, total: u };
+  return { entries, shots, fog, banks, total: u };
 }
 
 /** Which timeline entry is active at journey position u (vh). */

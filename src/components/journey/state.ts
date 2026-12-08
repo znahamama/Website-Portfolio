@@ -18,6 +18,25 @@ export interface JourneyStats {
   frameloop: 'always' | 'demand' | 'never';
 }
 
+/** One sample of journey.traceShot(). */
+export interface ShotSample {
+  u: number;
+  /** Camera to splash (m). */
+  dist: number;
+  /** Ball progress 0..1. */
+  s: number;
+  /** The ball on screen: NDC and glow diameter (CSS px); inFrame when it is in front and within the frame. */
+  ball: { x: number; y: number; px: number; inFrame: boolean } | null;
+  /** The camera's height above sea level and above the ground under it (m). */
+  y: number;
+  clear: number;
+  /** After the splash: the camera's step along its own view and its rise since the previous sample (m). */
+  forward: number;
+  rise: number;
+  /** The splash (radar centre) in view space: z < 0 is in front of the camera. */
+  radarZ: number;
+}
+
 type Listener = (name: string, detail?: unknown) => void;
 const listeners = new Set<Listener>();
 
@@ -46,6 +65,10 @@ export const journey = {
   refreshTokens: () => {},
   /** Set by the scene under reduced motion (frameloop="demand"). */
   invalidate: () => {},
+  /** The visible teaser's text block (CSS px, viewport), set by the scroll controller: scene tags keep clear of it. */
+  avoid: null as null | { x0: number; y0: number; x1: number; y1: number },
+  /** ?debug, set by the scene: the cannon shot's transition sampled through the camera path and rigs (see JourneyScene). */
+  traceShot: undefined as undefined | ((n?: number) => ShotSample[]),
   /** Events between the scene and the page (e.g. 'fired'). */
   emit(name: string, detail?: unknown) {
     for (const l of listeners) l(name, detail);

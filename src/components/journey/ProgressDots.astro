@@ -1,0 +1,44 @@
+---
+/**
+ * Bottom-right HUD: a tiny row of chapter dots, one per stop (01–06, from route.ts):
+ * filled for chapters passed, the current one in the accent, empty for the rest
+ * (stops not built yet included). A click jumps there like the map. Decorative for
+ * screen readers and out of the tab order: the map is the accessible version.
+ * The scroll controller (scroll.ts) keeps the states.
+ */
+import { ROUTE, type Timeline } from '../../journey/route';
+
+interface Props {
+  timeline: Timeline;
+}
+const { timeline } = Astro.props;
+const built = new Map(timeline.entries.map((t) => [t.entry.id, t]));
+const stops = ROUTE.filter((e) => e.kind === 'stop' && e.number > 0).map((e) => {
+  const t = built.get(e.id);
+  const num = e.kind === 'stop' ? String(e.number).padStart(2, '0') : '';
+  return { id: e.id, num, name: e.name, t };
+});
+---
+
+<div class="hud hud--br dots mono" aria-hidden="true">
+  <span class="dots-num" data-dots-num></span>
+  <ol>
+    {
+      stops.map((s) => (
+        <li>
+          <button
+            type="button"
+            tabindex="-1"
+            title={`${s.num} ${s.name}`}
+            data-dot={s.id}
+            data-num={s.num}
+            data-start={s.t ? String(s.t.start) : undefined}
+            data-end={s.t ? String(s.t.end) : undefined}
+            data-jump={s.t ? String(s.t.land) : undefined}
+            disabled={!s.t}
+          />
+        </li>
+      ))
+    }
+  </ol>
+</div>

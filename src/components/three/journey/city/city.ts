@@ -1,4 +1,4 @@
-import { Color, Group, Mesh, type ShaderMaterial, Vector3 } from 'three';
+import { Color, DataTexture, Group, Mesh, RGBAFormat, type ShaderMaterial, UnsignedByteType, Vector3 } from 'three';
 import { withBase } from '../../../../lib/url';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
@@ -16,6 +16,11 @@ import type { LandmarkContext } from '../landmarks/types';
  * Geometry is built per 400 m cell, only for cells within range of the camera,
  * a few milliseconds per frame (time-sliced, so arrival never stalls), one mesh per
  * cell (draw calls stay low; empty cells cost nothing).
+ *
+ * At night: building walls carry a sparse grid of windows (withWindows), a few lit
+ * in a dim warm tone, varied per building and under the bloom threshold. Lighting
+ * is per building (setWindows), so a stop can light its own street (J3's Jellybean
+ * Row lights its row as its chapter moment).
  *
  * Data © OpenStreetMap contributors, ODbL.
  */
@@ -51,7 +56,69 @@ const CELL = 400;
 /** Quay decks stand this high above the sea (metres). */
 const DECK = 2.4;
 
-type Item = { kind: 'building' | 'tank' | 'pier'; rec: number[] };
+type Item = { kind: 'building' | 'tank' | 'pier'; rec: number[]; index: number };
+
+/** Floors and bays of the window grid (metres), and where the ground floor's windows start. */
+const WINDOW = { bay: 3.4, floor: 3.1, sill: 1.4 } as const;
+/** A stable 0..1 hash of an OSM id (and a salt). */
+const hash01 = (id: number, salt = 0) => (((Math.abs(id) + salt * 7919) * 2654435761) >>> 0) / 4294967296;
+
+/**
+ * Patches a structure material (vertical) with windows on its walls: a grid of
+ * darker panes on solid wall faces (attribute `wall`), a fraction of them lit in a
+ * dim warm tone. Each building's lit fraction and gain come from a lookup texture
+ * (one texel per building index, attribute `building`). The panes fade into the
+ * wall where a bay is only a few pixels (no moiré in the distance). Injected by
+ * string, like withReveal; the lab's shader source is not edited.
+ */
+export function withWindows<M extends ShaderMaterial>(material: M, lights: DataTexture, warm: { value: Color }): M {
+  const out = '// Unbuilt faces take the sky colour';
+  const vmain = 'void main() {';
+  if (!material.fragmentShader.includes(out) || !material.vertexShader.includes(vmain)) throw new Error('city: unexpected structure shader');
+  material.vertexShader = material.vertexShader.replace(
+    vmain,
+    `attribute vec4 wall;
+attribute float building;
+uniform sampler2D uWindows;
+varying vec4 vWall;
+varying vec3 vWin;
+${vmain}
+  vWall = wall;
+  int bi = int(building + 0.5);
+  int tw = textureSize(uWindows, 0).x;
+  vec4 wl = texelFetch(uWindows, ivec2(bi % tw, bi / tw), 0);
+  vWin = vec3(wl.r, wl.g, building);`,
+  );
+  material.fragmentShader = material.fragmentShader
+    .replace('void main()', 'uniform vec3 uWarm;\nvarying vec4 vWall;\nvarying vec3 vWin;\nvoid main()')
+    .replace(
+      out,
+      `if (vWall.w > ${(WINDOW.sill + 2.2).toFixed(1)}) {
+    // Bays along the wall, floors up it; only whole bays, and floors under the roof.
+    vec2 cell = vec2(vWall.x / ${WINDOW.bay.toFixed(1)}, (vWall.y - ${WINDOW.sill.toFixed(1)}) / ${WINDOW.floor.toFixed(1)});
+    vec2 id = floor(cell);
+    vec2 fc = fract(cell);
+    vec2 aw = max(fwidth(cell), vec2(1e-4));
+    float bays = floor(vWall.z / ${WINDOW.bay.toFixed(1)});
+    float floors = floor((vWall.w - ${WINDOW.sill.toFixed(1)} - 0.8) / ${WINDOW.floor.toFixed(1)});
+    float inGrid = step(0.0, id.x) * step(id.x, bays - 1.0) * step(0.0, id.y) * step(id.y, floors - 1.0);
+    vec2 lo = smoothstep(vec2(0.24, 0.22) - aw, vec2(0.24, 0.22) + aw, fc);
+    vec2 hi = 1.0 - smoothstep(vec2(0.76, 0.7) - aw, vec2(0.76, 0.7) + aw, fc);
+    float pane = lo.x * lo.y * hi.x * hi.y * inGrid;
+    // A bay under ~3 px: the panes fade into the wall.
+    float seen = 1.0 - smoothstep(0.18, 0.4, max(aw.x, aw.y));
+    float on = step(hash13(vec3(id, vWin.z * 0.137)), vWin.x);
+    lit *= 1.0 - 0.38 * pane * seen;
+    // Lit panes: dim and warm, a little uneven, well under the bloom threshold.
+    lit += uWarm * vWin.y * (0.75 + 0.5 * hash13(vec3(id.yx, vWin.z))) * pane * on * mix(0.45, 1.0, seen) * solid;
+  }
+  ${out}`,
+    );
+  material.uniforms.uWindows = { value: lights };
+  material.uniforms.uWarm = warm;
+  material.needsUpdate = true;
+  return material;
+}
 
 function ringOf(rec: number[], from: number): [number, number][] {
   const out: [number, number][] = [];
@@ -86,12 +153,26 @@ export class CityLayer {
   private cells = new Map<string, { x: number; z: number; items: Item[]; mesh?: Mesh }>();
   private queue: string[] = [];
   triangles = 0;
+  /** Per building index: lit fraction and gain (bytes), read by the window shader. */
+  private lights: DataTexture;
+  /** OSM id of each building index. */
+  readonly ids: number[];
 
   constructor(
     private ctx: LandmarkContext,
     data: CityData,
   ) {
-    const mat = withReveal(structureMaterial(ctx.shared, ctx.tokens.stone, { vertical: true, shade: true }), 1);
+    // Window lighting: a sparse, varied base. About a fifth of the buildings are dark.
+    this.ids = data.buildings.map((r) => r[0]!);
+    const W = 256;
+    const H = Math.max(1, Math.ceil(this.ids.length / W));
+    this.lights = new DataTexture(new Uint8Array(W * H * 4), W, H, RGBAFormat, UnsignedByteType);
+    this.setWindows(() => true, (id) => (hash01(id, 1) < 0.2 ? { lit: 0, gain: 0 } : { lit: 0.04 + 0.2 * hash01(id, 2) ** 2, gain: 0.28 + 0.2 * hash01(id, 3) }));
+    const warm = { value: new Color() };
+    warm.value.setStyle(getComputedStyle(document.documentElement).getPropertyValue('--signal-fire').trim() || '#ff7a3d');
+    // Towards a lamp's tungsten (less saturated than the flame).
+    warm.value.lerp(new Color(1, 0.8, 0.5), 0.6);
+    const mat = withWindows(withReveal(structureMaterial(ctx.shared, ctx.tokens.stone, { vertical: true, shade: true }), 1), this.lights, warm);
     // A city-sized transition: soft, irregular fronts tens of metres wide.
     mat.uniforms.uSoft!.value = 26;
     mat.uniforms.uNoiseAmp!.value = 30;
@@ -102,11 +183,31 @@ export class CityLayer {
       const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
       let c = this.cells.get(key);
       if (!c) this.cells.set(key, (c = { x: (Math.floor(x / CELL) + 0.5) * CELL, z: (Math.floor(z / CELL) + 0.5) * CELL, items: [] }));
-      c.items.push({ kind, rec });
+      c.items.push({ kind, rec, index: kind === 'building' ? data.buildings.indexOf(rec) : -1 });
     };
-    for (const r of data.buildings) add('building', r, r[3]! / 10, r[4]! / 10);
+    data.buildings.forEach((r) => add('building', r, r[3]! / 10, r[4]! / 10));
     for (const r of data.tanks) add('tank', r, r[2]! / 10, r[3]! / 10);
     for (const r of data.piers) add('pier', r, r[3]! / 10, r[4]! / 10);
+  }
+
+  /**
+   * Window lighting per building: for every building `which` selects (by OSM id and
+   * index), `lit` is the fraction of its windows lit (0..1) and `gain` their
+   * brightness (0..1; 1 is still under the bloom threshold). A function gives each
+   * building its own values.
+   */
+  setWindows(
+    which: (id: number, index: number) => boolean,
+    v: { lit: number; gain: number } | ((id: number, index: number) => { lit: number; gain: number }),
+  ) {
+    const d = this.lights.image.data as Uint8Array;
+    this.ids.forEach((id, i) => {
+      if (!which(id, i)) return;
+      const x = typeof v === 'function' ? v(id, i) : v;
+      d[i * 4] = Math.round(Math.min(1, Math.max(0, x.lit)) * 255);
+      d[i * 4 + 1] = Math.round(Math.min(1, Math.max(0, x.gain)) * 255);
+    });
+    this.lights.needsUpdate = true;
   }
 
   /** The reveal: fronts (metres along the axis) and their origin. */
@@ -141,7 +242,9 @@ export class CityLayer {
   private build(c: { items: Item[]; mesh?: Mesh }) {
     const g = this.ctx.groundAt;
     const b = new Builder();
-    for (const { kind, rec } of c.items) {
+    for (const { kind, rec, index } of c.items) {
+      // Window data on every vertex of the cell (a no-window tag on all but buildings).
+      b.walls = kind === 'building' ? index : -1;
       if (kind === 'pier') this.pier(b, rec);
       else {
         const ring = ringOf(rec, kind === 'building' ? 3 : 2);
@@ -156,9 +259,10 @@ export class CityLayer {
         const base = (lo + hi) / 2;
         const y0 = kind === 'building' && rec[2]! > 0 ? base + rec[2]! / 10 : lo - 0.8;
         b.ground = lo;
-        // A slight, stable variation between buildings (by OSM id), still monochrome.
-        const tone = kind === 'tank' ? TONE.tank : TONE.building * (0.92 + 0.16 * (((Math.abs(rec[0]!) * 2654435761) >>> 0) / 4294967296));
-        b.footprint(ring, y0, base + h, tone);
+        // A stable variation between buildings (by OSM id), still monochrome.
+        const tone = kind === 'tank' ? TONE.tank : TONE.building * (0.86 + 0.26 * hash01(rec[0]!));
+        // Windows count from the ground (or the part's own base), not from the buried footing.
+        b.footprint(ring, y0, base + h, tone, true, kind === 'building' && rec[2]! > 0 ? y0 : lo);
       }
     }
     if (!b.pos.length) return;
@@ -211,5 +315,6 @@ export class CityLayer {
   dispose() {
     for (const c of this.cells.values()) c.mesh?.geometry.dispose();
     this.material.dispose();
+    this.lights.dispose();
   }
 }

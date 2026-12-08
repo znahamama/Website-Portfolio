@@ -29,16 +29,18 @@ import {
 } from 'three';
 import { usePrefersReducedMotion } from '../../../lib/motion';
 import { ROUTE, toLocal, type Built, type TimelineEntry } from '../../../journey/route';
-import { journey, motionForced } from '../../journey/state';
+import { journey, motionForced, type ShotSample } from '../../journey/state';
 import { HarbourFog } from '../signal/fog';
 import { applyTokens, createShared, pointsMaterial, skyMaterial, structureMaterial, waterMaterial, type Shared } from '../signal/materials';
 import { readTokens } from '../signal/tokens';
 import { anchorOf, createCamera, resolveShot, track, type Anchor } from './camera';
 import { createLights, withLights } from './effects';
 import { FogBank } from './fog-bank';
+import { FogBanks } from './fog-banks';
 import { LatePass } from './late-pass';
 import { gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
 import { createCabotTower } from './landmarks/cabot-tower';
+import { ballPx, effectiveFov, flight, flightSpan, progress, rangeAt, SPLASH, trajectory } from './landmarks/shot';
 import { LANDMARKS } from './landmarks/index';
 import type { Landmark, LandmarkContext, LandmarkFrame } from './landmarks/types';
 import type { FromWorker, MeshArrays, ToWorker } from './terrain.worker';
@@ -225,6 +227,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     pointsGeo.setAttribute('position', new BufferAttribute(m.points!, 3));
     pointsGeo.computeBoundingSphere();
 
+    const paths = { desktop: createCamera(t, anchors, false), portrait: createCamera(t, anchors, true) };
     const ctxFor = (e: TimelineEntry, previousExit?: Vector3): LandmarkContext => {
       const a = anchors.get(e.entry.id)!;
       return {
@@ -240,11 +243,19 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
         emit: (name, detail) => journey.emit(name, { entry: e.entry.id, detail }),
         terrain: { land, water, points },
         lights,
+        timeline: t,
+        shotAt: (u, portrait) => {
+          const pos = new Vector3();
+          const target = new Vector3();
+          const fov = (portrait ? paths.portrait : paths.desktop).sample(u, pos, target, terrain.at);
+          return { pos, target, fov };
+        },
       };
     };
     const tower = createCabotTower(ctxFor(towerEntry));
     const fog = new HarbourFog(camera, shared, tower.lamp.centre, tower.lamp.outward, tower.lamp.on);
     const fogBank = new FogBank(shared);
+    const banks = new FogBanks(camera, shared);
 
     const coarse = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700;
     const g = gridOf(terrain.meta);
@@ -275,11 +286,12 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       tower,
       fog,
       fogBank,
+      banks,
       tiles,
       panels,
       ctxFor,
-      desktop: createCamera(t, anchors, false),
-      portrait: createCamera(t, anchors, true),
+      desktop: paths.desktop,
+      portrait: paths.portrait,
     };
   }, [terrain, camera, t]);
 
@@ -397,6 +409,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     ready: false,
     panel: 0,
     bank: 0,
+    /** The last RANGE emitted (m), or null when hidden. */
+    range: null as number | null,
     /** The last panel framing, kept while the camera eases back out of it. */
     lastPanel: undefined as undefined | { desktop: ReturnType<typeof resolveShot>; mobile: ReturnType<typeof resolveShot> },
   });
@@ -407,6 +421,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     () => ({ pos: new Vector3(), target: new Vector3(), right: new Vector3(), up: new Vector3(), focus: new Vector3() }),
     [],
   );
+  const debug = useMemo(() => new URLSearchParams(location.search).has('debug'), []);
   const introMesh = useRef<Mesh>(null);
   const introPoints = useRef<Points>(null);
 
@@ -434,7 +449,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
 
     // Landmark frames (the camera rig and the update share them).
     const settledBase = Math.abs(u - journey.u) < 3 && journey.retune === 0;
-    const frame = (e: TimelineEntry): LandmarkFrame => {
+    const frame = (e: TimelineEntry, u = s.u): LandmarkFrame => {
       const approach = e.dwellStart > e.start ? MathUtils.clamp((u - e.start) / (e.dwellStart - e.start), 0, 1) : 1;
       const dwell = MathUtils.clamp((u - e.dwellStart) / Math.max(1, e.end - e.dwellStart), 0, 1);
       const active = u >= e.start && u < e.end;
@@ -457,14 +472,69 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     // Camera on the path (portrait framing on tall screens), the landmark's rig, a small cursor parallax.
     const aspect = size.width / size.height;
     const path = aspect < 0.9 ? scene.portrait : scene.desktop;
-    let fov = path.sample(u, desired.pos, desired.target, terrain.at);
-    const rig = landmarkOf(te.entry);
-    if (rig?.camera) {
-      const shot = { pos: desired.pos, target: desired.target, fov };
-      rig.camera(frame(te), shot);
-      fov = shot.fov;
-      const floor = terrain.at(desired.pos.x, desired.pos.z) + path.clearance;
-      if (desired.pos.y < floor) desired.pos.y = floor;
+    /** The camera the route and the active landmark's rig give at journey position uu (no panel, no parallax). */
+    const poseAt = (uu: number, pos: Vector3, target: Vector3) => {
+      let f = path.sample(uu, pos, target, terrain.at);
+      const en = t.entries.find((e) => uu < e.end) ?? t.entries[t.entries.length - 1]!;
+      const rig = landmarkOf(en.entry);
+      if (rig?.camera) {
+        const shot = { pos, target, fov: f };
+        rig.camera(frame(en, uu), shot);
+        f = shot.fov;
+        const floor = terrain.at(pos.x, pos.z) + path.clearance;
+        if (pos.y < floor) pos.y = floor;
+      }
+      return f;
+    };
+    let fov = poseAt(u, desired.pos, desired.target);
+    if (debug) {
+      // ?debug: the shot's transition, sampled through the same path and rigs from before the firing to
+      // the arrival, at this viewport: the camera's distance to the splash, the ball on screen, the
+      // camera's ground clearance, its glide after the splash and where the radar's centre lies.
+      journey.traceShot = (n = 240) => {
+        const span = flightSpan(t);
+        const arrive = t.entries.find((e) => e.entry.id === 'harbour')!.dwellStart;
+        const muzzle = flight.muzzle ?? SPLASH;
+        const p = new Vector3();
+        const q = new Vector3();
+        const b = new Vector3();
+        const prev = new Vector3();
+        const probe = new PerspectiveCamera(50, aspect, 0.5, 20000);
+        const out: ShotSample[] = [];
+        for (let i = 0; i <= n; i++) {
+          const uu = span.fire - 10 + ((arrive + 10 - (span.fire - 10)) * i) / n;
+          const f = effectiveFov(poseAt(uu, p, q), aspect);
+          probe.fov = f;
+          probe.position.copy(p);
+          probe.lookAt(q);
+          probe.updateProjectionMatrix();
+          probe.updateMatrixWorld();
+          const sb = progress(span, uu);
+          let ball: ShotSample['ball'] = null;
+          if (uu >= span.fire && sb > 0 && sb < 1) {
+            trajectory(muzzle, sb, b);
+            const dist = b.distanceTo(p);
+            const front = b.clone().applyMatrix4(probe.matrixWorldInverse).z < 0;
+            b.project(probe);
+            ball = { x: b.x, y: b.y, px: ballPx(dist, f, size.height, size.width), inFrame: front && Math.abs(b.x) <= 1 && Math.abs(b.y) <= 1 };
+          }
+          const view = q.clone().sub(p).normalize();
+          const step = i > 0 ? p.clone().sub(prev) : new Vector3();
+          out.push({
+            u: uu,
+            dist: p.distanceTo(SPLASH),
+            s: sb,
+            ball,
+            y: p.y,
+            clear: p.y - terrain.at(p.x, p.z),
+            forward: step.dot(view),
+            rise: step.y,
+            radarZ: SPLASH.clone().applyMatrix4(probe.matrixWorldInverse).z,
+          });
+          prev.copy(p);
+        }
+        return out;
+      };
     }
     // The chapter panel's framing: the landmark moves into the clear part of the frame.
     const open = journey.dialog?.kind === 'chapter' ? scene.panels.get(journey.dialog.entry ?? '') : undefined;
@@ -507,6 +577,18 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       camera.updateProjectionMatrix();
     }
     camera.userData.height = size.height;
+    if (debug) Object.assign(journey, { __camera: camera.position, __u: u, __s: progress(flightSpan(t), u) });
+    // The HUD's RANGE during the shot (the ball's horizontal distance to the splash), emitted when it changes.
+    {
+      const span = flightSpan(t);
+      const sb = progress(span, u);
+      const on = flight.muzzle !== null && (u >= span.fire || flight.lead > 0) && u < span.splash && sb < 1;
+      const m = on ? Math.round(rangeAt(flight.muzzle!, sb) / 10) * 10 : null;
+      if (m !== s.range) {
+        s.range = m;
+        journey.emit('range', m);
+      }
+    }
 
     // Shared uniforms.
     sh.uTime.value = reduced ? 12 : now;
@@ -521,6 +603,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     sh.uMouseHole.value = s.mouse.hole;
     sh.uDrift.value.set(s.par.x * 0.35, -s.par.y * 0.2);
     sh.uFogDensity.value = track(t.fog, u);
+    scene.banks.amount = track(t.banks, u);
 
     // The fog bank behind an open HUD dialog; the full-screen retune during a jump.
     const bankTo = journey.dialog ? 1 : 0;
@@ -603,7 +686,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       </mesh>
       <primitive object={scene.tower.root} />
       <group ref={group} />
-      <Atmosphere fog={scene.fog} bank={scene.fogBank} />
+      <Atmosphere fog={scene.fog} banks={scene.banks} bank={scene.fogBank} />
       <Resize shared={scene.shared} size={size} />
     </>
   );
@@ -624,8 +707,8 @@ function Resize({ shared, size }: { shared: Shared; size: { width: number; heigh
   return null;
 }
 
-/** The lab's post stack: harbour fog, the late layer (smoke, spray), the fog bank, then bloom and grading. */
-function Atmosphere({ fog, bank }: { fog: HarbourFog; bank: FogBank }) {
+/** The lab's post stack: harbour fog and the banks on the water, the late layer (smoke, spray, tags), the fog bank, then bloom and grading. */
+function Atmosphere({ fog, banks, bank }: { fog: HarbourFog; banks: FogBanks; bank: FogBank }) {
   const { gl, scene, camera, size } = useThree();
   const ref = useRef<EffectComposer | null>(null);
   useEffect(() => {
@@ -641,7 +724,7 @@ function Atmosphere({ fog, bank }: { fog: HarbourFog; bank: FogBank }) {
     const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY });
     grain.blendMode.opacity.value = 0.05;
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new EffectPass(camera, fog));
+    composer.addPass(new EffectPass(camera, fog, banks));
     // Smoke and spray after the depth-based fog (see late-pass.ts), under the fog bank.
     composer.addPass(new LatePass(composer, scene, camera));
     composer.addPass(new EffectPass(camera, bank));
@@ -659,7 +742,7 @@ function Atmosphere({ fog, bank }: { fog: HarbourFog; bank: FogBank }) {
       ref.current = null;
       composer.dispose();
     };
-  }, [gl, scene, camera, fog, bank]);
+  }, [gl, scene, camera, fog, banks, bank]);
   useEffect(() => {
     ref.current?.setSize(size.width, size.height);
   }, [size]);

@@ -15,6 +15,15 @@ export class Builder {
   matrix = new Matrix4();
   /** Height of the ground (local y) for the baked occlusion. */
   ground = 0;
+  /**
+   * Window data (the city layer only): set `walls` to an index to tag what follows with it.
+   * Per vertex: `wall` = metres along the wall, metres above its base, the wall's length, its
+   * height (0 on roofs and anything that is not a wall), and `building` = the index.
+   */
+  walls: number | null = null;
+  wall: number[] = [];
+  building: number[] = [];
+  private wallUV: [number, number, number, number][] | null = null;
 
   private p(v: Vector3) {
     return v.clone().applyMatrix4(this.matrix);
@@ -28,6 +37,13 @@ export class Builder {
     this.pos.push(A.x, A.y, A.z, B.x, B.y, B.z, C.x, C.y, C.z);
     this.bary.push(1, hB, hC, hA, 1, hC, hA, hB, 1);
     for (const v of [A, B, C]) this.shade.push(shade * (1 - 0.22 * Math.exp(-Math.max(0, v.y - this.ground) / 1.2)));
+    if (this.walls !== null) {
+      for (let k = 0; k < 3; k++) {
+        const w = this.wallUV?.[k];
+        this.wall.push(...(w ?? [0, 0, 0, 0]));
+        this.building.push(this.walls);
+      }
+    }
   }
 
   /** Quad a-b-c-d (in order around its edge); the a–c diagonal is hidden. */
@@ -79,12 +95,26 @@ export class Builder {
    * from y0 to y1: one wall quad per edge, and a flat roof triangulated with
    * ShapeUtils (concave outlines are fine; only the outline draws as wire).
    */
-  footprint(ring: [number, number][], y0: number, y1: number, shade: number, roof = true) {
+  footprint(ring: [number, number][], y0: number, y1: number, shade: number, roof = true, wallBase = y0) {
     const n = ring.length;
     for (let k = 0; k < n; k++) {
       const [ax, az] = ring[k]!;
       const [bx, bz] = ring[(k + 1) % n]!;
-      this.quad(new Vector3(ax, y0, az), new Vector3(bx, y0, bz), new Vector3(bx, y1, bz), new Vector3(ax, y1, az), shade);
+      const a = new Vector3(ax, y0, az);
+      const b = new Vector3(bx, y0, bz);
+      const c = new Vector3(bx, y1, bz);
+      const d = new Vector3(ax, y1, az);
+      if (this.walls !== null) {
+        // Wall coordinates for the windows: along from a, up from the wall's base (the ground).
+        const len = Math.hypot(bx - ax, bz - az);
+        const h = y1 - wallBase;
+        const uv = (u: number, y: number): [number, number, number, number] => [u, y - wallBase, len, h];
+        this.wallUV = [uv(0, y0), uv(len, y0), uv(len, y1)];
+        this.tri(a, b, c, shade, true, true, false);
+        this.wallUV = [uv(0, y0), uv(len, y1), uv(0, y1)];
+        this.tri(a, c, d, shade, false, true, true);
+        this.wallUV = null;
+      } else this.quad(a, b, c, d, shade);
     }
     if (!roof) return;
     const tris = ShapeUtils.triangulateShape(ring.map(([x, z]) => new Vector2(x, z)), []);
@@ -157,6 +187,10 @@ export class Builder {
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     g.setAttribute('bary', new BufferAttribute(new Float32Array(this.bary), 3));
     g.setAttribute('shade', new BufferAttribute(new Float32Array(this.shade), 1));
+    if (this.wall.length) {
+      g.setAttribute('wall', new BufferAttribute(new Float32Array(this.wall), 4));
+      g.setAttribute('building', new BufferAttribute(new Float32Array(this.building), 1));
+    }
     g.computeVertexNormals();
     g.computeBoundingSphere();
     return g;

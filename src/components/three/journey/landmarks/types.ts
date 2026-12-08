@@ -1,6 +1,6 @@
 import type { Camera, Object3D, ShaderMaterial, Vector3 } from 'three';
 import type { Lights } from '../effects';
-import type { TimelineEntry } from '../../../../journey/route';
+import type { Timeline, TimelineEntry } from '../../../../journey/route';
 import type { Shared } from '../../signal/materials';
 import type { Tokens } from '../../signal/tokens';
 
@@ -26,6 +26,10 @@ export interface LandmarkContext {
   terrain: { land: ShaderMaterial; water: ShaderMaterial; points: ShaderMaterial };
   /** Two scene lights for one-shot moments (a ground pool and a flash), read by the terrain and patched landmarks. */
   lights: Lights;
+  /** The whole route's timeline (for moments that span two entries, such as the cannon shot). */
+  timeline: Timeline;
+  /** The route's camera (the spline alone, no rigs) at journey position u, in either framing. */
+  shotAt(u: number, portrait: boolean): CameraShot;
 }
 
 /** The camera the scene is about to use (world space), for a landmark to adjust in place. */
