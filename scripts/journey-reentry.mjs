@@ -1,130 +1,228 @@
-// The journey's re-entry check: every stop must look the same however a reader reaches it.
+// The journey's re-entry check: every stop must look right however a reader reaches it.
 //
-//   node scripts/journey-reentry.mjs <outdir> [WxH@dpr] [stop[:vh[:ms]],...]     (WHEEL=1: scroll with the mouse wheel)
+//   node scripts/journey-reentry.mjs <outdir> [WxH@dpr] [stop,...] [--phase=reentry|backward|all]
 //
 // Needs the dev server (npm run dev) and playwright-core with a local Chrome (not a project dependency:
 // `npm i -D playwright-core` or run it with `npx -p playwright-core node scripts/journey-reentry.mjs …`).
-// For each stop: (A) scroll forward into it, (B) scroll on past the next stop, back above this one and forward into it
-// again, (C) a fresh ?p= jump to the same point. Same point, same settle time. Prints the city layer's state (hidden
-// buildings, window bytes, recede, keep-dim, near) for each and the mean pixel difference between the frames, and
-// writes the frames to <outdir>. State hashes can differ by the breathing bars' gain (George Street's beat): compare
-// hiddenBytes and the frames.
+//
+// reentry: for each stop, (A) scroll forward into it, (B) scroll on past the next stop, back above this one and forward
+//   into it again, (C) a fresh ?p= jump to the same point; same point, same settle time. Compares the city layer's state
+//   (hidden buildings, window bytes, recede, keep-dim, near) and the frames. State hashes can differ by George Street's
+//   breathing bars (its beat): hiddenBytes must match.
+// backward: for each stop, scroll forward through it into the segment after it, then back continuously in small steps
+//   (about 2 vh a frame, a wheel's pace) to before it, twice over (forward again, past, back again), sampling the same
+//   positions every 10 vh both ways, each once the camera's own eased position has reached it. Hard checks at every sample: no NaN in a dynamic buffer (instanced and small
+//   attributes) or the camera, and the frame's lower two-thirds no more than 20 points darker than the forward frame
+//   there. (Inside a dwell the frames differ legitimately: forward the beat plays with the camera held, backward the
+//   finished state shows.) Exits 1 when a check fails.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-const [out, sz = '1288x719@2', only = ''] = process.argv.slice(2);
+const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => a.slice(2).split('=')));
+const [out, sz = '1288x719@2', only = ''] = args;
+const phase = flags.phase ?? 'all';
 fs.mkdirSync(out, { recursive: true });
 const [wh, dpr = '1'] = sz.split('@');
 const [W, H] = wh.split('x').map(Number);
-// Point (vh into the dwell) and settle (ms): a state that holds (the finished state, or a held beat).
+const suffix = `${wh}${dpr !== '1' ? '@' + dpr : ''}`;
+// Point (vh into the dwell) and settle (ms) for the re-entry phase: a state that holds.
 const STOPS = {
   harbour: { d: 60, wait: 9000 },
   port: { d: 330, wait: 16000 },
   'jellybean-row': { d: 300, wait: 16000 },
   'george-street': { d: 64, wait: 15000 },
 };
-const list = (only ? only.split(',') : Object.keys(STOPS)).map((x) => {
-  const [id, d, w] = x.split(':');
-  if (d !== undefined) STOPS[id] = { d: +d, wait: w ? +w : 5000 };
-  return id;
-});
+const list = only ? only.split(',') : Object.keys(STOPS);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] });
-const results = {};
-for (const id of list) {
-  const { d, wait } = STOPS[id];
-  const tag = `${id}${d}`;
+let failed = false;
+
+const open = async () => {
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: +dpr });
   page.on('pageerror', (e) => console.log('pageerror', e.message));
-  const boot = async (q) => {
-    await page.goto('http://localhost:4321/Website-Portfolio/?debug&motion=on' + q);
-    await page.waitForFunction(() => window.journey?.fitCheck && window.journey.stats.fps > 0, null, { timeout: 90000 });
-    await page.addStyleTag({ content: '.debug{display:none!important}' });
-    await page.waitForTimeout(2500);
-  };
-  const ent = () => page.evaluate((id) => {
+  return page;
+};
+const boot = async (page, q) => {
+  await page.goto('http://localhost:4321/Website-Portfolio/?debug&motion=on' + q);
+  await page.waitForFunction(() => window.journey?.fitCheck && window.journey.stats.fps > 0, null, { timeout: 90000 });
+  await page.addStyleTag({ content: '.debug{display:none!important}' });
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => window.journey.fitCheck());
+};
+const entry = (page, id) =>
+  page.evaluate((id) => {
     const t = window.journey.timeline;
     const i = t.entries.findIndex((x) => x.entry.id === id);
     const e = t.entries[i];
     const next = t.entries[i + 1];
     return { start: e.start, dwell: e.dwellStart, end: e.end, nextEnd: next ? next.end : e.end + 200, total: t.total };
   }, id);
-  // Scroll in steps, as a reader's wheel would (every frame in between renders).
-  const glide = async (a, b) => {
-    if (!process.env.WHEEL) return glideTo(a, b);
-    await page.mouse.move(W / 2, H / 2);
-    // A reader's wheel: ~1.2 vh a notch, 60 notches a second at most, through the page's own smooth scroll.
-    const cur = async () => page.evaluate(() => window.journey.u);
-    let u = await cur();
-    let guard = 0;
-    while (Math.abs(b - u) > 3 && guard++ < 4000) {
-      await page.mouse.wheel(0, Math.sign(b - u) * Math.min(Math.abs(b - u), 40) * H / 100);
-      await page.waitForTimeout(16);
-      u = await cur();
-    }
-    await page.waitForTimeout(800);
-  };
-  const glideTo = (a, b) => page.evaluate(async ([a, b]) => {
-    const n = Math.max(1, Math.ceil(Math.abs(b - a) / 6));
-    for (let k = 1; k <= n; k++) {
-      window.journey.scrollTo(a + ((b - a) * k) / n, true);
-      await new Promise((r) => setTimeout(r, 34));
-    }
-  }, [a, b]);
+/** Scrolls from a to b in steps of `step` vh, one per animation frame (every frame in between renders). */
+const glide = (page, a, b, step = 6) =>
+  page.evaluate(
+    async ([a, b, step]) => {
+      const n = Math.max(1, Math.ceil(Math.abs(b - a) / step));
+      for (let k = 1; k <= n; k++) {
+        window.journey.scrollTo(a + ((b - a) * k) / n, true);
+        await new Promise((r) => requestAnimationFrame(() => r()));
+      }
+    },
+    [a, b, step],
+  );
+/** Mean pixel difference, share of strongly different pixels, and the near-black share of each frame's lower 2/3. */
+const compare = (page, x, y) =>
+  page.evaluate(
+    async ([x, y]) => {
+      const img = async (b64) => createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+      const [a, b] = [await img(x), await img(y)];
+      const c = new OffscreenCanvas(a.width, a.height).getContext('2d');
+      const y0 = Math.floor(a.height / 3);
+      c.drawImage(a, 0, 0);
+      const da = c.getImageData(0, 0, a.width, a.height).data;
+      c.drawImage(b, 0, 0);
+      const db = c.getImageData(0, 0, a.width, a.height).data;
+      let s = 0;
+      let big = 0;
+      let darkA = 0;
+      let darkB = 0;
+      let low = 0;
+      for (let i = 0; i < da.length; i += 4) {
+        const v = (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2])) / 3;
+        s += v;
+        if (v > 48) big++;
+        if (i / 4 >= y0 * a.width) {
+          low++;
+          if (da[i] + da[i + 1] + da[i + 2] < 18) darkA++;
+          if (db[i] + db[i + 1] + db[i + 2] < 18) darkB++;
+        }
+      }
+      const n = da.length / 4;
+      return { mean: +(s / n).toFixed(2), bigPct: +((100 * big) / n).toFixed(2), darkA: +((100 * darkA) / low).toFixed(1), darkB: +((100 * darkB) / low).toFixed(1) };
+    },
+    [x.toString('base64'), y.toString('base64')],
+  );
+/** NaN anywhere it can come from per-frame state: the camera, and every small or instanced attribute of a visible mesh. */
+const sane = (page) =>
+  page.evaluate(() => {
+    const bad = [];
+    const c = window.journey.__cam;
+    if (![...c.position.toArray(), c.fov].every(Number.isFinite)) bad.push('camera');
+    window.journey.__scene.traverse((o) => {
+      if (!o.visible || !o.geometry?.attributes) return;
+      for (const [name, at] of Object.entries(o.geometry.attributes)) {
+        if (!at.isInstancedBufferAttribute && at.array.length > 20000) continue;
+        const n = at.isInstancedBufferAttribute ? Math.min(at.array.length, (o.geometry.instanceCount ?? at.count) * at.itemSize) : at.array.length;
+        for (let i = 0; i < n; i++)
+          if (!Number.isFinite(at.array[i])) {
+            bad.push(`${o.type}:${name}`);
+            break;
+          }
+      }
+    });
+    return bad;
+  });
+
+// ── Re-entry: forward, after a round trip, after a jump. ──
+async function reentry(id) {
+  const { d, wait } = STOPS[id];
+  const page = await open();
   const snap = async (name) => {
     const state = await page.evaluate(() => {
       window.journey.fitCheck();
       let m = null;
-      window.journey.__scene.traverse((o) => { if (!m && o.material?.uniforms?.uKeepDim && o.material.uniforms.uWindows) m = o.material; });
+      window.journey.__scene.traverse((o) => {
+        if (!m && o.material?.uniforms?.uKeepDim && o.material.uniforms.uWindows) m = o.material;
+      });
       const u = m.uniforms;
       const bytes = u.uWindows.value.image.data;
       let h = 0;
       let hidden = 0;
       for (let i = 0; i < bytes.length; i++) h = (h * 31 + bytes[i]) >>> 0;
       for (let i = 2; i < bytes.length; i += 4) if (bytes[i] === 255) hidden++;
-      window.journey.scene ??= null; const tiles = window.journey.stats.tiles; return { tiles, hash: h, hiddenBytes: hidden, recede: +u.uRecede.value.toFixed(3), keepDim: +u.uKeepDim.value.toFixed(3), near: +u.uNear.value.toFixed(2), fog: window.journey.__fog ?? null, u: +window.journey.u?.toFixed?.(1) };
+      return { hash: h, hiddenBytes: hidden, recede: +u.uRecede.value.toFixed(3), keepDim: +u.uKeepDim.value.toFixed(3), near: +u.uNear.value.toFixed(2) };
     });
-    const png = await page.screenshot({ path: `${out}/${id}@${d}-${name}-${wh}${dpr !== '1' ? '@' + dpr : ''}.png` });
+    const png = await page.screenshot({ path: `${out}/${id}-${name}-${suffix}.png` });
     return { state, png };
   };
-  // A: forward into it.
-  await boot(`&stop=${id}`);
-  let E = await ent();
+  await boot(page, `&stop=${id}`);
+  const E = await entry(page, id);
   const at = E.dwell + d;
-  await glide(E.dwell - 20, at);
+  await glide(page, E.dwell - 20, at);
   await page.waitForTimeout(wait);
   const A = await snap('A-forward');
-  // B: past the next stop, back above this one, forward again.
-  await glide(at, Math.min(E.total - 1, E.nextEnd + 120));
+  const far = Math.min(E.total - 1, E.nextEnd + 120);
+  await glide(page, at, far);
   await page.waitForTimeout(1500);
-  await glide(Math.min(E.total - 1, E.nextEnd + 120), Math.max(0, E.start - 160));
+  await glide(page, far, Math.max(0, E.start - 160));
   await page.waitForTimeout(1500);
-  await glide(Math.max(0, E.start - 160), at);
+  await glide(page, Math.max(0, E.start - 160), at);
   await page.waitForTimeout(wait);
   const B = await snap('B-reentry');
-  // C: a ?p= jump straight there.
-  await boot(`&p=${(at / E.total).toFixed(5)}`);
+  await boot(page, `&p=${(at / E.total).toFixed(5)}`);
   await page.waitForTimeout(wait);
   const C = await snap('C-jump');
-  // Pixel difference (mean absolute, 0..255) between frames, decoded in the page.
-  const diff = (x, y) => page.evaluate(async ([x, y]) => {
-    const img = async (b64) => createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
-    const [a, b] = [await img(x), await img(y)];
-    const c = new OffscreenCanvas(a.width, a.height).getContext('2d');
-    c.drawImage(a, 0, 0);
-    const da = c.getImageData(0, 0, a.width, a.height).data;
-    c.drawImage(b, 0, 0);
-    const db = c.getImageData(0, 0, a.width, a.height).data;
-    let s = 0;
-    let big = 0;
-    for (let i = 0; i < da.length; i += 4) {
-      const v = (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2])) / 3;
-      s += v;
-      if (v > 48) big++;
-    }
-    return { mean: +(s / (da.length / 4)).toFixed(2), bigPct: +((100 * big) / (da.length / 4)).toFixed(2) };
-  }, [x.png.toString('base64'), y.png.toString('base64')]);
-  const same = (x, y) => JSON.stringify({ ...x.state, u: 0 }) === JSON.stringify({ ...y.state, u: 0 });
-  results[id] = { A: A.state, B: B.state, C: C.state, stateAB: same(A, B), stateAC: same(A, C), AB: await diff(A, B), AC: await diff(A, C) };
-  console.log(id, JSON.stringify(results[id]));
+  const hiddenOk = A.state.hiddenBytes === B.state.hiddenBytes && A.state.hiddenBytes === C.state.hiddenBytes;
+  if (!hiddenOk) failed = true;
+  console.log(
+    'reentry',
+    id,
+    suffix,
+    JSON.stringify({ hidden: [A.state.hiddenBytes, B.state.hiddenBytes, C.state.hiddenBytes], hiddenOk, AB: await compare(page, A.png, B.png), AC: await compare(page, A.png, C.png) }),
+  );
   await page.close();
 }
+
+// ── Backward: through the stop into the next segment, then continuously back, twice. ──
+async function backward(id) {
+  const page = await open();
+  await boot(page, `&stop=${id}`);
+  const E = await entry(page, id);
+  const from = E.dwell - 20;
+  const to = Math.min(E.total - 2, E.end + Math.min(160, E.nextEnd - E.end));
+  const pts = [];
+  for (let u = Math.ceil(from / 10) * 10; u <= to; u += 10) pts.push(u);
+  let cur = from - 30;
+  await page.evaluate((u) => window.journey.scrollTo(u, true), cur);
+  await page.waitForTimeout(2000);
+  const pass = async (seq, tag) => {
+    const res = {};
+    for (const p of seq) {
+      await glide(page, cur, p, 2);
+      cur = p;
+      // The camera follows scroll with easing (behind it going forward, ahead going back): sample once it has arrived.
+      await page.waitForFunction((p) => Math.abs(window.journey.__u - p) < 0.25, p, { timeout: 10000, polling: 'raf' });
+      await page.waitForTimeout(150);
+      res[p] = { png: await page.screenshot({ path: `${out}/${id}-${tag}-${p}-${suffix}.png` }), bad: await sane(page) };
+    }
+    return res;
+  };
+  let worst = { dark: -Infinity, at: null };
+  for (let cycle = 1; cycle <= 2; cycle++) {
+    // (Cycle 2: from before the stop, forward through it and past again, then back: the reported sequence.)
+    const fwd = await pass(pts, `c${cycle}-fwd`);
+    await page.waitForTimeout(1500);
+    const back = await pass([...pts].reverse(), `c${cycle}-back`);
+    for (const p of pts) {
+      const c = await compare(page, fwd[p].png, back[p].png);
+      const bad = [...new Set([...fwd[p].bad, ...back[p].bad])];
+      const darker = c.darkB - c.darkA;
+      const ok = bad.length === 0 && darker <= 20;
+      if (!ok) failed = true;
+      if (darker > worst.dark) worst = { dark: darker, at: `c${cycle}@${p}` };
+      if (!ok || process.env.VERBOSE) console.log('backward', id, suffix, `c${cycle}`, p, ok ? 'ok' : 'FAIL', JSON.stringify({ ...c, bad }));
+    }
+    // Back out above the stop before the next cycle.
+    await glide(page, cur, from - 30, 2);
+    cur = from - 30;
+    await page.waitForTimeout(1000);
+  }
+  console.log('backward', id, suffix, 'samples', pts.length * 2, 'worst darker', worst.dark.toFixed(1), 'at', worst.at);
+  await page.close();
+}
+
+for (const id of list) {
+  if (phase === 'all' || phase === 'reentry') await reentry(id);
+  if (phase === 'all' || phase === 'backward') await backward(id);
+}
 await browser.close();
+console.log(failed ? 'FAIL' : 'PASS');
+process.exit(failed ? 1 : 0);

@@ -104,7 +104,10 @@ export function createBeats(o: BeatOptions) {
       if (st.rush === 0) st.rush = Math.max(1 / Math.min(...o.minS), (last - st.p) / CATCH_UP);
       st.loop = false;
       st.fade = 1;
-      st.p = Math.min(BEATS, st.p + (st.p < last ? st.rush : 1 / o.finale!) * f.dt);
+      // (Past the last beat with no finale there is nothing left to play: it holds. Never 1 / undefined: a NaN phase
+      // would stay until the reader scrolled back above the first cue, and put George Street's people at NaN.)
+      const rate = st.p < last ? st.rush : o.finale ? 1 / o.finale : 0;
+      st.p = Math.min(BEATS, st.p + rate * f.dt);
     } else {
       st.rush = 0;
       if (jumped && S > st.p) st.p = Math.floor(S);
