@@ -13,13 +13,15 @@ export const LANDMARKS: Record<Exclude<LandmarkId, 'cabot-tower'>, () => Promise
   harbour: () => import('./harbour').then((m) => inCity(m.createHarbour)),
   // The port (Berth 5): the pipeline on the pier apron, in the same city layer.
   port: () => import('./port').then((m) => inCity(m.createPort)),
+  // Jellybean Row: its houses rebuilt from the same OSM data, in the same city layer.
+  'jellybean-row': () => import('./jellybean-row').then((m) => inCity(m.createJellybeanRow)),
 };
 
 /**
  * A landmark that stands in the downtown city layer: the layer (city/shared.ts,
  * with the OSM data) is loaded once and shared by every such stop.
  */
-function inCity(create: (ctx: LandmarkContext, city: SharedCity) => Landmark): LandmarkFactory {
+function inCity(create: (ctx: LandmarkContext, city: SharedCity) => Landmark | Promise<Landmark>): LandmarkFactory {
   return async (ctx) => {
     const { sharedCity } = await import('../city/shared');
     return create(ctx, await sharedCity(ctx, 'downtown'));

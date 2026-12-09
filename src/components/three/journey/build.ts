@@ -22,6 +22,8 @@ export class Builder {
    */
   walls: number | null = null;
   wall: number[] = [];
+  /** The `wall` value of faces that are not walls (roofs: zeros; a landmark may tag its own, e.g. trim). */
+  wallFill: [number, number, number, number] = [0, 0, 0, 0];
   building: number[] = [];
   private wallUV: [number, number, number, number][] | null = null;
 
@@ -40,7 +42,7 @@ export class Builder {
     if (this.walls !== null) {
       for (let k = 0; k < 3; k++) {
         const w = this.wallUV?.[k];
-        this.wall.push(...(w ?? [0, 0, 0, 0]));
+        this.wall.push(...(w ?? this.wallFill));
         this.building.push(this.walls);
       }
     }

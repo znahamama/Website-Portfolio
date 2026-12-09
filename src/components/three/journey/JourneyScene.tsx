@@ -506,6 +506,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
         hovered: ray.hovered === e.entry.id,
         camera,
         pixelRatio: gl.getPixelRatio(),
+        live: u === s.u,
       };
     };
 

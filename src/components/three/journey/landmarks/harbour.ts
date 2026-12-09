@@ -364,7 +364,8 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
       // The descent and the impact: lone buildings right under the low camera dissolve; they come back
       // in over the glide up to the arrival.
       const nearOn = f.u >= span.fire && f.u < arrive && !f.reduced;
-      city.material.uniforms.uNear!.value = nearOn ? NEAR_FADE * (1 - smooth(cue(f, 'splashEnd'), arrive, f.u)) : 0;
+      // (Only within its own span: a later stop, Jellybean Row, drives the same fade for its own approach.)
+      if (f.u < f.entry.end) city.material.uniforms.uNear!.value = nearOn ? NEAR_FADE * (1 - smooth(cue(f, 'splashEnd'), arrive, f.u)) : 0;
       root.visible = visible;
       if (!visible) return;
       const motion = !f.reduced;

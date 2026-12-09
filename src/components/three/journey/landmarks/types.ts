@@ -59,6 +59,8 @@ export interface LandmarkFrame {
   hovered: boolean;
   camera: Camera;
   pixelRatio: number;
+  /** The frame being drawn (not a sample at another position, e.g. journey.traceShot()'s). */
+  live?: boolean;
 }
 
 export interface Landmark {

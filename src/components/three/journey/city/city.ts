@@ -84,15 +84,21 @@ attribute float building;
 uniform sampler2D uWindows;
 varying vec4 vWall;
 varying vec3 vWin;
+varying vec2 vFlags;
 ${vmain}
   vWall = wall;
   int bi = int(building + 0.5);
   int tw = textureSize(uWindows, 0).x;
   vec4 wl = texelFetch(uWindows, ivec2(bi % tw, bi / tw), 0);
-  vWin = vec3(wl.r, wl.g, building);`,
+  vWin = vec3(wl.r, wl.g, building);
+  // Hidden (a stop draws its own version of the building), and whether it recedes with uRecede.
+  vFlags = vec2(building < 0.0 ? 0.0 : wl.b, building < 0.0 ? 1.0 : wl.a);`,
   );
   material.fragmentShader = material.fragmentShader
-    .replace('void main()', 'uniform vec3 uWarm;\nvarying vec4 vWall;\nvarying vec3 vWin;\nvoid main()')
+    .replace('void main()', 'uniform vec3 uWarm;\nuniform float uRecede;\nvarying vec4 vWall;\nvarying vec3 vWin;\nvarying vec2 vFlags;\nvoid main()')
+    .replace('vec3 wp = vWorld;', 'if (vFlags.x > 0.5) discard;\n  vec3 wp = vWorld;')
+    // Receding (a stop's own subject in front): the rest of the city sinks into the haze, its wire too.
+    .replace('vec3 col = mix(face, wire, wireAmt);', 'vec3 col = mix(face, wire, wireAmt);\n  col = mix(col, sky, uRecede * vFlags.y);')
     .replace(
       out,
       `if (vWall.w > ${(WINDOW.sill + 2.2).toFixed(1)}) {
@@ -118,6 +124,7 @@ ${vmain}
     );
   material.uniforms.uWindows = { value: lights };
   material.uniforms.uWarm = warm;
+  material.uniforms.uRecede = { value: 0 };
   material.needsUpdate = true;
   return material;
 }
@@ -180,6 +187,8 @@ export class CityLayer {
     const H = Math.max(1, Math.ceil(this.ids.length / W));
     this.lights = new DataTexture(new Uint8Array(W * H * 4), W, H, RGBAFormat, UnsignedByteType);
     this.setWindows(() => true, (id) => (hash01(id, 1) < 0.2 ? { lit: 0, gain: 0 } : { lit: 0.04 + 0.2 * hash01(id, 2) ** 2, gain: 0.28 + 0.2 * hash01(id, 3) }));
+    // Every building recedes with uRecede (0 unless a stop sets it), none hidden.
+    this.setFlags(() => true, { hidden: false, recede: true });
     const warm = { value: new Color() };
     warm.value.setStyle(getComputedStyle(document.documentElement).getPropertyValue('--signal-fire').trim() || '#ff7a3d');
     // Towards a lamp's tungsten (less saturated than the flame).
@@ -220,6 +229,20 @@ export class CityLayer {
       const x = typeof v === 'function' ? v(id, i) : v;
       d[i * 4] = Math.round(Math.min(1, Math.max(0, x.lit)) * 255);
       d[i * 4 + 1] = Math.round(Math.min(1, Math.max(0, x.gain)) * 255);
+    });
+    this.lights.needsUpdate = true;
+  }
+
+  /**
+   * Per building: `hidden` (a stop draws its own version, e.g. Jellybean Row's houses) and `recede` (it sinks into the
+   * haze as the material's uRecede rises: a stop's own subject stands out in front of the city).
+   */
+  setFlags(which: (id: number, index: number) => boolean, v: { hidden?: boolean; recede?: boolean }) {
+    const d = this.lights.image.data as Uint8Array;
+    this.ids.forEach((id, i) => {
+      if (!which(id, i)) return;
+      if (v.hidden !== undefined) d[i * 4 + 2] = v.hidden ? 255 : 0;
+      if (v.recede !== undefined) d[i * 4 + 3] = v.recede ? 255 : 0;
     });
     this.lights.needsUpdate = true;
   }

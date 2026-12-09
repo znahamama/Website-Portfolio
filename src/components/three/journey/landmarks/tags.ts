@@ -463,6 +463,11 @@ export class TagLayer {
     return this.shown[i]! && this.alpha[i]! > 0.05;
   }
 
+  /** A label's drawn size (device px) at a scale: for a landmark that lays bare labels out beside what they name. */
+  labelSize(row: number, dpr: number, scale = 1) {
+    return { w: this.labelW[row]! * LABEL_K * dpr * scale, h: ROW * LABEL_K * dpr * scale };
+  }
+
   dispose() {
     for (const m of this.meshes) unlate(m);
     this.quad.dispose();

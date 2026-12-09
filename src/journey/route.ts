@@ -149,7 +149,7 @@ export interface Place {
   source: string;
 }
 
-export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port';
+export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port' | 'jellybean-row';
 
 interface EntryBase {
   id: string;
@@ -253,8 +253,11 @@ export const PORT_TRACK: readonly (readonly [number, number])[] = [
   [137, (PORT_LANE.s3 + PORT_LANE.drop) / 2 + 1.5],
   [187, PORT_LANE.arch],
   [240, 22],
-  [285, 51],
+  // The API beat: on the outbound gate (port.ts holds it there while the arm lifts, the beam passes and the arm settles).
+  [285, PORT_LANE.api + 2],
 ];
+/** The API close-up is held from the beat's middle through \`done\` to \`rise\` (a metre on, so the keys stay distinct). */
+const PORT_HOLD = PORT_TRACK.at(-1)![1] + 1;
 const trackAt = (vh: number) => PORT_TRACK.find(([at]) => at === vh)![1];
 /** Square-on to the lane: Berth 5's normal (the lane runs left to right across the screen). */
 const PORT_LOOK = [B5.n[0], B5.n[1]] as const;
@@ -301,8 +304,14 @@ const riseLook = (deg: number) => {
   return [B5.n[0] * Math.cos(t) - B5.a[0] * Math.sin(t), B5.n[1] * Math.cos(t) - B5.a[1] * Math.sin(t)] as const;
 };
 const PORT_RISE: Fit = { subject: PORT_WHOLE, look: riseLook(25), pitch: -19, region: 'clear', pad: [40, 24, 30, 24] };
-/** Phones: from above the lane's far end looking back down it, so the six stations stack up the portrait frame. */
-const PORT_RISE_PHONE: Fit = { subject: PORT_WHOLE, look: riseLook(66), pitch: -32, region: 'clear', pad: [40, 20, 30, 20] };
+/**
+ * Phones: from above the lane's far end looking back down it, steeply, so the lane runs up the portrait frame and fills
+ * it: the subject is the lane strip alone (the stations, their tops and the room their labels take beside them), not
+ * the deck out to the yard.
+ */
+const PORT_STRIP: Vec3[] = [-64, PORT_LANE.api + 6].flatMap((a) => [PORT_LANE.n - 4, PORT_LANE.n + 7].flatMap((n) => [0, 12].map((y) => onBerth(a, n, y))));
+const PORT_RISE_PHONE: Fit = { subject: PORT_STRIP, look: riseLook(74), pitch: -44, region: 'clear', pad: [48, 34, 40, 34] };
+const PORT_RISE_PHONE_FOV = 28;
 const PORT_PANEL = (phone: boolean): Fit => ({ subject: PORT_WHOLE, look: PORT_LOOK, pitch: phone ? -26 : -20, region: 'panel', pad: [30, 24, 24, 24] });
 
 /**
@@ -373,6 +382,81 @@ const HARBOUR_FIT_PHONE: Fit = {
 };
 
 const JELLYBEAN_ROW: Place = { lat: 47.56739, lon: -52.70448, source: 'OSM node 11118258222 (Jelly Bean Row)' };
+const GEORGE_STREET: Place = { lat: 47.56158, lon: -52.71091, source: 'OSM way 154420813 (George Street)' };
+
+/**
+ * Jellybean Row (stop 4, landmarks/jellybean-row.ts). The houses restyled as row houses: OSM buildings within 90 m of
+ * the Jelly Bean Row node (11118258222, at the foot of Holloway Street), building=house or yes, unnamed, at most 11 m
+ * tall and under 300 m² (named and larger buildings keep their city boxes: King George V Institute 118772687, Javelin
+ * House 118772690, the retail block 1112309095, the large footprints 1198547289, 1198570469, 1198570470, and 1066830684
+ * at 13.8 m). Flat roofs with cornices (OSM has no roof:shape here). `row`: the stepped terrace of nine (ways
+ * 1112309129–1112309137) climbing north-east from the node, the stop's subject.
+ */
+export const JELLYBEAN = {
+  row: [1112309129, 1112309130, 1112309131, 1112309132, 1112309133, 1112309134, 1112309135, 1112309136, 1112309137],
+  others: [
+    1066830689, 1066830683, 1056539537, 1056538212, 1056538210, 1056538209, 1198547290, 1198547291, 1198547292, 1198547293, 1198547294, 1112309096,
+    1112309097, 1112309098, 1112309104, 1112309105, 1112309106,
+  ],
+  /** JOB POSTED: the house the job is posted from (the row's middle). */
+  posted: 1112309133,
+  /** OFFER: the houses whose offers arc to it, in launch order (the first `phone` on phones). The first is ACCEPTED. */
+  offers: [1066830689, 1056539537, 1056538212, 1198547290, 1112309137, 1056538210, 1198547291, 1112309129],
+  phone: 5,
+  /**
+   * City buildings hidden while the stop is on screen: they stand between the camera and the houses (the dark block
+   * at the foot of the row, south of the accepted house, and its neighbours down the slope).
+   */
+  clear: [1066830684, 118772687, 118772690],
+} as const;
+/** Centroids (metres from the node) and heights above the sea (ground, roof) of the houses the framings use. */
+const JB_AT = {
+  posted: [20.5, -33.9, 14.8, 23.8],
+  first: [0.5, -12.8, 14.2, 23.2],
+  last: [46.5, -62.1, 16.5, 25.5],
+  accepted: [-0.5, 32.8, 10.9, 21.5],
+  south: [36.3, 25.0, 7.5, 16.5],
+  west: [-33.1, -8.0, 18.7, 25.7],
+  northWest: [-41.6, -46.1, 26, 35],
+} as const;
+type JbKey = keyof typeof JB_AT;
+/** A house's box as subject points (half-size `r` metres), from its ground to `above` metres over its roof. */
+const jbHouse = (k: JbKey, r = 6, above = 0): Vec3[] => {
+  const [x, z, g, t] = JB_AT[k];
+  return [-r, r].flatMap((dx) => [-r, r].flatMap((dz) => [g, t + above].map((y): Vec3 => [x + dx, { sea: y }, z + dz])));
+};
+/** Every beat's subject: the row with its pin, and the offering houses round it. */
+const JB_ALL: Vec3[] = [...jbHouse('first'), ...jbHouse('last'), ...jbHouse('posted', 6, 8), ...jbHouse('accepted'), ...jbHouse('south'), ...jbHouse('west'), ...jbHouse('northWest')];
+/** The end: the whole row in colour and the houses round it. */
+const JB_END: Vec3[] = [...jbHouse('first', 8), ...jbHouse('last', 8), ...jbHouse('accepted', 6), ...jbHouse('west', 6)];
+/** Looking north-north-west, up Holloway Street's slope, at the row's long side from the south. */
+const JB_LOOK = [-0.3, -1] as const;
+const jbFit = (subject: Vec3[], region: Fit['region'], pitch = -26, pad?: Fit['pad']): Fit => ({ subject, look: JB_LOOK, pitch, region, ...(pad ? { pad } : {}) });
+/**
+ * Where each beat's action is (metres from the node; jellybean-row.ts computes the same from the OSM footprints):
+ * the pin over the posted house (JOB POSTED, OFFER: the offers land on it), and the accepted arc's middle (ACCEPTED,
+ * CHAT). A box centred on it, `r` metres round (`h` up and down), wide enough for every house in the beat, so a
+ * centred fit centres the action.
+ */
+export const JB_ACTION = { pin: [20.5, { sea: 28 }, -33.9], deal: [11.7, { sea: 34 }, -6] } as const satisfies Record<string, Vec3>;
+// (Looking down, a box's near half fills more of the screen than its far half: `ahead` moves the box away along the
+// view by that many metres, so its middle on screen, which the fit centres, falls on the action.)
+const jbAround = (c: Vec3, r: number, h: number, ahead: number, right = 8, rz = r): Vec3[] => {
+  const y = (c[1] as { sea: number }).sea;
+  const L = Math.hypot(JB_LOOK[0], JB_LOOK[1]);
+  const x0 = c[0] + (JB_LOOK[0] * ahead - JB_LOOK[1] * right) / L;
+  const z0 = c[2] + (JB_LOOK[1] * ahead + JB_LOOK[0] * right) / L;
+  return [-r, r].flatMap((dx) => [-rz, rz].flatMap((dz) => [y - h, y + h].map((yy): Vec3 => [x0 + dx, { sea: yy }, z0 + dz])));
+};
+/** OFFER: centred on the pin, every offering house in frame. */
+const JB_OFFERS = jbAround(JB_ACTION.pin, 72, 14, 12);
+/** Phones: their five offers fit a narrower box across the view (the screen's width is what runs out). */
+const JB_OFFERS_PHONE = jbAround(JB_ACTION.pin, 54, 14, 4, 6, 72);
+const JB_TALK_PHONE = jbAround(JB_ACTION.deal, 40, 18, 2, 6, 48);
+/** ACCEPTED and CHAT: centred on the arc, both houses in frame. */
+const JB_TALK = jbAround(JB_ACTION.deal, 48, 18, 12);
+/** From this far into the dwell the teaser has gone (the beats' keys centre the action from here). */
+export const JB_CLEAR = 85;
 
 export const ROUTE: Entry[] = [
   {
@@ -604,7 +688,7 @@ export const ROUTE: Entry[] = [
       clearance: 8,
     },
     dwell: {
-      length: 360,
+      length: 375,
       // Side-on tracking: one fitted key per beat, at its middle, on where its action is (the card, the container), so the
       // camera runs along the lane, left to right only, as the beats play (journey.traceShot(n, 'port') checks the
       // lane position never falls). Right of (or below) the teaser while it is up, then the middle of the screen. From
@@ -614,14 +698,18 @@ export const ROUTE: Entry[] = [
           const clear = at >= PORT_CLEAR;
           return { at, fit: portTrack(a, clear ? 'clear' : 'right'), fov: PORT_FOV, mobile: { fit: portTrackPhone(a, clear ? 'clear' : 'below'), fov: PORT_FOV } };
         }),
-        { at: 360, fit: PORT_RISE, fov: 30, mobile: { fit: PORT_RISE_PHONE, fov: 36 } },
+        // Held on the API gate until the beat has played (\`done\`) and on to \`rise\`; then the crane rise.
+        { at: 305, fit: portTrack(PORT_HOLD, 'clear'), fov: PORT_FOV, mobile: { fit: portTrackPhone(PORT_HOLD, 'clear'), fov: PORT_FOV } },
+        { at: 315, fit: portTrack(PORT_HOLD + 0.5, 'clear'), fov: PORT_FOV, mobile: { fit: portTrackPhone(PORT_HOLD + 0.5, 'clear'), fov: PORT_FOV } },
+        { at: 375, fit: PORT_RISE, fov: 30, mobile: { fit: PORT_RISE_PHONE, fov: PORT_RISE_PHONE_FOV } },
       ],
-      fog: [[360, 0.00024]],
-      banks: [[360, 0.6]],
+      fog: [[375, 0.00024]],
+      banks: [[375, 0.6]],
       marks: { teaser: { at: 0, hold: 70 } },
       // The pipeline's beats (landmarks/port.ts), in its real order: each runs from its cue to the next (\`done\`
       // closes the last), with a real-time minimum per beat; parked, the beat in view loops.
-      cues: { upload: 20, seal: 70, trigger: 115, read: 160, store: 215, serve: 265, done: 305 },
+      // \`rise\` starts the crane rise (port.ts holds it until the API beat has played).
+      cues: { upload: 20, seal: 70, trigger: 115, read: 160, store: 215, serve: 265, done: 305, rise: 315 },
       clearance: 8,
     },
     land: 0,
@@ -638,7 +726,58 @@ export const ROUTE: Entry[] = [
     name: 'Jellybean Row',
     place: JELLYBEAN_ROW,
     content: { kind: 'project', slug: 'jobdone' },
-    status: 'in-progress',
+    status: 'built',
+    landmark: 'jellybean-row',
+    // Its own fine terrain under the houses (they sit on it).
+    detail: 'fine',
+    // From the port's crane rise: up off the water and north-north-east over the harbour and Water Street, coming down
+    // the line of sight onto the row from the south. Its distance to the node never increases (traceShot).
+    approach: {
+      length: 170,
+      shots: [
+        { at: 70, pos: [-190, { sea: 120 }, 560], target: [0, { sea: 20 }, 0], fov: 40, mobile: { pos: [-190, { sea: 140 }, 560], fov: 46 } },
+        { at: 130, pos: [-85, { sea: 115 }, 390], target: [12, { sea: 18 }, -20], fov: 34, mobile: { pos: [-90, { sea: 150 }, 400], fov: 38 } },
+        // Arrival: the row and the houses round it right of the teaser (below it on phones).
+        // (Phones: further back than the fit, since the offers' key, using the whole portrait screen once the teaser
+        // has gone, still has to be nearer.)
+        { at: 170, fit: jbFit(JB_OFFERS, 'right'), fov: 30, mobile: { fit: { ...jbFit(JB_OFFERS_PHONE, 'below', -42), back: 95 }, fov: 30 } },
+      ],
+      fog: [
+        [0, 0.00024],
+        [170, 0.00026],
+      ],
+      banks: [
+        [0, 0.6],
+        [110, 0],
+      ],
+      clearance: 10,
+    },
+    dwell: {
+      length: 330,
+      // Held through the teaser and JOB POSTED; centred on the whole neighbourhood for the offers; in on the deal for
+      // ACCEPTED and CHAT; then up over the row for the full-colour end. Every key nearer the node than the last.
+      shots: [
+        { at: 50, from: { key: 'prev', along: 3 }, fov: 30, mobile: { from: { key: 'prev', along: 3 }, fov: 30 } },
+        { at: JB_CLEAR, fit: jbFit(JB_OFFERS, 'clear'), fov: 30, mobile: { fit: jbFit(JB_OFFERS_PHONE, 'clear', -46), fov: 30 } },
+        { at: 160, from: { key: 'prev', along: 4 }, fov: 30, mobile: { from: { key: 'prev', along: 4 }, fov: 30 } },
+        // (A wider lens than the offers' key: the deal spans the row and the accepted house south of it, and the camera
+        // still comes nearer.)
+        { at: 205, fit: jbFit(JB_TALK, 'clear', -24), fov: 34, mobile: { fit: jbFit(JB_TALK_PHONE, 'clear', -46), fov: 34 } },
+        { at: 255, from: { key: 'prev', along: 4 }, fov: 34, mobile: { from: { key: 'prev', along: 4 }, fov: 34 } },
+        { at: 330, fit: jbFit(JB_END, 'clear', -32, [40, 24, 70, 24]), fov: 34, mobile: { fit: jbFit(JB_END, 'clear', -50, [48, 20, 40, 20]), fov: 34 } },
+      ],
+      fog: [[330, 0.00026]],
+      marks: { teaser: { at: 0, hold: 60 } },
+      // The beats (landmarks/jellybean-row.ts): each from its cue to the next; \`rise\` starts the end move (held until
+      // CHAT has played).
+      cues: { posted: 15, offers: 70, accepted: 160, chat: 205, done: 255, rise: 262 },
+      clearance: 10,
+    },
+    land: 0,
+    panel: {
+      desktop: { fit: jbFit(JB_ALL, 'panel', -20, [30, 24, 24, 24]), fov: 32 },
+      mobile: { fit: jbFit(JB_ALL, 'panel', -30, [30, 20, 20, 20]), fov: 34 },
+    },
   },
   {
     kind: 'moment',
@@ -676,51 +815,29 @@ export const ROUTE: Entry[] = [
   },
 ];
 
-/** Temporary end (J3, until stop 4): on from the port, up off the water towards Jellybean Row. */
+/**
+ * Temporary end (J4, until George Street): on from Jellybean Row, south-west down over Water Street towards George
+ * Street (the anchor; Jellybean Row lies about 480 m east and 650 m north of it).
+ */
 export const END: End = {
   kind: 'end',
   id: 'end',
-  name: 'Jellybean Row',
-  place: JELLYBEAN_ROW,
-  // The anchor is the Jelly Bean Row node, local [-1683, 303]; the port lies 940 m south-south-west of it.
+  name: 'George Street',
+  place: GEORGE_STREET,
   approach: {
     length: 200,
     shots: [
-      {
-        at: 110,
-        pos: [-300, { sea: 70 }, 740],
-        target: [0, { sea: 40 }, 0],
-        fov: 42,
-        mobile: { pos: [-300, { sea: 90 }, 740], fov: 50 },
-      },
-      {
-        at: 200,
-        pos: [-250, { sea: 110 }, 620],
-        target: [0, { sea: 30 }, 0],
-        fov: 42,
-        mobile: { pos: [-250, { sea: 130 }, 620], fov: 50 },
-      },
+      { at: 110, pos: [330, { sea: 95 }, -440], target: [0, { sea: 10 }, 0], fov: 42, mobile: { pos: [330, { sea: 115 }, -440], fov: 50 } },
+      { at: 200, pos: [250, { sea: 105 }, -330], target: [0, { sea: 8 }, 0], fov: 42, mobile: { pos: [250, { sea: 125 }, -330], fov: 50 } },
     ],
     fog: [
-      [0, 0.00024],
-      [200, 0.0002],
-    ],
-    banks: [
-      [0, 0.6],
-      [200, 0.2],
+      [0, 0.00026],
+      [200, 0.00022],
     ],
   },
   hold: {
     length: 100,
-    shots: [
-      {
-        at: 100,
-        pos: [-245, { sea: 112 }, 610],
-        target: [0, { sea: 30 }, 0],
-        fov: 42,
-        mobile: { pos: [-245, { sea: 132 }, 610], fov: 50 },
-      },
-    ],
+    shots: [{ at: 100, pos: [245, { sea: 106 }, -323], target: [0, { sea: 8 }, 0], fov: 42, mobile: { pos: [245, { sea: 126 }, -323], fov: 50 } }],
     marks: { end: { at: 100, hold: 200 } },
   },
 };
