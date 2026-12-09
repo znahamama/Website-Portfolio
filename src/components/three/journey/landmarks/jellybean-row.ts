@@ -180,9 +180,12 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
   const phone = Math.min(innerWidth, innerHeight) < 700;
   const ALL: number[] = [...JELLYBEAN.row, ...JELLYBEAN.others];
   const layer = city.layer;
-  // The city stops drawing these: the stop draws its own.
+  // The city stops drawing these while the stop draws its own: from the entry before this one (the port, where this
+  // stop loads) onward, the same however the reader came (a stop loads lazily; before its window the city's boxes stand).
   const mine = new Set(ALL);
-  layer.setFlags((id) => mine.has(id), { hidden: true });
+  const idx = ctx.timeline.entries.findIndex((x) => x.entry.id === 'jellybean-row');
+  const ownFrom = ctx.timeline.entries[Math.max(0, idx - 1)]!.start;
+  let own: boolean | null = null;
 
   // ── The houses, from their OSM footprints and heights (as the city builds them). ──
   const g = ctx.groundAt;
@@ -586,7 +589,12 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
     update(f) {
       const e = f.entry;
       city.frame(f, posted.centre, 3);
-      // The houses always stand (the city's boxes for them are hidden); the rest only around the stop.
+      // The houses stand from the port on (the city's boxes for them hidden: asserted every frame, undone once); the rest
+      // only around the stop.
+      const ownNow = f.u >= ownFrom;
+      if (ownNow || own !== ownNow) layer.setFlags((id) => mine.has(id), { hidden: ownNow });
+      own = ownNow;
+      root.visible = ownNow;
       const near = f.u >= e.start - 1 && f.u < e.end + 60;
       const motion = !f.reduced;
       // The city recedes round the stop: from the approach's second half through the dwell, back on the way out.
@@ -601,9 +609,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
       st.hover += ((f.hovered ? 1 : 0) - st.hover) * (f.reduced ? 1 : 1 - Math.exp(-f.dt * 8));
       houseWire.value.copy(tokens.wire).lerp(shared.uAccent.value, st.hover * 0.8);
 
-      // The buildings in the way go while the stop is on screen (the city draws them again after).
+      // The buildings in the way go while the stop is on screen (the city draws them again after): asserted every frame
+      // while on, from either direction; undone once.
       const want = f.u >= e.start + span * 0.4 && f.u < e.end + 60;
-      if (want !== st.cleared) {
+      if (want || want !== st.cleared) {
         st.cleared = want;
         layer.setFlags((id) => clear.has(id), { hidden: want });
       }

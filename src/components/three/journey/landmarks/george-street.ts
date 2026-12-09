@@ -16,11 +16,12 @@ import {
   Points,
   ShaderMaterial,
   Vector3,
+  Vector4,
   type PerspectiveCamera,
 } from 'three';
 import { GEORGE, GS_CLEAR } from '../../../../journey/route';
 import { journey } from '../../../journey/state';
-import { baseLights, loadCity, windowCentre, windowSequence } from '../city/city';
+import { baseLights, loadCity, PAINT_MAX, windowCentre, windowSequence } from '../city/city';
 import type { SharedCity } from '../city/shared';
 import { late, unlate } from '../late-pass';
 import { createBeats } from './beats';
@@ -636,8 +637,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
   /** The label: over the crossing, clear above the walkers' lights. */
   const labelAt = streetMid.clone().setY(streetMid.y + 6);
 
+  // On screen, the moment's state is asserted every frame (whatever another stop or a jump left in the shared city
+  // layer, it holds from either direction; the layer uploads nothing when no byte changes). Off, it is undone once.
   const stage = (on: boolean) => {
-    if (on === st.staged) return;
+    if (!on && !st.staged) return;
     st.staged = on;
     if (on) layer.setWindows((id) => frontIds.has(id), { lit: 0, gain: 0 });
     else layer.setWindows((id) => mine.has(id), baseLights);
@@ -650,12 +653,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
     iVis.setX(k, scale);
     iDim.setX(k, dim);
   };
-  /** The bars' windows now (ordered: exactly `lit` of each wall's sequence), and the reflections' and haze's sources. */
-  const lastWin = { s: -1, r: -1, gs: -1, gr: -1 };
+  /** The bars' windows now (ordered: exactly `lit` of each wall's sequence). Every frame while on screen. */
   const setBars = (sLit: number, rLit: number, gs: number, gr: number) => {
-    if (sLit !== lastWin.s || Math.abs(gs - lastWin.gs) > 0.004) layer.setWindows((id) => id === GEORGE.sender, { lit: sLit <= 0 ? 0 : seqS[sLit - 1]!.lit, gain: gs, ordered: true });
-    if (rLit !== lastWin.r || Math.abs(gr - lastWin.gr) > 0.004) layer.setWindows((id) => id === GEORGE.receiver, { lit: rLit <= 0 ? 0 : seqR[rLit - 1]!.lit, gain: gr, ordered: true });
-    Object.assign(lastWin, { s: sLit, r: rLit, gs, gr });
+    layer.setWindows((id) => id === GEORGE.sender, { lit: sLit <= 0 ? 0 : seqS[sLit - 1]!.lit, gain: gs, ordered: true });
+    layer.setWindows((id) => id === GEORGE.receiver, { lit: rLit <= 0 ? 0 : seqR[rLit - 1]!.lit, gain: gr, ordered: true });
   };
 
   return {
@@ -701,7 +702,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
       quadMesh.visible = near;
       // Nothing between the camera and the crossing.
       const want = near && clear.size > 0;
-      if (want !== st.cleared) {
+      if (want || want !== st.cleared) {
         st.cleared = want;
         layer.setFlags((id) => clear.has(id), { hidden: want });
       }
@@ -832,6 +833,22 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
           const hz = 0.05 * k * on;
           haze.push({ p: wp, c: [warm.r * hz, warm.g * hz, warm.b * hz], size: 2.2 });
         }
+        // Colour comes with light: the street's paints show where these warm lights reach (city.ts uPaintL: xyz, reach).
+        const pl: [Vector3, number][] = [];
+        for (const { d, k } of doors) pl.push([d.p.clone().addScaledVector(d.out, 0.8).setY(d.p.y + 1.5), 3.4 * (0.6 + 0.4 * k)]);
+        for (const sg of night.signs) pl.push([sg.at.clone().addScaledVector(sg.out, 0.15 + sg.w / 2).setY(sg.at.y + sg.h / 2), 2.4]);
+        for (const end of night.ends) pl.push([end, 2]);
+        const byCam = (a: Vector3, b: Vector3) => a.distanceToSquared(cam.position) - b.distanceToSquared(cam.position);
+        for (const q of [...quads.slice(2)].map((q) => q.p.clone().addScaledVector(q.dir, q.w / 2).addScaledVector(q.out, 0.4).setY(q.p.y + 0.9)).sort(byCam).slice(0, 8)) pl.push([q, 2.4]);
+        for (const { p: wp, k } of [...wins].sort((a, b) => byCam(a.p, b.p))) {
+          if (pl.length >= PAINT_MAX) break;
+          pl.push([wp, 1.5 * Math.sqrt(k)]);
+        }
+        const pu = layer.material.uniforms;
+        const L = pu.uPaintL!.value as Vector4[];
+        pl.slice(0, PAINT_MAX).forEach(([q, r], i) => L[i]!.set(q.x, q.y, q.z, r));
+        pu.uPaintN!.value = Math.min(PAINT_MAX, pl.length);
+        pu.uPaintOn!.value = on;
         for (const q of quads.slice(2, 10)) {
           const r = q.gain * 0.8 * on;
           refl.push({ p: q.p.clone().addScaledVector(q.dir, q.w / 2).setY(q.p.y + q.h / 2), r: warm.r * r, g: warm.g * r, b: warm.b * r });

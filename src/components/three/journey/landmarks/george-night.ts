@@ -20,7 +20,7 @@ import { late, unlate } from '../late-pass';
 /**
  * George Street at night (landmarks/george-street.ts): the wet road and its reflections, the string lights, the bar
  * signs, the haze round doorways, bulbs and lit windows. All in the Signal look: charcoal, fine edges, the amber accent
- * (and one muted second colour, a deep red, on some signs). The beat (100 bpm) and the bars' levels come from the
+ * (and a muted second colour on some signs: deep red on some, teal on others). The beat (100 bpm) and the bars' levels come from the
  * landmark each frame.
  *
  * Reflections are faked, cheaply: every frame each light's mirror image under the road (and the point under it) is
@@ -85,7 +85,9 @@ export function createNight(o: {
 }) {
   const { shared, root, g, street } = o;
   const red = new Color(0.62, 0.09, 0.12);
+  const teal = new Color(0.06, 0.5, 0.48);
   const warm = o.warm;
+  const tints = { warm, red, teal } as const;
 
   // ── The street: nearest point, distance, along-street position and side. ──
   const cum = [0];
@@ -307,14 +309,14 @@ export function createNight(o: {
     w: number;
     h: number;
     shape: number;
-    red: boolean;
+    tint: keyof typeof tints;
     bar: number;
   }
   const signs: Sign[] = [];
   o.doors.forEach((d, k) => {
     const at = d.p.clone().addScaledVector(d.dir, k === 0 ? 1.1 : -1.1);
     at.y = d.p.y + 2.9;
-    signs.push({ at, out: d.out, w: 0.95, h: 1.25, shape: k === 0 ? 0 : 2, red: false, bar: k + 1 });
+    signs.push({ at, out: d.out, w: 0.95, h: 1.25, shape: k === 0 ? 0 : 2, tint: 'warm', bar: k + 1 });
   });
   {
     // A few more down the street, on walls on both sides, spaced out (none on the pair).
@@ -328,9 +330,9 @@ export function createNight(o: {
       .sort((a, b) => a.n.s - b.n.s);
     const taken: number[] = [];
     const looks = [
-      { shape: 1, red: true },
-      { shape: 3, red: false },
-      { shape: 0, red: true },
+      { shape: 1, tint: 'red' as const },
+      { shape: 3, tint: 'teal' as const },
+      { shape: 0, tint: 'teal' as const },
     ];
     for (const c of cands) {
       if (signs.length >= 2 + looks.length) break;
@@ -356,7 +358,7 @@ export function createNight(o: {
       const up = (p: Vector3) => p.clone().setY(p.y + s.h);
       for (const p of [a, b, up(b), a, up(b), up(a)]) pos.push(p.x, p.y, p.z);
       uv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
-      const c = s.red ? red : warm;
+      const c = tints[s.tint];
       for (let k = 0; k < 6; k++) {
         shape.push(s.shape);
         col.push(c.r, c.g, c.b);
@@ -487,12 +489,14 @@ export function createNight(o: {
 
   // The ripple's rings and the reflections' sources (strands sampled, signs).
   const strandRefs = bulbs.filter((_, i) => i % 5 === 2);
-  const signRefs = signs.map((s) => ({ p: s.at.clone().addScaledVector(s.out, 0.15 + s.w / 2).setY(s.at.y + s.h / 2), c: s.red ? red : warm, bar: s.bar }));
+  const signRefs = signs.map((s) => ({ p: s.at.clone().addScaledVector(s.out, 0.15 + s.w / 2).setY(s.at.y + s.h / 2), c: tints[s.tint], bar: s.bar }));
   const v = new Vector3();
   const m = new Vector3();
 
   return {
     signs,
+    /** Where the strands are fixed to the walls (they light the paint round them). */
+    ends: strands.flatMap(([a, b]) => [a.p, b.p]),
     strands: strands.length,
     bulbs: bulbs.length,
     /**

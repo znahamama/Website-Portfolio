@@ -1,4 +1,4 @@
-import { Color, DataTexture, Group, Mesh, RGBAFormat, type ShaderMaterial, UnsignedByteType, Vector3 } from 'three';
+import { Color, DataTexture, Group, Mesh, RGBAFormat, type ShaderMaterial, UnsignedByteType, Vector3, Vector4 } from 'three';
 import { withBase } from '../../../../lib/url';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
@@ -101,6 +101,19 @@ export function windowCentre(bay: number, floor: number) {
   return { along: (bay + 0.5) * WINDOW.bay, up: WINDOW.sill + (floor + 0.46) * WINDOW.floor };
 }
 
+/** Warm lights that can reveal a kept building's paint (CityLayer's uPaintL), at most. */
+export const PAINT_MAX = 32;
+/** How strongly the light shows a paint (well under the walkers' lights and the lit panes). */
+const PAINT_GAIN = 0.7;
+/** The paints (linear RGB, muted): deep red, mustard, teal, plum, slate blue. */
+const PAINTS = [
+  [0.3, 0.035, 0.035],
+  [0.36, 0.22, 0.03],
+  [0.03, 0.2, 0.19],
+  [0.2, 0.05, 0.18],
+  [0.07, 0.11, 0.26],
+] as const;
+
 /** A stable 0..1 hash of an OSM id (and a salt). */
 const hash01 = (id: number, salt = 0) => (((Math.abs(id) + salt * 7919) * 2654435761) >>> 0) / 4294967296;
 
@@ -135,10 +148,42 @@ ${vmain}
   vFlags = vec3(building < 0.0 ? 0.0 : step(0.66, wl.b), building < 0.0 ? 1.0 : wl.a, building < 0.0 ? 0.0 : step(0.2, wl.b) * (1.0 - step(0.5, wl.b)));`,
   );
   material.fragmentShader = material.fragmentShader
-    .replace('void main()', 'uniform vec3 uWarm;\nuniform float uRecede, uKeepDim;\nvarying vec4 vWall;\nvarying vec3 vWin;\nvarying vec3 vFlags;\nvoid main()')
+    .replace(
+      'void main()',
+      `uniform vec3 uWarm;
+uniform float uRecede, uKeepDim, uPaintOn;
+uniform int uPaintN;
+uniform vec4 uPaintL[${PAINT_MAX}];
+varying vec4 vWall;
+varying vec3 vWin;
+varying vec3 vFlags;
+// A building's paint (PAINTS, by a hash of its index): muted jellybean colours.
+vec3 paintOf(float b) {
+  float k = floor(fract(sin(b * 12.9898 + 4.1) * 43758.5453) * ${PAINTS.length}.0);
+  ${PAINTS.map((c, i) => `if (k < ${i + 1}.0) return vec3(${c.map((v) => v.toFixed(3)).join(', ')});`).join('\n  ')}
+  return vec3(${PAINTS[0]!.map((v) => v.toFixed(3)).join(', ')});
+}
+void main()`,
+    )
     // Kept out of the recede (a stop's own street): the lit fill darkens to charcoal by uKeepDim, so a sunward facade
     // close up reads like the stops' own structures; the edges and the lit panes (added after) keep their strength.
-    .replace('vec3 lit = base * (0.1 + 0.2 * hemi + 1.15 * diff);', 'vec3 lit = base * (0.1 + 0.2 * hemi + 1.15 * diff);\n  lit *= 1.0 - uKeepDim * (1.0 - vFlags.y);')
+    .replace('vec3 lit = base * (0.1 + 0.2 * hemi + 1.15 * diff);', `vec3 lit = base * (0.1 + 0.2 * hemi + 1.15 * diff);
+  lit *= 1.0 - uKeepDim * (1.0 - vFlags.y);
+  // Colour comes with light (George Street, after Jellybean Row): a kept building's paint shows only where warm light
+  // falls on it (doorways, signs, shopfronts, string lights, lit windows: uPaintL, xyz and reach in metres), fading to
+  // charcoal away from them and up the walls.
+  if (uPaintOn > 0.0 && vFlags.y < 0.5) {
+    float w = 0.0;
+    for (int i = 0; i < ${PAINT_MAX}; i++) {
+      if (i >= uPaintN) break;
+      vec4 L = uPaintL[i];
+      vec3 d = vWorld - L.xyz;
+      w += exp(-dot(d, d) / (L.w * L.w));
+    }
+    // Soft saturation, and the street's light thins out up the walls (a window's own glow still shows a little).
+    w = (1.0 - exp(-w)) * mix(0.3, 1.0, 1.0 - smoothstep(3.0, 9.0, vWall.y));
+    lit += paintOf(vWin.z) * mix(vec3(1.0), uWarm, 0.35) * w * w * ${PAINT_GAIN.toFixed(2)} * uPaintOn;
+  }`)
     .replace('vec3 wp = vWorld;', 'if (vFlags.x > 0.5) discard;\n  vec3 wp = vWorld;')
     // Receding (a stop's own subject in front): the rest of the city sinks into the haze, its wire too.
     .replace('vec3 col = mix(face, wire, wireAmt);', 'vec3 col = mix(face, wire, wireAmt);\n  col = mix(col, sky, uRecede * vFlags.y);')
@@ -172,6 +217,9 @@ ${vmain}
   material.uniforms.uWarm = warm;
   material.uniforms.uRecede = { value: 0 };
   material.uniforms.uKeepDim = { value: 0 };
+  material.uniforms.uPaintOn = { value: 0 };
+  material.uniforms.uPaintN = { value: 0 };
+  material.uniforms.uPaintL = { value: Array.from({ length: PAINT_MAX }, () => new Vector4()) };
   material.needsUpdate = true;
   return material;
 }
@@ -273,15 +321,23 @@ export class CityLayer {
     v: Lights | ((id: number, index: number) => Lights),
   ) {
     const d = this.lights.image.data as Uint8Array;
+    let changed = false;
     this.ids.forEach((id, i) => {
       if (!which(id, i)) return;
       const x = typeof v === 'function' ? v(id, i) : v;
-      d[i * 4] = Math.round(Math.min(1, Math.max(0, x.lit)) * 255);
-      d[i * 4 + 1] = Math.round(Math.min(1, Math.max(0, x.gain)) * 255);
       if (x.ordered !== undefined) this.ordered[i] = x.ordered;
-      d[i * 4 + 2] = this.flagB(i);
+      changed = this.put(d, i * 4, Math.round(Math.min(1, Math.max(0, x.lit)) * 255)) || changed;
+      changed = this.put(d, i * 4 + 1, Math.round(Math.min(1, Math.max(0, x.gain)) * 255)) || changed;
+      changed = this.put(d, i * 4 + 2, this.flagB(i)) || changed;
     });
-    this.lights.needsUpdate = true;
+    if (changed) this.lights.needsUpdate = true;
+  }
+
+  /** Writes a byte; true if it changed (a stop may re-assert its state every frame: no upload when nothing moved). */
+  private put(d: Uint8Array, k: number, v: number) {
+    if (d[k] === v) return false;
+    d[k] = v;
+    return true;
   }
 
   /** Per building index: hidden, and ordered windows (both in the texture's blue byte). */
@@ -297,15 +353,16 @@ export class CityLayer {
    */
   setFlags(which: (id: number, index: number) => boolean, v: { hidden?: boolean; recede?: boolean }) {
     const d = this.lights.image.data as Uint8Array;
+    let changed = false;
     this.ids.forEach((id, i) => {
       if (!which(id, i)) return;
       if (v.hidden !== undefined) {
         this.hidden[i] = v.hidden;
-        d[i * 4 + 2] = this.flagB(i);
+        changed = this.put(d, i * 4 + 2, this.flagB(i)) || changed;
       }
-      if (v.recede !== undefined) d[i * 4 + 3] = v.recede ? 255 : 0;
+      if (v.recede !== undefined) changed = this.put(d, i * 4 + 3, v.recede ? 255 : 0) || changed;
     });
-    this.lights.needsUpdate = true;
+    if (changed) this.lights.needsUpdate = true;
   }
 
   /** The reveal: fronts (metres along the axis) and their origin. */

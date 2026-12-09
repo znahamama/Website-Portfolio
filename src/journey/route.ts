@@ -401,7 +401,7 @@ const HARBOUR_FIT_PHONE: Fit = {
 };
 
 const JELLYBEAN_ROW: Place = { lat: 47.56739, lon: -52.70448, source: 'OSM node 11118258222 (Jelly Bean Row)' };
-const GEORGE_STREET: Place = { lat: 47.56158, lon: -52.71091, source: 'OSM way 154420813 (George Street)' };
+const GEORGE_STREET: Place = { lat: 47.561369, lon: -52.711050, source: 'OSM way 154420813 (George Street): the crossing, on its straight stretch' };
 const MEMORIAL: Place = { lat: 47.57336, lon: -52.73376, source: 'OSM way 843545518 (Memorial University, St. John’s campus)' };
 
 /**
@@ -491,16 +491,16 @@ export const JB_CLEAR = 85;
 export const GEORGE = {
   /** The street (metres from the anchor), from its south-west end (OSM way 154420813's nodes, to the bend). */
   street: [
-    [-76.7, 159.4],
-    [-73.2, 152.1],
-    [-50.8, 105.9],
-    [-21.3, 44.7],
-    [8.2, -17.6],
-    [11.5, -22.8],
-    [32.2, -41.9],
-    [45.3, -53.5],
-    [49.1, -56.8],
-    [81.3, -84.2],
+    [-66.2, 135.9],
+    [-62.7, 128.6],
+    [-40.3, 82.4],
+    [-10.8, 21.2],
+    [18.7, -41.1],
+    [22, -46.3],
+    [42.7, -65.4],
+    [55.8, -77],
+    [59.6, -80.3],
+    [91.8, -107.7],
   ],
   /** The songs leave this one (the east side)… */
   sender: 699267097,
@@ -510,9 +510,10 @@ export const GEORGE = {
   fronting: 16,
   /**
    * City buildings hidden while the moment is on screen: they stand between the camera and the stream (699267090 juts
-   * out past the receiver's front on the west side; 699267098 clips the sender's front from the centred key).
+   * out past the receiver's front on the west side; 699267098 clips the sender's front from the centred key; 699267099,
+   * 699267081 and 699267087 stand at the bend the camera comes down round, 9–18 m from it, and would fill the frame).
    */
-  clear: [699267090, 699267098],
+  clear: [699267090, 699267098, 699267099, 699267081, 699267087],
 };
 /**
  * The straight stretch the pair stands on (OSM nodes 1672875596 → 9325913741), looked down from the bend at its
@@ -531,14 +532,19 @@ const gsLook = (deg: number) => {
  * footprints: the sender's west face, the receiver's east face), from the ground to their roofs, and the arcs' top.
  */
 const GS_SENDER_WALL = [
-  [-4.8, 27.4],
-  [-1.3, 20.8],
+  [5.7, 3.9],
+  [9.2, -2.7],
 ] as const;
 const GS_RECEIVER_WALL = [
-  [-23.7, 33.3],
-  [-14, 13],
+  [-13.2, 9.8],
+  [-3.5, -10.5],
 ] as const;
-const GS_MID: Vec3 = [-10.5, 0, 23.5];
+const GS_MID: Vec3 = [0, 0, 0];
+/** The sender's wall facing up the street, toward the camera: its windows go dark one by one as the songs leave. */
+const GS_SENDER_FRONT = [
+  [9.2, -2.7],
+  [21.8, 3.3],
+] as const;
 // The crossing: the two facing walls from the street to the receiver's top lit floor (10 m), and the label over it.
 const GS_PAIR: Vec3[] = [
   ...[...GS_SENDER_WALL, ...GS_RECEIVER_WALL].flatMap(([x, z]) => [0, 10].map((y): Vec3 => [x, y, z])),
@@ -548,10 +554,10 @@ const GS_PAIR: Vec3[] = [
  * Where the camera stands: in the street, at eye level (3 m, just over the crowd's heads), on its centre line ~30 m up
  * the street from the crossing, looking slightly up along it.
  */
-const GS_PREFER: Vec3 = [2.2, 3, -5];
+const GS_PREFER: Vec3 = [12.7, 3, -28.5];
 /**
- * Within `min`..`max` metres of the pair: never past the anchor (the moment's place, ~26 m from the pair on the same
- * line, which traceShot measures to), and never back round the bend; a narrower safe area widens the lens instead.
+ * Within `min`..`max` metres of the crossing (the anchor: traceShot measures to it, so coming closer only lowers the
+ * distance), and never back round the bend; a narrower safe area widens the lens instead.
  */
 const GS_REACH = { from: GS_MID, min: 29, max: 36 };
 /** The arrival keeps a little further out (the glide on to the centred key only closes in). */
@@ -561,24 +567,45 @@ const GS_ARRIVE = 31;
  * boundaries of the facing walls) from the street to over the walkers' lights, and the label's height over the middle.
  */
 const GS_WALK: Vec3[] = [
-  [-3.2, 0, 24.4],
-  [-3.2, 2.8, 24.4],
-  [-16.4, 0, 18],
-  [-16.4, 2.8, 18],
-  [-9.8, 6.6, 21.2],
+  [7.3, 0, 0.9],
+  [7.3, 2.8, 0.9],
+  [-5.9, 0, -5.5],
+  [-5.9, 2.8, -5.5],
+  [0.7, 6.6, -2.3],
 ];
 /** Centred (desktop): the walk and the receiving wall up to its third lit floor, so the walkers sit near the middle. */
 const GS_CROSSING: Vec3[] = [...GS_WALK, ...GS_RECEIVER_WALL.map(([x, z]): Vec3 => [x, 8, z])];
-const gsFit = (region: Fit['region'], pitch: number, yaw = 0, pad?: Fit['pad'], min = GS_REACH.min, subject = GS_PAIR): Fit => ({
+const gsFit = (region: Fit['region'], pitch: number, yaw = 0, pad?: Fit['pad'], min = GS_REACH.min, subject = GS_PAIR, max = GS_REACH.max): Fit => ({
   subject,
   look: gsLook(yaw),
   pitch,
   region,
   prefer: GS_PREFER,
-  reach: { ...GS_REACH, min },
+  reach: { from: GS_REACH.from, min, max },
   ...(pad ? { pad } : {}),
 });
-const gsWalk = (region: Fit['region'], pitch: number, min = GS_REACH.min, pad?: Fit['pad']) => gsFit(region, pitch, 0, pad, min, GS_WALK);
+/** Phones come closer to the walk (the anchor is the crossing: the distance only falls). */
+const GS_WALK_REACH = { arrive: 17, min: 14 } as const;
+/**
+ * Phones frame the walk itself, between the doorways: where the walkers turn across (1.6 m out of each door, as
+ * george-street.ts OUT) from the street to over their lights, and the label over the middle. The doorways sit just
+ * outside the frame's edges; on a portrait screen the whole door-to-door span would leave the people tiny.
+ */
+const GS_WALK_PHONE: Vec3[] = [
+  [5.9, 0, 0.2],
+  [5.9, 2.8, 0.2],
+  [-4.5, 0, -4.8],
+  [-4.5, 2.8, -4.8],
+  [0.7, 6.6, -2.3],
+];
+const gsWalk = (region: Fit['region'], pitch: number, min: number = GS_WALK_REACH.min, pad?: Fit['pad']) => gsFit(region, pitch, 0, pad, min, GS_WALK_PHONE);
+/**
+ * The desktop arrival: the pair and the sender's emptying front, all right of the teaser. Wider than the dwell's
+ * subject, so it stands further back (within `GS_ARRIVE_MAX`, nearer than the bend key before it: the approach only
+ * closes in).
+ */
+const GS_ARRIVE_MAX = 46;
+const GS_ARRIVAL: Vec3[] = [...GS_PAIR, ...GS_SENDER_FRONT.flatMap(([x, z]) => [0, 10].map((y): Vec3 => [x, y, z]))];
 /** From this far into the pass the teaser has gone: the keys centre the stream, and fitCheck() requires it there. */
 export const GS_CLEAR = 40;
 /** Degrees the desktop arrival turns east of the axis: the pair right of the teaser, the camera still over the street. */
@@ -922,13 +949,13 @@ export const ROUTE: Entry[] = [
       shots: [
         // The turn from the row (it looked north-north-west) round through the west to George Street (south-west),
         // level, so the view never tips down past the camera.
-        { at: 14, pos: [470, { sea: 98 }, -500], target: [120, { sea: 40 }, -560], fov: 40, mobile: { pos: [470, { sea: 104 }, -500], fov: 46 } },
-        { at: 32, pos: [250, { sea: 95 }, -360], target: [-17, 8, 22], fov: 40, mobile: { pos: [250, { sea: 110 }, -360], fov: 46 } },
+        { at: 14, pos: [480.5, { sea: 98 }, -523.5], target: [130.5, { sea: 40 }, -583.5], fov: 40, mobile: { pos: [480.5, { sea: 104 }, -523.5], fov: 46 } },
+        { at: 32, pos: [260.5, { sea: 95 }, -383.5], target: [-6.5, 8, -1.5], fov: 40, mobile: { pos: [260.5, { sea: 110 }, -383.5], fov: 46 } },
         // Down onto the street's north-east stretch, over its middle, then low round the bend into the straight stretch.
-        { at: 55, pos: [60, 20, -66], target: [-17, 8, 22], fov: 40, mobile: { pos: [60, 22, -66], fov: 44 } },
-        { at: 63, pos: [12, 7.5, -22], target: [-12, 5, 26], fov: 36, mobile: { pos: [12, 7.5, -22], fov: 40 } },
+        { at: 55, pos: [70.5, 20, -89.5], target: [-6.5, 8, -1.5], fov: 40, mobile: { pos: [70.5, 22, -89.5], fov: 44 } },
+        { at: 63, pos: [22.5, 7.5, -45.5], target: [-1.5, 5, 2.5], fov: 36, mobile: { pos: [22.5, 7.5, -45.5], fov: 40 } },
         // Arrival: at eye level in the street, the crossing right of the teaser (on phones, the walk below it).
-        { at: 70, fit: gsFit('right', 5, GS_YAW, undefined, GS_ARRIVE), fov: 34, mobile: { fit: gsWalk('below', 4, GS_ARRIVE), fov: 34 } },
+        { at: 70, fit: gsFit('right', 5, GS_YAW, undefined, GS_ARRIVE, GS_ARRIVAL, GS_ARRIVE_MAX), fov: 34, mobile: { fit: gsWalk('below', 4, GS_WALK_REACH.arrive), fov: 34 } },
       ],
       fog: [
         [0, 0.00026],

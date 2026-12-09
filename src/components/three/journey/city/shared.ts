@@ -46,6 +46,7 @@ export function sharedCity(ctx: LandmarkContext, region = 'downtown'): Promise<S
           // Each stop round here asks for its recede after this call (the larger holds: two stops' overlap).
           (layer.material.uniforms.uRecede as { value: number }).value = 0;
           (layer.material.uniforms.uKeepDim as { value: number }).value = 0;
+          (layer.material.uniforms.uPaintOn as { value: number }).value = 0;
           const visible = f.u >= from && f.u < to;
           layer.root.visible = visible;
           layer.tick(f.time, visible ? f.camera.position : focus, 1700, f.reduced ? 50 : budgetMs);
