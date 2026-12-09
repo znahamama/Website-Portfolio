@@ -61,6 +61,9 @@ const ARC_LIFT = [0.3, 5] as const;
 
 const CUES = ['posted', 'offers', 'accepted', 'chat', 'done'] as const;
 const BEATS = CUES.length - 1;
+/** Tag strength (the port's): a beat done, and every label in the end view. */
+const DONE = 0.5;
+const DIAGRAM = 0.82;
 const MIN_S = [1.8, 3.4, 1.6, 2.6];
 
 /** The street front: the walls whose outward normal faces this way (south-east, towards Water Street) get the door. */
@@ -654,28 +657,36 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
       const frozen = !motion;
       const show = near && fade > 0.5 && f.u >= e.dwellStart - 5;
       const sc = phone ? 0.8 : 1;
-      const step = (from: number, to: number) => {
-        const active = !frozen && p >= from && p < to;
-        return { active, age: frozen ? 9 : (p - from) * 2, level: active ? 1 : 0.7 };
-      };
-      const tagOf = (row: number, box: ReturnType<typeof projectBox>, from: number, to: number, extra: Partial<TagState> = {}): TagState | null => {
+      // The port's rules: the active beat's label full-strength accent (the brightest); a beat done drops to DONE. In
+      // the full-colour end (and reduced motion) the outcome, ACCEPTED and CHAT, is accent again at full strength,
+      // JOB POSTED at DIAGRAM.
+      const end = frozen ? 1 : smooth(BEATS - 0.1, BEATS, p);
+      const tagOf = (row: number, box: ReturnType<typeof projectBox>, from: number, to: number, outcome: boolean, extra: Partial<TagState> = {}): TagState | null => {
         if (!show || (!frozen && p < from)) return null;
-        const s = step(from, to);
-        return { ...box, age: s.age, row, altRow: row, altAge: s.active ? s.age : -1, level: s.level, priority: s.active ? 3 : 2, hidden: box.behind, canFlip: true, scale: sc, ...extra };
+        const active = !frozen && p < to;
+        const age = frozen ? 9 : (p - from) * 2;
+        const lit = active || (outcome && end > 0.5);
+        const level = active ? 1 - (1 - DONE) * smooth(to - 0.12, to, p) * (outcome ? 1 - end : 1) : outcome ? MathUtils.lerp(DONE, 1, end) : MathUtils.lerp(DONE, DIAGRAM, end);
+        return { ...box, age, row, altRow: row, altAge: lit ? (frozen ? 9 : age) : -1, level, priority: lit ? 3 : 2, hidden: box.behind, canFlip: true, scale: sc, ...extra };
       };
       // (The bracket takes in the pin, so its label sits above it.)
-      tags.set(T.posted, tagOf(0, projectBox([...posted.corners, pinAt().add(v.set(0, PIN.size * 0.8, 0))], cam, res), 0.3, 1));
+      tags.set(T.posted, tagOf(0, projectBox([...posted.corners, pinAt().add(v.set(0, PIN.size * 0.8, 0))], cam, res), 0.3, 1, false));
       // ACCEPTED on the fixer's window the line leaves from (the whole house runs into the frame's foot up close).
-      tags.set(T.accepted, tagOf(1, projectBox(fixerWin, cam, res), 2.3, 3));
-      // CHAT on the line's lower half, clear of JOB POSTED at the pin.
-      const mid = projectBox([deal[Math.floor(ARC_N * 0.3)]!], cam, res);
-      tags.set(T.chat, p >= 3.1 || frozen ? tagOf(2, { ...mid, hx: 0, hy: 0 }, 3.1, 4, { bracket: false }) : null);
+      tags.set(T.accepted, tagOf(1, projectBox(fixerWin, cam, res), 2.3, 3, true));
+      // CHAT beside the line's lower part, to its left over the dark street (not on a painted wall), clear of JOB POSTED.
+      // (Desktops: right of the line where it crosses the street below the row's front; phones, steeper: left of it.)
+      const on = projectBox([deal[Math.floor(ARC_N * (phone ? 0.24 : 0.12))]!], cam, res);
+      const cs = tags.labelSize(2, f.pixelRatio, sc);
+      const gap = 10 * f.pixelRatio;
+      const chatBox = { ...on, cx: phone ? on.cx - gap - cs.w : on.cx + gap, cy: on.cy + cs.h / 2, hx: 0, hy: 0 };
+      tags.set(T.chat, p >= 3.1 || frozen ? tagOf(2, chatBox, 3.1, 4, true, { bracket: false }) : null);
       OFFERS.forEach((h, i) => {
         const at = 1 + launch(i);
-        // Each OFFER on its house's window while its arc is out; gone at ACCEPTED (the accepted one becomes ACCEPTED).
+        // Each OFFER (the active beat: accent) on its house while its arc is out; gone at ACCEPTED.
         const on = !frozen && p >= at && p < 2.25;
         const w = projectBox([h.window.clone().setY(h.roof + 1.5)], cam, res);
-        tags.set(3 + i, on && show ? { ...w, hx: 0, hy: 0, age: (p - at) * 2, row: 3, bracket: false, level: 0.85 * (1 - smooth(2.05, 2.25, p)), priority: 1, hidden: w.behind, scale: sc * 0.85, distance: h.centre.distanceTo(cam.position) } : null);
+        const age = (p - at) * 2;
+        tags.set(3 + i, on && show ? { ...w, hx: 0, hy: 0, age, row: 3, altRow: 3, altAge: age, bracket: false, level: 1 - smooth(2.05, 2.25, p), priority: 1, hidden: w.behind, scale: sc * 0.85, distance: h.centre.distanceTo(cam.position) } : null);
       });
       tags.end(f.dt, f.pixelRatio, frozen);
       for (const pk of picks) pk.layers.set(f.active && f.dwell > 0 ? 0 : PICK_OFF);

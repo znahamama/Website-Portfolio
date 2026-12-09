@@ -451,8 +451,10 @@ const jbAround = (c: Vec3, r: number, h: number, ahead: number, right = 8, rz = 
 /** OFFER: centred on the pin, every offering house in frame. */
 const JB_OFFERS = jbAround(JB_ACTION.pin, 72, 14, 12);
 /** Phones: their five offers fit a narrower box across the view (the screen's width is what runs out). */
-const JB_OFFERS_PHONE = jbAround(JB_ACTION.pin, 54, 14, 4, 6, 72);
-const JB_TALK_PHONE = jbAround(JB_ACTION.deal, 40, 18, 2, 6, 48);
+const JB_OFFERS_PHONE = jbAround(JB_ACTION.pin, 46, 12, 4, 6, 66);
+const JB_TALK_PHONE = jbAround(JB_ACTION.deal, 34, 16, 4, 4, 44);
+/** Phones' arrival: the pinned house and the row (the neighbourhood comes in as the lens widens for the beats). */
+const JB_ROW: Vec3[] = [...jbHouse('first', 5), ...jbHouse('last', 5), ...jbHouse('posted', 5, 10)];
 /** ACCEPTED and CHAT: centred on the arc, both houses in frame. */
 const JB_TALK = jbAround(JB_ACTION.deal, 48, 18, 12);
 /** From this far into the dwell the teaser has gone (the beats' keys centre the action from here). */
@@ -738,9 +740,9 @@ export const ROUTE: Entry[] = [
         { at: 70, pos: [-190, { sea: 120 }, 560], target: [0, { sea: 20 }, 0], fov: 40, mobile: { pos: [-190, { sea: 140 }, 560], fov: 46 } },
         { at: 130, pos: [-85, { sea: 115 }, 390], target: [12, { sea: 18 }, -20], fov: 34, mobile: { pos: [-90, { sea: 150 }, 400], fov: 38 } },
         // Arrival: the row and the houses round it right of the teaser (below it on phones).
-        // (Phones: further back than the fit, since the offers' key, using the whole portrait screen once the teaser
-        // has gone, still has to be nearer.)
-        { at: 170, fit: jbFit(JB_OFFERS, 'right'), fov: 30, mobile: { fit: { ...jbFit(JB_OFFERS_PHONE, 'below', -42), back: 95 }, fov: 30 } },
+        // (Phones: the row and its pin on a long lens, filling the screen below the teaser; the beats' keys widen the
+        // lens as they come nearer, so the camera still only moves in.)
+        { at: 170, fit: jbFit(JB_OFFERS, 'right'), fov: 30, mobile: { fit: jbFit(JB_ROW, 'below', -42), fov: 14 } },
       ],
       fog: [
         [0, 0.00024],
@@ -757,14 +759,14 @@ export const ROUTE: Entry[] = [
       // Held through the teaser and JOB POSTED; centred on the whole neighbourhood for the offers; in on the deal for
       // ACCEPTED and CHAT; then up over the row for the full-colour end. Every key nearer the node than the last.
       shots: [
-        { at: 50, from: { key: 'prev', along: 3 }, fov: 30, mobile: { from: { key: 'prev', along: 3 }, fov: 30 } },
-        { at: JB_CLEAR, fit: jbFit(JB_OFFERS, 'clear'), fov: 30, mobile: { fit: jbFit(JB_OFFERS_PHONE, 'clear', -46), fov: 30 } },
-        { at: 160, from: { key: 'prev', along: 4 }, fov: 30, mobile: { from: { key: 'prev', along: 4 }, fov: 30 } },
+        { at: 50, from: { key: 'prev', along: 3 }, fov: 30, mobile: { from: { key: 'prev', along: 3 }, fov: 14 } },
+        { at: JB_CLEAR, fit: jbFit(JB_OFFERS, 'clear'), fov: 30, mobile: { fit: jbFit(JB_OFFERS_PHONE, 'clear', -46), fov: 32 } },
+        { at: 160, from: { key: 'prev', along: 4 }, fov: 30, mobile: { from: { key: 'prev', along: 4 }, fov: 32 } },
         // (A wider lens than the offers' key: the deal spans the row and the accepted house south of it, and the camera
         // still comes nearer.)
-        { at: 205, fit: jbFit(JB_TALK, 'clear', -24), fov: 34, mobile: { fit: jbFit(JB_TALK_PHONE, 'clear', -46), fov: 34 } },
-        { at: 255, from: { key: 'prev', along: 4 }, fov: 34, mobile: { from: { key: 'prev', along: 4 }, fov: 34 } },
-        { at: 330, fit: jbFit(JB_END, 'clear', -32, [40, 24, 70, 24]), fov: 34, mobile: { fit: jbFit(JB_END, 'clear', -50, [48, 20, 40, 20]), fov: 34 } },
+        { at: 205, fit: jbFit(JB_TALK, 'clear', -24), fov: 34, mobile: { fit: jbFit(JB_TALK_PHONE, 'clear', -46), fov: 38 } },
+        { at: 255, from: { key: 'prev', along: 4 }, fov: 34, mobile: { from: { key: 'prev', along: 4 }, fov: 38 } },
+        { at: 330, fit: jbFit(JB_END, 'clear', -32, [40, 24, 70, 24]), fov: 34, mobile: { fit: jbFit(JB_END, 'clear', -50, [48, 20, 40, 20]), fov: 48 } },
       ],
       fog: [[330, 0.00026]],
       marks: { teaser: { at: 0, hold: 60 } },
