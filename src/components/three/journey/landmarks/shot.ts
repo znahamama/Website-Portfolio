@@ -151,8 +151,23 @@ const _d1 = new Vector3();
 const _v = new Vector3();
 const UP = new Vector3(0, 1, 0);
 
+/** Metres the impact pose sits behind the harbour's arrival, on its line of sight (the glide from the splash is forward). */
+export const IMPACT_LEAD = 30;
+/** Smooth minimum of a and b (width k): never above either, non-decreasing in each. */
+const smin = (a: number, b: number, k: number) => {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.min(a, b) - (h * h * k) / 4;
+};
+const _e = new Vector3();
+
+/** The impact position in plan: IMPACT_LEAD metres behind the arrival, on its horizontal line of sight. */
+export function impactPlan(end: CameraShot, out = new Vector3()) {
+  _e.copy(end.target).sub(end.pos).setY(0).normalize();
+  return out.copy(end.pos).addScaledVector(_e, -IMPACT_LEAD);
+}
+
 /** The camera's position and field of view at progress s, before the distance guard and the aim. Returns the launch blend. */
-function chasePose(muzzle: Vector3, s: number, start: CameraShot, aspect: number, cam: CameraShot) {
+function chasePose(muzzle: Vector3, s: number, start: CameraShot, end: CameraShot, aspect: number, cam: CameraShot) {
   const portrait = aspect < 0.9;
   const h = _h.copy(SPLASH).sub(muzzle).setY(0);
   const D = h.length();
@@ -167,20 +182,24 @@ function chasePose(muzzle: Vector3, s: number, start: CameraShot, aspect: number
   const a0 = _d0.dot(h);
   const l0 = _d0.dot(_side);
   const y0 = start.pos.y;
+  // The impact pose (J3d): behind the harbour's telephoto arrival, on its line of sight.
+  impactPlan(end, _d1).sub(muzzle);
+  const aE = _d1.dot(h);
+  const lE = _d1.dot(_side);
 
-  // The chase. Close behind just after the launch, a steady chase distance, then back and out
-  // to the south side for the descent (a = s·D − back only ever grows: back' < D).
-  const back = MathUtils.lerp(10, portrait ? 56 : 46, smooth(0, 0.09, s)) + (portrait ? 230 : 220) * smooth(0.45, 1, s) ** 1.5;
-  // A little to the south of the line from the start (so the ribbon behind the ball reads as a
-  // curve, not end-on), then well out to the south side for the descent.
-  const lat = -(portrait ? 20 : 16) * smooth(0, 0.09, s) - (portrait ? 175 : 165) * smooth(0.15, 1, s);
+  // The chase: close behind just after the launch, then a steady chase distance, until it reaches the impact
+  // pose's along-track place, where it eases to a stop (a smooth minimum: a only ever grows) and the ball flies on
+  // away from it, held by the long lens. Sideways it moves over to the impact pose as it nears that place.
+  const back = MathUtils.lerp(10, portrait ? 56 : 46, smooth(0, 0.09, s));
   const aC = s * D - back;
+  const lat = -(portrait ? 20 : 16) * smooth(0, 0.09, s);
+  const near = smooth(-260, 0, aC - aE);
   // Launch blend: eased over the first 24 m of arc (the gun and smoke in frame until about 9 m).
   const w = smooth(0, 24, sm);
-  const a = MathUtils.lerp(a0, Math.max(a0, aC), w);
-  const l = MathUtils.lerp(l0, lat, w);
+  const a = MathUtils.lerp(a0, Math.max(a0, smin(aC, aE, 120)), w);
+  const l = MathUtils.lerp(l0, MathUtils.lerp(lat, lE, near), w);
   cam.pos.copy(muzzle).addScaledVector(h, a).addScaledVector(_side, l);
-  cam.fov = MathUtils.lerp(start.fov, portrait ? 52 : 48, w);
+  cam.fov = MathUtils.lerp(start.fov, MathUtils.lerp(portrait ? 52 : 48, end.fov, near), w);
   const fovEff = MathUtils.degToRad(effectiveFov(cam.fov, aspect));
   // Height: the ball held at ballY(s), with the view pitched to put the horizon at HORIZON_Y.
   const plan = Math.hypot(ball.x - cam.pos.x, ball.z - cam.pos.z);
@@ -197,17 +216,18 @@ function chasePose(muzzle: Vector3, s: number, start: CameraShot, aspect: number
  */
 const GUARD_N = 600;
 const guards = new WeakMap<CameraShot, Map<string, Float32Array>>();
-function guardOf(muzzle: Vector3, start: CameraShot, aspect: number) {
+function guardOf(muzzle: Vector3, start: CameraShot, end: CameraShot, aspect: number) {
   let byAspect = guards.get(start);
   if (!byAspect) guards.set(start, (byAspect = new Map()));
-  const key = `${aspect.toFixed(2)}|${muzzle.x.toFixed(1)},${muzzle.y.toFixed(1)},${muzzle.z.toFixed(1)}|${flight.length.toFixed(1)}`;
+  const v = (p: Vector3) => `${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`;
+  const key = `${aspect.toFixed(2)}|${v(muzzle)}|${flight.length.toFixed(1)}|${v(end.pos)}|${v(end.target)}|${end.fov.toFixed(2)}`;
   let g = byAspect.get(key);
   if (!g) {
     g = new Float32Array(GUARD_N + 1);
     const tmp = { pos: new Vector3(), target: new Vector3(), fov: 46 };
     let min = Infinity;
     for (let i = 0; i <= GUARD_N; i++) {
-      chasePose(muzzle, i / GUARD_N, start, aspect, tmp);
+      chasePose(muzzle, i / GUARD_N, start, end, aspect, tmp);
       min = Math.min(min, tmp.pos.distanceTo(SPLASH));
       g[i] = min;
     }
@@ -226,19 +246,20 @@ function guardOf(muzzle: Vector3, start: CameraShot, aspect: number) {
  * muzzle. It aims at the ball from the first frame the ball exists.
  *
  * Chase: it trails the ball in plan (`back` metres behind along the flight line,
- * `lat` metres to the south of it, a little from the start so the ribbon reads) at a height that holds the ball just below the
- * centre of the frame with the horizon in the upper third (HORIZON_Y). Over the descent it
- * drops further back and out to the south side, so it comes in low on the splash
- * from the east-south-east, facing the ships and the downtown behind it.
+ * a little to the south of it so the ribbon reads) at a height that holds the ball just below the
+ * centre of the frame with the horizon in the upper third (HORIZON_Y), until it reaches the
+ * impact pose (`end`, the harbour's telephoto arrival, IMPACT_LEAD metres back on its line of
+ * sight): there it eases to a stop and narrows to the arrival's lens, and the ball flies on away
+ * from it into the basin, coming down in front of the ships and downtown.
  *
  * Its along-track coordinate never decreases and every term is a function of s; the
  * guard above then makes its distance to the splash non-increasing by construction
  * (checked by journey.traceShot()).
  */
-export function flightCamera(muzzle: Vector3, s: number, start: CameraShot, aspect: number, cam: CameraShot) {
-  const w = chasePose(muzzle, s, start, aspect, cam);
+export function flightCamera(muzzle: Vector3, s: number, start: CameraShot, end: CameraShot, aspect: number, cam: CameraShot) {
+  const w = chasePose(muzzle, s, start, end, aspect, cam);
   // The guard: onto the running minimum (linear between samples, so also non-increasing).
-  const g = guardOf(muzzle, start, aspect);
+  const g = guardOf(muzzle, start, end, aspect);
   const x = MathUtils.clamp(s, 0, 1) * GUARD_N;
   const i = Math.min(GUARD_N - 1, Math.floor(x));
   const rMax = MathUtils.lerp(g[i]!, g[i + 1]!, x - i);

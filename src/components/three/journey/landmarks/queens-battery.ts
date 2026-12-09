@@ -447,6 +447,8 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
     if (!s) starts.set(portrait, (s = ctx.shotAt(span.fire, portrait)));
     return s;
   };
+  /** The harbour's arrival (where the flight's impact pose lines up behind it): stop 2's dwell start. */
+  const arrive = ctx.timeline.entries.find((e) => e.entry.id === 'harbour')?.dwellStart ?? span.splash;
 
   /** Scroll cues (absolute vh), from route.ts. */
   const cue = (f: LandmarkFrame, k: string) => {
@@ -516,7 +518,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
       // The shot: from the `fire` cue the shot's rig has the camera (it only ever closes on the
       // splash); fired sooner by a click, the camera turns onto the ball where it stands.
       const sBall = progress(span, f.u);
-      if (f.u >= span.fire || sBall > 0) flightCamera(muzzle, sBall, startOf(portrait), (f.camera as PerspectiveCamera).aspect, cam);
+      if (f.u >= span.fire || sBall > 0) flightCamera(muzzle, sBall, startOf(portrait), ctx.shotAt(arrive, portrait), (f.camera as PerspectiveCamera).aspect, cam);
       const tau = tauOf(f);
       const g = tau - LEAD;
       if (f.reduced || g < 0 || tau >= 99) return;

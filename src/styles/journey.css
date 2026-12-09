@@ -117,6 +117,10 @@ a { color: inherit; }
 .teaser .rule { transition: color 1.6s var(--signal-ease), opacity 1.6s var(--signal-ease); }
 .teaser.is-fired .rule { color: var(--signal-fire); opacity: 1; transition: none; }
 .teaser .act { margin-top: 1.5rem; }
+/* A stop whose skyline rises into the middle band (route.ts `teaser: 'top'`): the block sits at the top of the sky,
+   under the top bar. */
+.teaser--top { justify-content: flex-start; padding-top: clamp(4rem, 9vh, 8.5rem); }
+.teaser--top .act { margin-top: 0.875rem; }
 .teaser { transition: opacity 400ms var(--signal-ease); }
 .dialog-open .teaser { opacity: 0; }
 
@@ -261,9 +265,10 @@ html:not(.scene-live) .hud-dialog { background: var(--signal-fog); }
   .beat:not(.beat--end) { justify-content: flex-start; padding-top: 15vh; align-items: flex-start !important; text-align: left !important; }
   .beat:not(.beat--end) .beat-inner { position: relative; }
   .beat:not(.beat--end) .beat-inner::before {
-    content: ''; position: absolute; inset: -3rem -2rem; z-index: -1;
+    content: ''; position: absolute; inset: -3rem -2rem; z-index: -1; opacity: var(--hud-k, 1);
     background: radial-gradient(closest-side, color-mix(in srgb, var(--signal-ink) 70%, transparent), transparent);
   }
+  .beat.teaser--top { padding-top: 5.25rem; }
   .headline { font-size: 3rem; }
   .topbar nav { gap: 1rem; }
   .transmission--bar, .place { display: none; }

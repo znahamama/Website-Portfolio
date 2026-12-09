@@ -12,6 +12,7 @@ import {
   Vector3,
   type PerspectiveCamera,
 } from 'three';
+import { HARBOUR_HERO } from '../../../../journey/route';
 import { journey, sweepFromUrl } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
@@ -60,12 +61,22 @@ const SHIPS: (ShipSpec & { amber: boolean })[] = [
   { kind: 'supply', x: -978, z: 68, yaw: -0.4, amber: false }, // berth 17 quay
   { kind: 'supply', x: -1231, z: 93, yaw: -2.63, amber: false }, // berth 16
   { kind: 'tug', x: -1343, z: 161, yaw: 0.635, amber: false }, // berth 15
-  { kind: 'supply', x: -1440, z: 262, yaw: 0.864, amber: true }, // berth 14
+  { kind: 'supply', x: -1440, z: 262, yaw: 0.864, amber: false }, // berth 14
   { kind: 'tug', x: -1537, z: 442, yaw: -2.41, amber: false }, // berth 12
-  { kind: 'supply', x: -1262, z: 300, yaw: 1.05, amber: true }, // at anchor
-  { kind: 'supply', x: -1420, z: 560, yaw: 0.9, amber: false }, // at anchor
-  { kind: 'tug', x: -1130, z: 420, yaw: 2.2, amber: true }, // at anchor
+  { kind: 'supply', x: -1330, z: 445, yaw: 1.05, amber: true }, // at anchor, behind the hero: the secondary MATCH
+  { kind: 'supply', x: -1460, z: 610, yaw: 0.9, amber: false }, // at anchor
+  // The hero (route.ts HARBOUR_HERO): at anchor nearest the splash, the arrival's subject.
+  { kind: 'supply', x: HARBOUR_HERO.x, z: HARBOUR_HERO.z, yaw: HARBOUR_HERO.yaw, amber: true },
 ];
+/** The hero's index in SHIPS. */
+const HERO = SHIPS.length - 1;
+/**
+ * Tag hierarchy at the arrival (a radar sorting ships, one subject): the hero's MATCH full; the other eligible ship's
+ * MATCH smaller at about 70%; the TRK_LABELS ships nearest the hero on screen keep a faint TRK label; every other
+ * lock keeps only a ghost of its brackets.
+ */
+const TRK_LABELS = 2;
+const TIER = { second: { scale: 0.85, level: 0.7 }, trk: { scale: 0.8, level: 0.45 }, ghost: { scale: 0.8, level: 0.18 } };
 
 /** The radar: centred on the splash; the sweep turns clockwise on the map (angle decreasing in x/z). */
 const RADAR_R = 640;
@@ -218,7 +229,10 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
   const order = reach.map((r, i) => [r, i] as const).sort((a, b) => a[0] - b[0]);
   const trk = new Array<number>(N);
   order.forEach(([, i], k) => (trk[i] = k + 1));
-  const labels = [...SHIPS.map((_, i) => `TRK ${String(trk[i]).padStart(2, '0')}`), 'MATCH'];
+  // The last two rows: MATCH, and a blank (brackets only: a locked ship far from the hero).
+  const labels = [...SHIPS.map((_, i) => `TRK ${String(trk[i]).padStart(2, '0')}`), 'MATCH', ''];
+  const BLANK = N + 1;
+
   const tags = new TagLayer(shared, N, labels);
   for (const m of tags.meshes) root.add(m);
 
@@ -256,13 +270,8 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
     return Array.from({ length: 8 }, (_, k) => new Vector3(k & 1 ? b.half.x : -b.half.x, k & 2 ? top : 0, k & 4 ? b.half.z : -b.half.z));
   });
   const accent = new Color();
-  /** The route's camera at the arrival (the dwell's start), per framing: where the glide from the splash ends. */
-  const arrivals = new Map<boolean, CameraShot>();
-  const arrivalOf = (portrait: boolean) => {
-    let a = arrivals.get(portrait);
-    if (!a) arrivals.set(portrait, (a = ctx.shotAt(arrive, portrait)));
-    return a;
-  };
+  /** The route's camera at the arrival (the dwell's start): where the glide from the splash ends. Fitted per viewport, so read each time. */
+  const arrivalOf = (portrait: boolean): CameraShot => ctx.shotAt(arrive, portrait);
   const arrive = ctx.timeline.entries.find((e) => e.entry.id === 'harbour')!.dwellStart;
   const impact = { pos: new Vector3(), target: new Vector3(), fov: 46 };
   const dI = new Vector3();
@@ -288,6 +297,35 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
     return SHIPS[i]!.amber && age >= MATCH_DELAY ? age - MATCH_DELAY : -1;
   };
 
+  /**
+   * ?debug: over one rotation (1° steps), where the sweep's leading edge shows in the lower half of the frame (below
+   * the middle, inside 5% side margins), as the radar shader draws it (its range fades and the fall-off near the
+   * camera). Per angle, the visible beam's length there (CSS px); `crosses` once any angle runs a quarter of the width.
+   */
+  const sweepCheck = (cam: PerspectiveCamera, W: number, H: number) => {
+    const p = new Vector3();
+    const out: { deg: number; px: number }[] = [];
+    for (let deg = 0; deg < 360; deg++) {
+      const a = MathUtils.degToRad(deg);
+      let len = 0;
+      let prev: [number, number] | null = null;
+      for (let d = 10; d <= RADAR_R; d += 5) {
+        p.set(SPLASH.x + Math.cos(a) * d, 0.4, SPLASH.z + Math.sin(a) * d);
+        const vis = (1 - MathUtils.smoothstep(d, RADAR_R * 0.8, RADAR_R)) * MathUtils.smoothstep(d, 6, 30) * MathUtils.smoothstep(p.distanceTo(cam.position), 50, 260);
+        const q = p.clone().project(cam);
+        const x = ((q.x + 1) / 2) * W;
+        const y = ((1 - q.y) / 2) * H;
+        const inside = vis > 0.3 && q.z < 1 && x > 0.05 * W && x < 0.95 * W && y > 0.5 * H && y < H;
+        if (inside && prev) len += Math.hypot(x - prev[0], y - prev[1]);
+        prev = inside ? [x, y] : null;
+      }
+      if (len > 0) out.push({ deg, px: Math.round(len) });
+    }
+    const best = out.reduce((m, o) => Math.max(m, o.px), 0);
+    const long = out.filter((o) => o.px >= 0.25 * W);
+    return { visibleDegrees: out.length, longestPx: best, crosses: long.length > 0, crossingDegrees: long.length, range: long.length ? [long[0]!.deg, long.at(-1)!.deg] : null };
+  };
+
   return {
     root,
     picks,
@@ -299,11 +337,11 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
       const aspect = (f.camera as PerspectiveCamera).aspect;
       const portrait = aspect < 0.9;
       if (f.u < span.splash) {
-        flightCamera(muzzleOf(), progress(span, f.u), startOf(portrait), aspect, cam);
+        flightCamera(muzzleOf(), progress(span, f.u), startOf(portrait), arrivalOf(portrait), aspect, cam);
         return;
       }
-      flightCamera(muzzleOf(), 1, startOf(portrait), aspect, impact);
       const a = arrivalOf(portrait);
+      flightCamera(muzzleOf(), 1, startOf(portrait), a, aspect, impact);
       const end = cue(f, 'splashEnd');
       const e = 0.06 * smooth(span.splash, end, f.u) + 0.94 * smooth(end, arrive, f.u);
       dI.copy(impact.target).sub(impact.pos).normalize();
@@ -374,6 +412,33 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
       // Frozen states (reduced motion, ?sweep=) show every lock settled.
       const frozen = !motion || freeze !== undefined;
       const tl = frozen && splashed ? Math.max(t, 6) : t;
+      // Each ship's screen box first: the TRK labels go to the ships nearest the hero on screen (in frame).
+      const pbs = boxes.map((b, i) => {
+        m4.makeRotationY(b.yaw).setPosition(b.centre.x, 0, b.centre.z);
+        return projectBox(shipCorners[i]!, cam, res, m4);
+      });
+      const hp = pbs[HERO]!;
+      // In frame with room for a tag: clear of the edge rule (tags.ts EDGE) and a short label's width.
+      const e = 32 * f.pixelRatio;
+      const inFrame = (p: (typeof pbs)[number]) => !p.behind && p.cx - p.hx > e && p.cx + p.hx < res.x - e - 40 * f.pixelRatio && p.cy - p.hy > e && p.cy + p.hy < res.y - e;
+      // A TRK label only where its brackets (and the label above them) clear the MATCH ships' tags and each other.
+      const room = (p: (typeof pbs)[number]) => {
+        const lh = 22 * f.pixelRatio;
+        return { x0: p.cx - p.hx - 8 * f.pixelRatio, x1: p.cx + p.hx + 8 * f.pixelRatio, y0: p.cy - p.hy - 6 * f.pixelRatio, y1: p.cy + p.hy + lh };
+      };
+      const clash = (a: ReturnType<typeof room>, b: ReturnType<typeof room>) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+      const taken = pbs.filter((p, i) => SHIPS[i]!.amber && !p.behind).map(room);
+      const trkShips = new Set<number>();
+      for (const [, i] of pbs
+        .map((p, i) => [Math.hypot(p.cx - hp.cx, p.cy - hp.cy), i] as const)
+        .filter(([, i]) => i !== HERO && !SHIPS[i]!.amber && inFrame(pbs[i]!))
+        .sort((a, b) => a[0] - b[0])) {
+        if (trkShips.size >= TRK_LABELS) break;
+        const r = room(pbs[i]!);
+        if (taken.some((t) => clash(r, t))) continue;
+        trkShips.add(i);
+        taken.push(r);
+      }
       boxes.forEach((b, i) => {
         const age = splashed && tl >= lockT[i]! ? tl - lockT[i]! : -1;
         const matchAge = SHIPS[i]!.amber && age >= MATCH_DELAY ? age - MATCH_DELAY : -1;
@@ -383,18 +448,22 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
           const since = (MathUtils.euclideanModulo(swept - sweepAt[i]!, Math.PI * 2) / (Math.PI * 2)) * SWEEP_PERIOD;
           if (t - since >= lockT[i]!) ping = frozen ? 0 : Math.exp(-since / 0.35);
         }
-        m4.makeRotationY(b.yaw).setPosition(b.centre.x, 0, b.centre.z);
-        const pb = projectBox(shipCorners[i]!, cam, res, m4);
+        const pb = pbs[i]!;
+        const isHero = i === HERO;
+        const tier = isHero ? null : SHIPS[i]!.amber ? TIER.second : trkShips.has(i) ? TIER.trk : TIER.ghost;
         tags.set(i, {
           ...pb,
           age: f.dwell >= 1 ? -1 : age,
           altAge: matchAge,
-          row: i,
+          // The hero shows its TRK number until it flips; ghosts have no label.
+          row: tier === TIER.ghost ? BLANK : i,
           altRow: N,
           ping,
           hidden: pb.behind,
-          priority: SHIPS[i]!.amber ? 1 : 0,
+          priority: isHero ? 3 : tier === TIER.second ? 2 : tier === TIER.trk ? 1 : 0,
           distance: b.centre.distanceTo(cam.position),
+          scale: tier?.scale ?? 1,
+          level: tier?.level ?? 1,
         });
       });
       tags.end(f.dt, f.pixelRatio, frozen);
@@ -407,6 +476,9 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
         (journey as unknown as { __locks: unknown }).__locks = SHIPS.map((x, i) => ({ trk: trk[i], amber: x.amber, lock: lockT[i], match: x.amber ? lockT[i]! + MATCH_DELAY : null }));
         (journey as unknown as { __tags: unknown }).__tags = tags.boxes;
         (journey as unknown as { __edge: unknown }).__edge = tags.edgeHidden.map((i) => labels[i]);
+        (journey as unknown as { __lost: unknown }).__lost = tags.overlapHidden;
+        (journey as unknown as { sweepCheck: unknown }).sweepCheck = () => sweepCheck(cam, res.x / f.pixelRatio, res.y / f.pixelRatio);
+        (journey as unknown as { __near: unknown }).__near = tags.teaserHidden.map((i) => labels[i]);
       }
     },
     dispose() {

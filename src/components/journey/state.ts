@@ -48,6 +48,8 @@ export interface StopSample {
   clear: number;
   /** The camera's step along its own view since the previous sample (m). */
   forward: number;
+  /** A tracking stop (route.ts `track`): the camera's position along the track from the anchor (m). */
+  along?: number;
 }
 
 /** The summary journey.traceShot(n, stopId) returns. */
@@ -59,6 +61,8 @@ export interface StopTrace {
   /** The largest step-to-step increase of the distance to the anchor (m): 0 when it never increases. */
   worstIncrease: number;
   at: number | null;
+  /** A tracking stop: the largest step back along the track in the dwell (m; 0 when it never goes back). */
+  lane?: { worstBack: number; at: number | null };
   minClear: number;
   pass: boolean;
 }

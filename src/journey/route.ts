@@ -39,14 +39,79 @@ export function toLocal(lat: number, lon: number): { x: number; z: number } {
 export type Y = number | { sea: number };
 export type Vec3 = readonly [number, Y, number];
 
-/** A camera key. `at` is vh from the start of its segment; pos/target are metres from the entry's anchor. */
-export interface Shot {
-  at: number;
+/**
+ * A framing solved per viewport (frameSubject() in the scene's camera.ts): the camera looks along `look`, tilted by
+ * `pitch`, from wherever puts every subject point, as large as possible, inside the safe area: the screen right of
+ * the stop's teaser (desktop) or below it (phones), clear of the top bar and the bottom HUD, at the teaser's resting
+ * place (its mark). Solved again on resize; no hand-tuning per screen.
+ */
+export interface Fit {
+  /** The subject: points (metres from the anchor) that must all lie in the safe area. */
+  subject: readonly Vec3[];
+  /** The horizontal view direction [x, z] (any length). */
+  look: readonly [number, number];
+  /** Degrees above the horizontal (negative looks down). */
+  pitch: number;
+  /**
+   * Right of the teaser (desktop), below it (phones), the whole band once the teaser has scrolled away, or clear of
+   * the chapter panel (left of it on desktops, above the sheet on phones).
+   */
+  region: 'right' | 'below' | 'clear' | 'panel';
+  /** Room kept round the subject for its labels (CSS px): top, right, bottom, left. */
+  pad?: readonly [number, number, number, number];
+  /** Metres back from the fitted pose, along the ray through the safe area's centre (a drift's earlier keys). */
+  back?: number;
+  /**
+   * A preferred camera position (metres from the anchor): across the axis the fit leaves free, the camera stays as
+   * close to it as the safe area allows (instead of centring the subject), e.g. ahead of where a rig hands over.
+   */
+  prefer?: Vec3;
+  /**
+   * Keeps the camera between `min` and `max` metres (horizontally) from a point (metres from the anchor), e.g. where
+   * a rig's glide begins, so the glide stays forward at every screen size: closer than `min`, it backs off along the
+   * ray through the safe area's centre; needing more room than `max` allows, the lens changes (the nearest that fits).
+   */
+  reach?: { from: Vec3; min: number; max: number };
+  /**
+   * Where on screen the subject goes, as fractions of the viewport [x0, y0, x1, y1] (y down), within the region's safe
+   * area (the two are intersected): e.g. a hero in the lower-right third.
+   */
+  area?: readonly [number, number, number, number];
+}
+
+/** A key placed on a neighbouring key's line of sight: `along` metres (horizontally) ahead of it, or behind (< 0). */
+export interface Relative {
+  key: 'prev' | 'next';
+  along: number;
+}
+
+/** A fixed framing: pos/target are metres from the entry's anchor. */
+export interface Framing {
   pos: Vec3;
   target: Vec3;
   fov: number;
-  /** Portrait framing (phones). Falls back to pos/target/fov. */
-  mobile?: { pos?: Vec3; target?: Vec3; fov?: number };
+}
+
+/** A framing solved per viewport. */
+export interface FitFraming {
+  fit: Fit;
+  fov: number;
+}
+
+/**
+ * A camera key. `at` is vh from the start of its segment. Either pos/target (metres from the entry's anchor) or a
+ * `fit` (solved per viewport); `fov` is the vertical field of view at 16:10.
+ */
+export interface Shot {
+  at: number;
+  pos?: Vec3;
+  target?: Vec3;
+  fit?: Fit;
+  /** On the previous or next key's line of sight (e.g. a glide's last key, lined up behind a fitted arrival). */
+  from?: Relative;
+  fov: number;
+  /** Portrait framing (phones). Falls back to the desktop key's pos/target/fit/from and fov. */
+  mobile?: { pos?: Vec3; target?: Vec3; fit?: Fit; from?: Relative; fov?: number };
 }
 
 /** A piece of DOM text placed on the scroll: `at` vh from its segment start, fully visible for ±`hold` vh. */
@@ -107,9 +172,20 @@ export interface Stop extends EntryBase {
   approach?: Segment;
   dwell?: Segment;
   /** Camera framing while the chapter panel is open (relative to the anchor). */
-  panel?: { desktop: Omit<Shot, 'at' | 'mobile'>; mobile: Omit<Shot, 'at' | 'mobile'> };
+  panel?: { desktop: Framing | FitFraming; mobile: Framing | FitFraming };
   /** vh into the dwell where ?stop=, the map and #hash land. Default: the dwell start. */
   land?: number;
+  /**
+   * Where the teaser's text block sits in the screen at rest: centred (default), or at the top of the sky band, under
+   * the top bar (a stop whose skyline rises into the middle band; journey.fitCheck() checks the gap above it).
+   */
+  teaser?: 'centre' | 'top';
+  /**
+   * A dwell that tracks along a line (the port's lane): its horizontal direction [x, z]. journey.traceShot() then
+   * checks the dwell's camera only ever moves along it (never back) up to its `done` cue (after it, the end move turns
+   * for the next stop), and the approach alone for the distance rule.
+   */
+  track?: readonly [number, number];
 }
 
 export interface Moment extends EntryBase {
@@ -153,6 +229,132 @@ const HARBOUR: Place = { lat: 47.56406, lon: -52.69901, source: 'OSM relation 13
  * the berth line (its two nodes at local [-1963.0, 1134.2] and [-2080.5, 1245.7]).
  */
 const PORT: Place = { lat: 47.5594118, lon: -52.7090015, source: 'OSM way 119104089 (Berth 5, Harbour Drive)' };
+/**
+ * Berth 5's frame (landmarks/port.ts): `a` metres along the berth south-west from the anchor, `n` metres in from its
+ * edge onto the deck, `y` metres above the deck (about 2.7 m above the sea: port.ts raises it clear of the terrain).
+ */
+const B5 = { a: [-0.72539, 0.68834], n: [0.68834, 0.72539], deck: 2.7 } as const;
+const onBerth = (a: number, n: number, y: number): Vec3 => [B5.a[0] * a + B5.n[0] * n, { sea: B5.deck + y }, B5.a[1] * a + B5.n[1] * n];
+/**
+ * The port's lane (landmarks/port.ts builds it): one line of stations along Berth 5, left to right in the pipeline's
+ * order as seen from the slip; `a` metres along the berth, the lane `n` metres in from its edge.
+ * gate: PRESIGNED PUT; s3: the sealed container (S3 · PRIVATE); drop: where the rail-mounted gantry sets it down
+ * (OBJECTCREATED); arch: the scanning arch (REKOGNITION); ledger: the stacked rows (DYNAMODB); api: the outbound gate,
+ * the lane running on to `out` (API).
+ */
+export const PORT_LANE = { n: 14, gate: -60, s3: -36, drop: -10, arch: 10, ledger: 30, api: 52, out: 72 } as const;
+/**
+ * The tracking keys: [vh into the dwell, a] where each fitted key centres the lane, at the middle of each beat, on where
+ * its action is then (the card; the rows; the beam). Between keys port.ts's rig keeps the action itself there.
+ */
+export const PORT_TRACK: readonly (readonly [number, number])[] = [
+  [0, PORT_LANE.gate - 6],
+  [92, PORT_LANE.s3 - 2],
+  [137, (PORT_LANE.s3 + PORT_LANE.drop) / 2 + 1.5],
+  [187, PORT_LANE.arch],
+  [240, 22],
+  [285, 51],
+];
+const trackAt = (vh: number) => PORT_TRACK.find(([at]) => at === vh)![1];
+/** Square-on to the lane: Berth 5's normal (the lane runs left to right across the screen). */
+const PORT_LOOK = [B5.n[0], B5.n[1]] as const;
+/** The tracking keys look 15° down. */
+const PORT_PITCH = -15;
+/** A tracking key's subject: the lane `half` metres either side of `a`, from the deck to above the card and the arch. */
+const laneAt = (a: number, half: number): Vec3[] =>
+  [a - half, a + half].flatMap((x) => [PORT_LANE.n - 3, PORT_LANE.n + 3].flatMap((n) => [0, 11].map((y) => onBerth(x, n, y))));
+/** Where the action sits on screen: the middle of the band once the teaser has gone; while it is up, what it leaves. */
+const PORT_AREA = { clear: [0.22, 0.14, 0.78, 0.86], right: [0, 0.18, 0.95, 0.86] } as const;
+const portTrack = (a: number, region: Fit['region'], back = 0): Fit => ({
+  subject: laneAt(a, 11),
+  look: PORT_LOOK,
+  pitch: PORT_PITCH,
+  region,
+  area: region === 'right' ? PORT_AREA.right : PORT_AREA.clear,
+  back,
+});
+const portTrackPhone = (a: number, region: Fit['region'], back = 0): Fit => ({ subject: laneAt(a, 10), look: PORT_LOOK, pitch: PORT_PITCH, region, pad: [30, 18, 30, 18], back });
+/**
+ * The end state: the whole lane, all six stations, from a crane rising off the lane's far end and turning back along
+ * it (40° off the normal), so the camera never runs back down the lane.
+ */
+const PORT_WHOLE: Vec3[] = [-70, PORT_LANE.out + 4].flatMap((a) => [0, PORT_LANE.n + 6].flatMap((n) => [0, 24].map((y) => onBerth(a, n, y))));
+const riseLook = (deg: number) => {
+  const t = (deg * Math.PI) / 180;
+  return [B5.n[0] * Math.cos(t) - B5.a[0] * Math.sin(t), B5.n[1] * Math.cos(t) - B5.a[1] * Math.sin(t)] as const;
+};
+const PORT_RISE: Fit = { subject: PORT_WHOLE, look: riseLook(40), pitch: -24, region: 'clear', pad: [34, 30, 30, 30] };
+/** Phones: from above the lane's far end looking back down it, so the six stations stack up the portrait frame. */
+const PORT_RISE_PHONE: Fit = { subject: PORT_WHOLE, look: riseLook(70), pitch: -36, region: 'clear', pad: [40, 20, 30, 20] };
+const PORT_PANEL = (phone: boolean): Fit => ({ subject: PORT_WHOLE, look: PORT_LOOK, pitch: phone ? -26 : -20, region: 'panel', pad: [30, 24, 24, 24] });
+
+/**
+ * The harbour's hero (J3d): the eligible supply vessel at anchor nearest the splash (harbour.ts SHIPS reads it from
+ * here), in local metres; `yaw` as ship.ts (radians from +x towards −z). The ring reaches it first.
+ */
+export const HARBOUR_HERO = { x: -1060, z: 330, yaw: 1.25 } as const;
+/** The splash (shot.ts SPLASH), local metres. */
+const SPLASH_AT = { x: -1040, z: 560 } as const;
+
+/**
+ * The harbour's telephoto (J3d): a 25° lens (22° on phones), looking a little south of west from east of the splash,
+ * over open water north of the Southside spit. The hero goes in the lower-right third on desktops (low and right of
+ * centre on phones); the camera keeps at least `reach` metres from the splash. The impact (shot.ts) sits on the
+ * arrival's line of sight just behind it, so the glide from the splash is forward.
+ */
+const HARBOUR_LENS = { fov: 25, phoneFov: 22, reach: 520, look: [-1, 0.09] as const };
+const HARBOUR_AREA = [0.6, 0.6, 0.84, 0.82] as const;
+const HARBOUR_AREA_PHONE = [0.32, 0.62, 0.85, 0.8] as const;
+
+/**
+ * The harbour's arrival subject (metres from its anchor): the hero's hull and superstructure (ship.ts supply vessel:
+ * 72 m long, 16 m beam, the house top about 15 m above the waterline; not its mast).
+ */
+const HARBOUR_SUBJECT: Vec3[] = (() => {
+  const a = toLocal(47.56406, -52.69901);
+  const c = Math.cos(HARBOUR_HERO.yaw);
+  const s = Math.sin(HARBOUR_HERO.yaw);
+  const pts: Vec3[] = [];
+  for (const lx of [-36, 36])
+    for (const lz of [-8, 8])
+      for (const y of [0, 15]) {
+        // Ship frame x towards the bow; Builder yaw turns +x towards −z.
+        const x = HARBOUR_HERO.x + lx * c + lz * s;
+        const z = HARBOUR_HERO.z - lx * s + lz * c;
+        pts.push([x - a.x, { sea: y }, z - a.z]);
+      }
+  return pts;
+})();
+/** Degrees of pitch that put the horizon `above` (NDC, 0.1 = 45% from the top) above the centre at a vertical fov. */
+const horizonPitch = (fov: number, above = 0.1) => (-Math.atan(above * Math.tan((fov * Math.PI) / 360)) * 180) / Math.PI;
+/** The splash, metres from the harbour's anchor. */
+const SPLASH_REL: Vec3 = (() => {
+  const a = toLocal(47.56406, -52.69901);
+  return [SPLASH_AT.x - a.x, { sea: 0 }, SPLASH_AT.z - a.z];
+})();
+/** Portrait screens widen the key's fov (shot.ts effectiveFov) by up to 1.6 / 0.78: the horizon pitch uses the widened one. */
+const PHONE_WIDEN = 1.6 / 0.78;
+const phoneEff = (fov: number) => (2 * Math.atan(PHONE_WIDEN * Math.tan((fov * Math.PI) / 360)) * 180) / Math.PI;
+/**
+ * The arrival: a telephoto shot west across the radar from east of the splash, the hero in the lower-right third and
+ * downtown's hillside looming behind it, the horizon at 45%, the teaser over the sky band. The camera keeps at least
+ * `reach` metres from the splash (backing off along the safe area's centre ray if the hero alone would bring it nearer).
+ */
+const HARBOUR_FIT: Fit = {
+  subject: HARBOUR_SUBJECT,
+  look: HARBOUR_LENS.look,
+  pitch: horizonPitch(HARBOUR_LENS.fov),
+  region: 'right',
+  area: HARBOUR_AREA,
+  reach: { from: SPLASH_REL, min: HARBOUR_LENS.reach, max: HARBOUR_LENS.reach + 400 },
+};
+const HARBOUR_FIT_PHONE: Fit = {
+  ...HARBOUR_FIT,
+  pitch: horizonPitch(phoneEff(HARBOUR_LENS.phoneFov)),
+  region: 'below',
+  area: HARBOUR_AREA_PHONE,
+};
+
 const JELLYBEAN_ROW: Place = { lat: 47.56739, lon: -52.70448, source: 'OSM node 11118258222 (Jelly Bean Row)' };
 
 export const ROUTE: Entry[] = [
@@ -283,6 +485,8 @@ export const ROUTE: Entry[] = [
     content: { kind: 'project', slug: 'tender-radar' },
     status: 'built',
     landmark: 'harbour',
+    // The telephoto lifts downtown's skyline into the middle band: the teaser goes up into the sky.
+    teaser: 'top',
     // The anchor is open water: the default 4 m terrain grid is enough (buildings sit on the sampled heights).
     detail: 'normal',
     // The anchor is the harbour's OSM centroid, on the water (local [-1272, 673]); the shot comes
@@ -296,16 +500,13 @@ export const ROUTE: Entry[] = [
     approach: {
       length: 210,
       shots: [
-        // Arrival: east-south-east of the splash, looking west-north-west across the radar to the
-        // ships and the lit downtown; the splash and its rings below, in front. Pitched a little up
-        // (J3): the horizon at about 55% of the height at 1440, so the teaser sits over the sky and
-        // the city spreads out below it; low enough (85 m) that the radar's centre stays in frame.
+        // Arrival (J3d): a telephoto shot west across the radar from east of the splash, the hero in the lower-right
+        // third and downtown's hillside behind it, the horizon at 45% (HARBOUR_FIT, solved per viewport).
         {
           at: 210,
-          pos: [502, { sea: 85 }, -43],
-          target: [-428, { sea: 122 }, -323],
-          fov: 46,
-          mobile: { pos: [512, { sea: 150 }, -13], target: [-288, { sea: 40 }, -343], fov: 54 },
+          fit: HARBOUR_FIT,
+          fov: HARBOUR_LENS.fov,
+          mobile: { fit: HARBOUR_FIT_PHONE, fov: HARBOUR_LENS.phoneFov },
         },
       ],
       fog: [
@@ -324,20 +525,18 @@ export const ROUTE: Entry[] = [
     dwell: {
       length: 260,
       shots: [
-        // Held through the teaser (a slow drift on, forward along the view), then on towards the wharves.
+        // Held through the teaser (a slow drift on, forward along the arrival's line of sight), then on towards the wharves.
         {
           at: 120,
-          pos: [494, { sea: 84 }, -45],
-          target: [-436, { sea: 121 }, -325],
-          fov: 46,
-          mobile: { pos: [504, { sea: 149 }, -15], target: [-296, { sea: 40 }, -345], fov: 54 },
+          from: { key: 'prev', along: 8 },
+          fov: HARBOUR_LENS.fov,
+          mobile: { from: { key: 'prev', along: 8 }, fov: HARBOUR_LENS.phoneFov },
         },
         {
           at: 260,
-          pos: [459, { sea: 81 }, -56],
-          target: [-471, { sea: 118 }, -336],
-          fov: 46,
-          mobile: { pos: [469, { sea: 146 }, -26], target: [-331, { sea: 38 }, -356], fov: 54 },
+          from: { key: 'prev', along: 35 },
+          fov: HARBOUR_LENS.fov,
+          mobile: { from: { key: 'prev', along: 35 }, fov: HARBOUR_LENS.phoneFov },
         },
       ],
       fog: [[260, 0.00026]],
@@ -362,19 +561,20 @@ export const ROUTE: Entry[] = [
     content: { kind: 'project', slug: 'aws-image-ocr-pipeline' },
     status: 'built',
     landmark: 'port',
+    track: B5.a,
     // A low camera over the pier apron: 2 m terrain near the anchor. No levelling (the anchor is the quay edge).
     detail: 'fine',
-    // From the harbour, one continuous move: down from the radar to 25–40 m and west along the waterfront,
-    // past the ships at berths 12–14 and at anchor, round the pier's north end into the slip off Berth 5.
-    // Its distance to the anchor never increases (journey.traceShot(n, 'port')).
+    // From the harbour, one continuous move: down from the radar to 25–40 m and west along the waterfront, past the
+    // ships at berths 12–14 and at anchor, low round the pier's tip, turning into the slip to look square-on at the
+    // lane. Its distance to the anchor never increases (journey.traceShot(n, 'port')).
     approach: {
       length: 155,
       shots: [
         { at: 60, pos: [640, { sea: 44 }, -470], target: [180, { sea: 14 }, -200], fov: 44, mobile: { pos: [660, { sea: 48 }, -470], fov: 52 } },
-        { at: 112, pos: [190, { sea: 34 }, -205], target: [40, { sea: 8 }, -60], fov: 44, mobile: { pos: [200, { sea: 38 }, -210], fov: 52 } },
-        // Arrival: over the harbour off the pier's north-west corner, looking south along Berth 5: open water
-        // north of Berth 4 on the left (the teaser), the pipeline on the berth's north half on the right.
-        { at: 155, pos: [56, { sea: 30 }, -115], target: [70.3, { sea: 3 }, -6.1], fov: 46, mobile: { pos: [56, { sea: 44 }, -122], target: [34, { sea: 27 }, -4], fov: 50 } },
+        // Off the pier's tip, low, half-turned towards the gate: the turn into the side-on view.
+        { at: 112, pos: onBerth(-124, -44, 15), target: onBerth(PORT_LANE.gate, PORT_LANE.n, 2), fov: 32, mobile: { pos: onBerth(-130, -52, 17), fov: 36 } },
+        // Arrival: square-on to the lane at the gate, right of the teaser (desktop) or below it (phones).
+        { at: 155, fit: portTrack(trackAt(0), 'right', 6), fov: 28, mobile: { fit: portTrackPhone(trackAt(0), 'below'), fov: 34 } },
       ],
       fog: [
         [0, 0.00026],
@@ -387,26 +587,31 @@ export const ROUTE: Entry[] = [
       clearance: 8,
     },
     dwell: {
-      length: 300,
+      length: 360,
+      // Side-on tracking: one fitted key per beat, at its middle, on where its action is (the card, the container), so the
+      // camera runs along the lane, left to right only, as the beats play (journey.traceShot(n, 'port') checks the
+      // lane position never falls). Right of (or below) the teaser while it is up, then the middle of the screen. From
+      // \`done\` the crane rise: up off the lane's far end and turning back along it, wide to the whole lane.
       shots: [
-        { at: 120, pos: [56.2, { sea: 30 }, -113], target: [70.5, { sea: 3 }, -4.1], fov: 46, mobile: { pos: [55.7, { sea: 44 }, -120], target: [33.7, { sea: 27 }, -2], fov: 50 } },
-        { at: 300, pos: [56.6, { sea: 30 }, -109], target: [70.9, { sea: 3 }, -0.1], fov: 46, mobile: { pos: [55, { sea: 44 }, -116], target: [33, { sea: 27 }, 2], fov: 50 } },
+        ...PORT_TRACK.slice(1).map(([at, a]) => {
+          const region = at < 115 ? 'right' : 'clear';
+          return { at, fit: portTrack(a, region), fov: 28, mobile: { fit: portTrackPhone(a, at < 115 ? 'below' : 'clear'), fov: 34 } };
+        }),
+        { at: 360, fit: PORT_RISE, fov: 34, mobile: { fit: PORT_RISE_PHONE, fov: 40 } },
       ],
-      fog: [[300, 0.00024]],
-      banks: [[300, 0.6]],
-      marks: { teaser: { at: 80, hold: 90 } },
-      // The pipeline's beats (landmarks/port.ts), in its real order: each runs from its cue to the next
-      // (`done` closes the last), with a real-time minimum per beat; parked, the sequence loops.
-      cues: { upload: 30, trigger: 75, read: 110, store: 160, serve: 205, done: 245 },
+      fog: [[360, 0.00024]],
+      banks: [[360, 0.6]],
+      marks: { teaser: { at: 0, hold: 70 } },
+      // The pipeline's beats (landmarks/port.ts), in its real order: each runs from its cue to the next (\`done\`
+      // closes the last), with a real-time minimum per beat; parked, the beat in view loops.
+      cues: { upload: 20, seal: 70, trigger: 115, read: 160, store: 215, serve: 265, done: 305 },
       clearance: 8,
     },
-    land: 80,
+    land: 0,
     panel: {
-      // A turn to the right: the pipeline moves into the clear (left) half; the fog bank takes the right.
-      // The pipeline (shed at about (55, −32) to the beam's end at (13, −12)) in the clear left half.
-      desktop: { pos: [75, { sea: 34 }, -100], target: [15, { sea: 6 }, -36], fov: 46 },
-      // Phones: higher and looking down, the pipeline in the top third above the sheet.
-      mobile: { pos: [60, { sea: 80 }, -140], target: [49, { sea: -22 }, -81], fov: 50 },
+      // The whole lane, square-on, clear of the panel: left of it on desktops, above the sheet on phones.
+      desktop: { fit: PORT_PANEL(false), fov: 30 },
+      mobile: { fit: PORT_PANEL(true), fov: 34 },
     },
   },
   {
@@ -562,7 +767,10 @@ export function timeline(route: Entry[] = ROUTE, end: End | null = END): Timelin
   let cues: Record<string, number> = {};
   const add = (seg: Segment | undefined, anchor: Built, base: number, marks: TimelineEntry['marks']) => {
     if (!seg) return 0;
-    for (const s of seg.shots) shots.push({ ...s, u: base + s.at, anchor, clearance: seg.clearance ?? DEFAULT_CLEARANCE });
+    for (const s of seg.shots) {
+      if (!s.fit && !s.from && !(s.pos && s.target)) throw new Error(`route: a shot of ${anchor.id} at ${s.at} vh needs pos and target, a fit, or from`);
+      shots.push({ ...s, u: base + s.at, anchor, clearance: seg.clearance ?? DEFAULT_CLEARANCE });
+    }
     for (const [at, d] of seg.fog ?? []) fog.push([base + at, d]);
     for (const [at, d] of seg.banks ?? []) banks.push([base + at, d]);
     for (const [k, m] of Object.entries(seg.marks ?? {})) marks[k] = { at: base + m.at, hold: m.hold ?? DEFAULT_HOLD };

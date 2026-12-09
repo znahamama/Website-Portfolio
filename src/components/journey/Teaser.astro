@@ -21,7 +21,7 @@ const href = p.tier === 'featured' ? withBase(projectPath(project)) : (p.links.l
 ---
 
 <section
-  class="beat teaser"
+  class:list={['beat teaser', stop.teaser === 'top' && 'teaser--top']}
   id={stop.id}
   style={`--at: ${mark.at}`}
   data-at={mark.at}

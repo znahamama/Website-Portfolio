@@ -44,6 +44,10 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
   const root = document.documentElement;
   const range = document.createRange();
   const max = () => Math.max(1, root.scrollHeight - innerHeight);
+  // The HUD band: story text fades out, line by line, before it rises under the top bar.
+  const topbar = document.querySelector<HTMLElement>('.topbar');
+  const HUD_GAP = 20;
+  const HUD_RAMP = 72;
   let current: TimelineEntry | undefined;
 
   const report = () => {
@@ -56,6 +60,7 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
     for (const t of texts) t.textContent = pct;
     // The visible teaser's text block, for the scene's tags to keep clear of (journey.avoid).
     let avoid: typeof journey.avoid = null;
+    const band = (topbar?.getBoundingClientRect().bottom ?? 56) + HUD_GAP;
     for (const { at, hold, inner, teaser } of marks) {
       // The lab's fade, in vh: fully visible within ±hold, gone 68 vh further out.
       const offset = at - u;
@@ -64,13 +69,28 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
         inner.style.opacity = String(1 - fade * fade);
         inner.style.transform = 'translateY(' + Math.sign(offset) * fade * 28 + 'px)';
       }
+      // Each block (label, title, line, OPEN) fades as its top nears the HUD band, so nothing passes under
+      // the top bar (a long hold carries a beat's text up the screen); faded out, it is hidden from clicks too.
+      // The phone scrim (::before) follows the last block.
+      if (fade < 1) {
+        let last = 1;
+        for (const c of Array.from(inner.children) as HTMLElement[]) {
+          const k = Math.min(1, Math.max(0, (c.getBoundingClientRect().top - band) / HUD_RAMP));
+          // A filter, not opacity: it multiplies with whatever opacity the block's own CSS gives it (the cue's).
+          c.style.filter = k < 1 ? `opacity(${k.toFixed(3)})` : '';
+          c.style.visibility = k <= 0 ? 'hidden' : '';
+          last = k;
+        }
+        inner.style.setProperty('--hud-k', last.toFixed(3));
+      }
       if (teaser && !avoid && fade < 0.98) {
         // Label, title, line and OPEN: the union of their text (block elements run the column's full width).
         let x0 = Infinity;
         let y0 = Infinity;
         let x1 = -Infinity;
         let y1 = -Infinity;
-        for (const c of Array.from(inner.children)) {
+        for (const c of Array.from(inner.children) as HTMLElement[]) {
+          if (c.style.visibility === 'hidden') continue;
           range.selectNodeContents(c);
           const r = range.getBoundingClientRect();
           if (!r.width || !r.height) continue;

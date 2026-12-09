@@ -18,6 +18,8 @@ export interface ShipSpec {
   z: number;
   /** Heading the bow points to, radians from +x (east) towards −z (north), as Builder yaws. */
   yaw: number;
+  /** Size (default 1): the generic hulls stand in for bigger ships at a berth (e.g. the port's cargo ship). */
+  scale?: number;
 }
 
 export interface ShipBox {
@@ -100,9 +102,10 @@ function tug(b: Builder) {
 
 /** Adds a ship to the builder at its place; returns its box (for tags and picks). */
 export function addShip(b: Builder, s: ShipSpec): ShipBox {
-  b.matrix.copy(new Matrix4().makeRotationY(s.yaw).setPosition(s.x, 0, s.z));
+  const k = s.scale ?? 1;
+  b.matrix.copy(new Matrix4().makeRotationY(s.yaw).scale(new Vector3(k, k, k)).setPosition(s.x, 0, s.z));
   b.ground = -1;
-  const half = s.kind === 'supply' ? supply(b) : tug(b);
+  const half = (s.kind === 'supply' ? supply(b) : tug(b)).multiplyScalar(k);
   b.matrix.identity();
   return { centre: new Vector3(s.x, half.y / 2, s.z), half, yaw: s.yaw };
 }

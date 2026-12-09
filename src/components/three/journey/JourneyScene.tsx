@@ -33,7 +33,10 @@ import { journey, motionForced, type ShotSample, type StopSample } from '../../j
 import { HarbourFog } from '../signal/fog';
 import { applyTokens, createShared, pointsMaterial, skyMaterial, structureMaterial, waterMaterial, type Shared } from '../signal/materials';
 import { readTokens } from '../signal/tokens';
-import { anchorOf, createCamera, resolveShot, track, type Anchor } from './camera';
+import { safeArea, teaserRest } from '../../journey/safe-area';
+import type { CityData } from './city/city';
+import { skylineY } from './skyline';
+import { anchorOf, createCamera, resolve, resolveShot, track, type Anchor, type View } from './camera';
 import { createLights, withLights } from './effects';
 import { FogBank } from './fog-bank';
 import { FogBanks } from './fog-banks';
@@ -139,6 +142,10 @@ async function startTerrain(props: JourneySceneProps): Promise<Terrain> {
   return terrain;
 }
 
+/** ?debug: the city data for fitCheck's skyline test, and the clear gap (CSS px) the teaser keeps above the skyline. */
+const debugCity: { loading: boolean; data: CityData | null } = { loading: false, data: null };
+const SKY_GAP = 24;
+
 export async function mountJourney(canvas: HTMLCanvasElement, context: WebGL2RenderingContext, props: JourneySceneProps) {
   const terrain = await startTerrain(props);
   extend({ Mesh, Points, Group, PlaneGeometry });
@@ -227,7 +234,16 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     pointsGeo.setAttribute('position', new BufferAttribute(m.points!, 3));
     pointsGeo.computeBoundingSphere();
 
-    const paths = { desktop: createCamera(t, anchors, false), portrait: createCamera(t, anchors, true) };
+    // The camera path, solved for this viewport (route.ts fits frame their subject in the safe area beside or below
+    // each teaser): rebuilt on resize and once the fonts are in (see the effect below).
+    const view = (): View => ({ width: innerWidth, height: innerHeight, safe: safeArea });
+    const paths = { desktop: createCamera(t, anchors, false, view()), portrait: createCamera(t, anchors, true, view()) };
+    const rebuildPaths = () => {
+      const v = view();
+      paths.desktop = createCamera(t, anchors, false, v);
+      paths.portrait = createCamera(t, anchors, true, v);
+      buildPanels(v);
+    };
     /** Shared layers (the city), outside every landmark's root. */
     const stage = new Group();
     const ctxFor = (e: TimelineEntry, previousExit?: Vector3): LandmarkContext => {
@@ -269,14 +285,18 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       coarse,
     );
 
+    // The chapter panel framings (a fit is solved for this viewport, beside the panel or above the sheet).
     const panels = new Map<string, { desktop: ReturnType<typeof resolveShot>; mobile: ReturnType<typeof resolveShot> }>();
-    for (const e of t.entries) {
-      const en = e.entry;
-      if (en.kind === 'stop' && en.panel) {
-        const a = anchors.get(en.id)!;
-        panels.set(en.id, { desktop: resolveShot(en.panel.desktop, a), mobile: resolveShot(en.panel.mobile, a) });
+    const buildPanels = (v: View) => {
+      for (const e of t.entries) {
+        const en = e.entry;
+        if (en.kind === 'stop' && en.panel) {
+          const a = anchors.get(en.id)!;
+          panels.set(en.id, { desktop: resolveShot(en.panel.desktop, a, v, en.id), mobile: resolveShot(en.panel.mobile, a, v, en.id) });
+        }
       }
-    }
+    };
+    buildPanels(view());
     return {
       tokens,
       shared,
@@ -294,8 +314,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       panels,
       ctxFor,
       stage,
-      desktop: paths.desktop,
-      portrait: paths.portrait,
+      paths,
+      rebuildPaths,
     };
   }, [terrain, camera, t]);
 
@@ -342,6 +362,21 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       off();
     };
   }, [terrain, scene, invalidate]);
+
+  // The fitted framings depend on the viewport and the teasers' layout: solve them again when either changes.
+  useEffect(() => {
+    scene.rebuildPaths();
+    invalidate();
+    let live = true;
+    void document.fonts?.ready.then(() => {
+      if (!live) return;
+      scene.rebuildPaths();
+      invalidate();
+    });
+    return () => {
+      live = false;
+    };
+  }, [scene, size.width, size.height, invalidate]);
 
   // Tokens refresh (debug accent buttons) and the demand-loop hook.
   useEffect(() => {
@@ -475,7 +510,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
 
     // Camera on the path (portrait framing on tall screens), the landmark's rig, a small cursor parallax.
     const aspect = size.width / size.height;
-    const path = aspect < 0.9 ? scene.portrait : scene.desktop;
+    const path = aspect < 0.9 ? scene.paths.portrait : scene.paths.desktop;
     /** The camera the route and the active landmark's rig give at journey position uu (no panel, no parallax). */
     const poseAt = (uu: number, pos: Vector3, target: Vector3) => {
       let f = path.sample(uu, pos, target, terrain.at);
@@ -492,6 +527,54 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     };
     let fov = poseAt(u, desired.pos, desired.target);
     if (debug) {
+      // ?debug: the current stop's fitted subject (route.ts `fit`) as the live camera sees it, in CSS px: its bounds,
+      // the safe area it was solved for, the teaser's text now, and whether the subject is cropped or under the teaser.
+      // The city's data for the skyline check (the same cached load the city stops use).
+      if (!debugCity.loading) {
+        debugCity.loading = true;
+        void import('./city/city').then((m) => m.loadCity('downtown')).then((d) => (debugCity.data = d));
+      }
+      (journey as unknown as { fitCheck: () => unknown }).fitCheck = () => {
+        const shot = t.shots.find((x) => x.anchor.id === te.entry.id && (aspect < 0.9 ? (x.mobile?.fit ?? (x.mobile?.pos ? undefined : x.fit)) : x.fit));
+        const fit = shot && (aspect < 0.9 ? (shot.mobile?.fit ?? shot.fit) : shot.fit);
+        if (!fit) return null;
+        const a = scene.anchors.get(te.entry.id)!;
+        camera.updateMatrixWorld();
+        let x0 = Infinity;
+        let y0 = Infinity;
+        let x1 = -Infinity;
+        let y1 = -Infinity;
+        for (const v of fit.subject) {
+          const p = resolve(v, a).project(camera);
+          const x = ((p.x + 1) / 2) * size.width;
+          const y = ((1 - p.y) / 2) * size.height;
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+          y0 = Math.min(y0, y);
+          y1 = Math.max(y1, y);
+        }
+        const r = (q: { x0: number; y0: number; x1: number; y1: number } | null) => q && [q.x0, q.y0, q.x1, q.y1].map((n) => Math.round(n));
+        const av = journey.avoid;
+        // The skyline under the teaser at rest (buildings, tanks, terrain): its highest point over the teaser's columns,
+        // and the clear gap between the teaser's last line and it (route.ts `teaser: 'top'` stops want SKY_GAP).
+        const rest = teaserRest(te.entry.id);
+        const sky = rest ? skylineY(camera as PerspectiveCamera, size, rest.x0, rest.x1, terrain.at, debugCity.data) : Infinity;
+        const skyline = rest
+          ? { y: Number.isFinite(sky) ? Math.round(sky) : null, teaserBottom: Math.round(rest.y1), gap: Number.isFinite(sky) ? Math.round(sky - rest.y1) : null, ok: sky - rest.y1 >= SKY_GAP, city: !!debugCity.data }
+          : null;
+        return {
+          entry: te.entry.id,
+          subject: r({ x0, y0, x1, y1 }),
+          safe: r(safeArea(te.entry.id, fit.region)),
+          teaser: r(av),
+          cropped: x0 < 0 || y0 < 0 || x1 > size.width || y1 > size.height,
+          underTeaser: !!av && x0 < av.x1 && av.x0 < x1 && y0 < av.y1 && av.y0 < y1,
+          /** The camera relative to the anchor (x, height above the sea, z), metres. */
+          camera: [desired.pos.x - a.x, desired.pos.y, desired.pos.z - a.z].map((n) => Math.round(n * 10) / 10),
+          fov: Math.round(camera.fov * 10) / 10,
+          skyline,
+        };
+      };
       // ?debug: the shot's transition, sampled through the same path and rigs from before the firing to
       // the arrival, at this viewport: the camera's distance to the splash, the ball on screen, the
       // camera's ground clearance, its glide after the splash and where the radar's centre lies.
@@ -508,21 +591,34 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           let worst = 0;
           let at: number | null = null;
           let minClear = Infinity;
+          // A tracking dwell (route.ts \`track\`): the distance rule covers the approach; in the dwell the camera's
+          // position along the track must never fall.
+          const track = te.entry.kind === 'stop' ? te.entry.track : undefined;
+          const axis = track && new Vector3(track[0], 0, track[1]).normalize();
+          let back = 0;
+          let backAt: number | null = null;
           for (let i = 0; i <= n; i++) {
             const uu = te.start + ((te.end - te.start) * i) / n;
             poseAt(uu, p, q);
             const dist = Math.hypot(p.x - a.x, p.z - a.z);
+            const along = axis ? (p.x - a.x) * axis.x + (p.z - a.z) * axis.z : 0;
             const view = q.clone().sub(p).normalize();
             const clear = p.y - terrain.at(p.x, p.z);
             minClear = Math.min(minClear, clear);
-            if (i > 0 && dist - samples[i - 1]!.dist > worst) {
-              worst = dist - samples[i - 1]!.dist;
+            const last = samples[i - 1];
+            if (last && (!axis || uu <= te.dwellStart) && dist - last.dist > worst) {
+              worst = dist - last.dist;
               at = uu;
             }
-            samples.push({ u: uu, dist, dist3: Math.hypot(p.x - a.x, p.y - a.ground, p.z - a.z), y: p.y, clear, forward: i > 0 ? p.clone().sub(prev).dot(view) : 0 });
+            if (last && axis && last.u >= te.dwellStart && uu <= (te.cues.done ?? te.end) && last.along! - along > back) {
+              back = last.along! - along;
+              backAt = uu;
+            }
+            samples.push({ u: uu, dist, dist3: Math.hypot(p.x - a.x, p.y - a.ground, p.z - a.z), y: p.y, clear, forward: i > 0 ? p.clone().sub(prev).dot(view) : 0, along });
             prev.copy(p);
           }
-          return { stop, from: te.start, to: te.end, samples, worstIncrease: worst, at, minClear, pass: worst <= 0.01 };
+          const lane = axis ? { worstBack: back, at: backAt } : undefined;
+          return { stop, from: te.start, to: te.end, samples, worstIncrease: worst, at, lane, minClear, pass: worst <= 0.01 && back <= 0.01 };
         }
         const span = flightSpan(t);
         const arrive = t.entries.find((e) => e.entry.id === 'harbour')!.dwellStart;
@@ -592,7 +688,9 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       desired.focus.set(a.x, a.ground + 20, a.z);
       // Past the intro, close shots keep the parallax to their own scale.
       const near = te.index > 0 ? desired.pos.distanceTo(desired.target) : Infinity;
-      const reach = Math.min(Math.min(desired.pos.distanceTo(desired.focus), near) * 0.035, 22);
+      // A long lens magnifies the sway: keep its on-screen size that of a 46° lens.
+      const lens = Math.min(1, Math.tan(MathUtils.degToRad(fov) / 2) / Math.tan(MathUtils.degToRad(23)));
+      const reach = Math.min(Math.min(desired.pos.distanceTo(desired.focus), near) * 0.035, 22) * lens;
       desired.right.setFromMatrixColumn(camera.matrix, 0);
       desired.up.setFromMatrixColumn(camera.matrix, 1);
       camera.position.addScaledVector(desired.right, s.par.x * reach).addScaledVector(desired.up, s.par.y * reach * 0.6);
