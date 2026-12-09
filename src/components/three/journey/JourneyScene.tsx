@@ -204,6 +204,7 @@ function JourneyWorld({ terrain, canvas, onReady }: { terrain: Terrain; canvas: 
 function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas: HTMLCanvasElement; reduced: boolean; onReady: () => void }) {
   const { gl, size, invalidate } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
+  const threeScene = useThree((s) => s.scene);
   const t = journey.timeline;
 
   const scene = useMemo(() => {
@@ -562,13 +563,23 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
         const skyline = rest
           ? { y: Number.isFinite(sky) ? Math.round(sky) : null, teaserBottom: Math.round(rest.y1), gap: Number.isFinite(sky) ? Math.round(sky - rest.y1) : null, ok: sky - rest.y1 >= SKY_GAP, city: !!debugCity.data }
           : null;
+        // A landmark's own framing check (the port: its action centred once the teaser has gone).
+        const action = (journey as unknown as { __action?: () => { x: number; y: number; required: boolean; ok: boolean } | null }).__action?.() ?? null;
+        const cropped = x0 < 0 || y0 < 0 || x1 > size.width || y1 > size.height;
+        const underTeaser = !!av && x0 < av.x1 && av.x0 < x1 && y0 < av.y1 && av.y0 < y1;
+        (journey as unknown as { __scene: unknown }).__scene = threeScene;
+        (journey as unknown as { __cam: unknown }).__cam = camera;
         return {
           entry: te.entry.id,
+          /** Every hard check together: the arrival fit's subject (cropped, under the teaser) or the landmark's, the skyline. */
+          // (Within a landmark's dwell its own check replaces the arrival fit's: the camera has moved on from it.)
+          ok: (action ? action.ok : !cropped && !underTeaser) && (te.entry.kind !== 'stop' || te.entry.teaser !== 'top' || (skyline?.ok ?? true)),
+          action,
           subject: r({ x0, y0, x1, y1 }),
           safe: r(safeArea(te.entry.id, fit.region)),
           teaser: r(av),
-          cropped: x0 < 0 || y0 < 0 || x1 > size.width || y1 > size.height,
-          underTeaser: !!av && x0 < av.x1 && av.x0 < x1 && y0 < av.y1 && av.y0 < y1,
+          cropped,
+          underTeaser,
           /** The camera relative to the anchor (x, height above the sea, z), metres. */
           camera: [desired.pos.x - a.x, desired.pos.y, desired.pos.z - a.z].map((n) => Math.round(n * 10) / 10),
           fov: Math.round(camera.fov * 10) / 10,

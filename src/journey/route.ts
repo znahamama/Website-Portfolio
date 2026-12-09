@@ -248,7 +248,7 @@ export const PORT_LANE = { n: 14, gate: -60, s3: -36, drop: -10, arch: 10, ledge
  * its action is then (the card; the rows; the beam). Between keys port.ts's rig keeps the action itself there.
  */
 export const PORT_TRACK: readonly (readonly [number, number])[] = [
-  [0, PORT_LANE.gate - 6],
+  [0, PORT_LANE.gate + 2],
   [92, PORT_LANE.s3 - 2],
   [137, (PORT_LANE.s3 + PORT_LANE.drop) / 2 + 1.5],
   [187, PORT_LANE.arch],
@@ -259,33 +259,50 @@ const trackAt = (vh: number) => PORT_TRACK.find(([at]) => at === vh)![1];
 /** Square-on to the lane: Berth 5's normal (the lane runs left to right across the screen). */
 const PORT_LOOK = [B5.n[0], B5.n[1]] as const;
 /** The tracking keys look 15° down. */
-const PORT_PITCH = -15;
+const PORT_PITCH = -18;
+/** The tracking keys' lens: long (vertical, at 16:10; phones widen it as every key does). */
+export const PORT_FOV = 22;
+/** From this far into the dwell the teaser has gone: the keys centre the action, and fitCheck() requires it there. */
+export const PORT_CLEAR = 115;
 /** A tracking key's subject: the lane `half` metres either side of `a`, from the deck to above the card and the arch. */
 const laneAt = (a: number, half: number): Vec3[] =>
-  [a - half, a + half].flatMap((x) => [PORT_LANE.n - 3, PORT_LANE.n + 3].flatMap((n) => [0, 11].map((y) => onBerth(x, n, y))));
-/** Where the action sits on screen: the middle of the band once the teaser has gone; while it is up, what it leaves. */
-const PORT_AREA = { clear: [0.22, 0.14, 0.78, 0.86], right: [0, 0.18, 0.95, 0.86] } as const;
+  [a - half, a + half].flatMap((x) => [PORT_LANE.n - 3, PORT_LANE.n + 3].flatMap((n) => [0, 10].map((y) => onBerth(x, n, y))));
+/**
+ * Where the station sits on screen: the middle third once the teaser has gone (its neighbours show at the sides);
+ * while it is up, the middle of what the teaser leaves. Phones: the middle third of the height, most of the width.
+ */
+const PORT_AREA = { clear: [1 / 3, 0.3, 2 / 3, 0.7], right: [0, 0.3, 0.92, 0.7] } as const;
+const PORT_AREA_PHONE = { clear: [0.05, 1 / 3, 0.95, 2 / 3], below: [0.05, 0, 0.95, 1] } as const;
 const portTrack = (a: number, region: Fit['region'], back = 0): Fit => ({
-  subject: laneAt(a, 11),
+  subject: laneAt(a, 7),
   look: PORT_LOOK,
   pitch: PORT_PITCH,
   region,
   area: region === 'right' ? PORT_AREA.right : PORT_AREA.clear,
   back,
 });
-const portTrackPhone = (a: number, region: Fit['region'], back = 0): Fit => ({ subject: laneAt(a, 10), look: PORT_LOOK, pitch: PORT_PITCH, region, pad: [30, 18, 30, 18], back });
+// Phones look down more steeply: a portrait frame's long lens otherwise fills its upper half with the yard and the hull.
+const PORT_PITCH_PHONE = -30;
+const portTrackPhone = (a: number, region: Fit['region'], back = 0): Fit => ({
+  subject: laneAt(a, 11),
+  look: PORT_LOOK,
+  pitch: PORT_PITCH_PHONE,
+  region,
+  area: region === 'below' ? PORT_AREA_PHONE.below : PORT_AREA_PHONE.clear,
+  back,
+});
 /**
- * The end state: the whole lane, all six stations, from a crane rising off the lane's far end and turning back along
- * it (40° off the normal), so the camera never runs back down the lane.
+ * The end state: the whole lane, all six stations, from a crane rising off the lane's far end and turning a little back
+ * along it (25° off the normal: nearly side-on, so the stations stay large), so the camera never runs back down the lane.
  */
-const PORT_WHOLE: Vec3[] = [-70, PORT_LANE.out + 4].flatMap((a) => [0, PORT_LANE.n + 6].flatMap((n) => [0, 24].map((y) => onBerth(a, n, y))));
+const PORT_WHOLE: Vec3[] = [-68, PORT_LANE.out + 2].flatMap((a) => [0, PORT_LANE.n + 6].flatMap((n) => [0, 17].map((y) => onBerth(a, n, y))));
 const riseLook = (deg: number) => {
   const t = (deg * Math.PI) / 180;
   return [B5.n[0] * Math.cos(t) - B5.a[0] * Math.sin(t), B5.n[1] * Math.cos(t) - B5.a[1] * Math.sin(t)] as const;
 };
-const PORT_RISE: Fit = { subject: PORT_WHOLE, look: riseLook(40), pitch: -24, region: 'clear', pad: [34, 30, 30, 30] };
+const PORT_RISE: Fit = { subject: PORT_WHOLE, look: riseLook(25), pitch: -19, region: 'clear', pad: [40, 24, 30, 24] };
 /** Phones: from above the lane's far end looking back down it, so the six stations stack up the portrait frame. */
-const PORT_RISE_PHONE: Fit = { subject: PORT_WHOLE, look: riseLook(70), pitch: -36, region: 'clear', pad: [40, 20, 30, 20] };
+const PORT_RISE_PHONE: Fit = { subject: PORT_WHOLE, look: riseLook(66), pitch: -32, region: 'clear', pad: [40, 20, 30, 20] };
 const PORT_PANEL = (phone: boolean): Fit => ({ subject: PORT_WHOLE, look: PORT_LOOK, pitch: phone ? -26 : -20, region: 'panel', pad: [30, 24, 24, 24] });
 
 /**
@@ -574,7 +591,7 @@ export const ROUTE: Entry[] = [
         // Off the pier's tip, low, half-turned towards the gate: the turn into the side-on view.
         { at: 112, pos: onBerth(-124, -44, 15), target: onBerth(PORT_LANE.gate, PORT_LANE.n, 2), fov: 32, mobile: { pos: onBerth(-130, -52, 17), fov: 36 } },
         // Arrival: square-on to the lane at the gate, right of the teaser (desktop) or below it (phones).
-        { at: 155, fit: portTrack(trackAt(0), 'right', 6), fov: 28, mobile: { fit: portTrackPhone(trackAt(0), 'below'), fov: 34 } },
+        { at: 155, fit: portTrack(trackAt(0), 'right', 6), fov: PORT_FOV, mobile: { fit: portTrackPhone(trackAt(0), 'below'), fov: PORT_FOV } },
       ],
       fog: [
         [0, 0.00026],
@@ -594,10 +611,10 @@ export const ROUTE: Entry[] = [
       // \`done\` the crane rise: up off the lane's far end and turning back along it, wide to the whole lane.
       shots: [
         ...PORT_TRACK.slice(1).map(([at, a]) => {
-          const region = at < 115 ? 'right' : 'clear';
-          return { at, fit: portTrack(a, region), fov: 28, mobile: { fit: portTrackPhone(a, at < 115 ? 'below' : 'clear'), fov: 34 } };
+          const clear = at >= PORT_CLEAR;
+          return { at, fit: portTrack(a, clear ? 'clear' : 'right'), fov: PORT_FOV, mobile: { fit: portTrackPhone(a, clear ? 'clear' : 'below'), fov: PORT_FOV } };
         }),
-        { at: 360, fit: PORT_RISE, fov: 34, mobile: { fit: PORT_RISE_PHONE, fov: 40 } },
+        { at: 360, fit: PORT_RISE, fov: 30, mobile: { fit: PORT_RISE_PHONE, fov: 36 } },
       ],
       fog: [[360, 0.00024]],
       banks: [[360, 0.6]],

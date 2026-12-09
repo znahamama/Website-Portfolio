@@ -55,6 +55,8 @@ const TONE = { building: 0.5, tank: 0.56, pier: 0.44 } as const;
 const CELL = 400;
 /** Quay decks stand this high above the sea (metres). */
 const DECK = 2.4;
+/** How far a waterfront building's quay apron reaches past its walls, metres. */
+const APRON = 4;
 
 type Item = { kind: 'building' | 'tank' | 'pier'; rec: number[]; index: number };
 
@@ -279,7 +281,24 @@ export class CityLayer {
           hi = Math.max(hi, h);
         }
         const h = rec[1]! / 10;
-        const base = (lo + hi) / 2;
+        let base = (lo + hi) / 2;
+        // A building at the water's edge (its whole footprint within a deck of the sea: the Southside's wharves) stands on a quay
+        // apron, as the piers do; otherwise the water draws over its ground and it floats.
+        // (Known ground only: 0 is the sampler's no-data, or the sea.)
+        if (kind === 'building' && lo > 0.5 && hi < DECK + 1) {
+          const cx = ring.reduce((t, p) => t + p[0], 0) / ring.length;
+          const cz = ring.reduce((t, p) => t + p[1], 0) / ring.length;
+          const apron = ring.map(([x, z]): [number, number] => {
+            const dx = x - cx;
+            const dz = z - cz;
+            const d = Math.hypot(dx, dz) || 1;
+            return [x + (dx / d) * APRON, z + (dz / d) * APRON];
+          });
+          b.ground = 0;
+          b.footprint(apron, -2, DECK, TONE.pier);
+          base = Math.max(base, DECK);
+          lo = Math.max(lo, DECK);
+        }
         const y0 = kind === 'building' && rec[2]! > 0 ? base + rec[2]! / 10 : lo - 0.8;
         b.ground = lo;
         // A stable variation between buildings (by OSM id), still monochrome.

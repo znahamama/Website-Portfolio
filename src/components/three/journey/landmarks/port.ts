@@ -23,7 +23,7 @@ import {
   Vector3,
   type PerspectiveCamera,
 } from 'three';
-import { PORT_LANE, PORT_TRACK } from '../../../../journey/route';
+import { PORT_CLEAR, PORT_LANE, PORT_TRACK } from '../../../../journey/route';
 import { journey } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
@@ -104,13 +104,18 @@ const CARD_Y = RIDE + CARD.h / 2;
 /** The container (larger than a real one: the card goes in upright). Doors at its left end. */
 const BOX = { l: 13, h: 7.2, d: 6 };
 /** The rail-mounted gantry: legs either side of the lane, on rails along it. */
-const RMG = { nFront: LANE - 6.5, nBack: LANE + 8.5, half: 3.6, h: 21, lift: 4.5 };
+/**
+ * The rail-mounted gantry: a cantilever one, its legs on rails behind the lane (nothing between the camera and the lane),
+ * its girders reaching over it.
+ */
+const RMG = { n0: LANE + 6, n1: LANE + 13, reach: LANE - 4, half: 3.6, h: 15, lift: 3.6 };
 /** The scanning arch: a portal over the lane, seen from the side. */
 const ARCH = { half: 3.4, n: 4.6, h: 9 };
 /** The ledger: rows stacked like containers. */
 const LEDGER = { w: 5.8, row: 1.0, gap: 1.3, y0: 1.2 };
 /** The outbound gate. */
-const API = { half: 4.2, n: 5, h: 7.6 };
+/** The gates (in and out, one design): posts behind the lane, an overhead frame reaching over it, a barrier arm. */
+const GATE = { post: LANE + 5.5, reach: LANE - 4.5, half: 0.9, h: 8.4, arm: 9.6 };
 /** The track's nodes: in from the left, then each station, out along the truck lane. */
 const NODES = [L.gate - 18, L.gate, L.s3, L.drop, L.arch, L.ledger, L.api, L.out];
 /** Which beat lights each run of the track, and over which part of it. */
@@ -213,18 +218,19 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
     m.uniforms.uNoiseAmp!.value = 3;
     return m;
   };
-  const mat = edged(tokens.stone, { fill: 0.22, rim: 0.3, wire: 0.4 });
+  // The stations: the most legible geometry in every frame (a light rim, bright clean edges).
+  const mat = edged(tokens.stone.clone().multiplyScalar(1.4), { fill: 0.42, rim: 1, wire: 1 });
   const wire = { value: tokens.wire.clone() };
   mat.uniforms.uWire = wire;
   const deckMat = edged(tokens.stone, { fill: 0.08, rim: 0.12, wire: 0.3 });
-  const muted = (hex: string, k: number) => tokens.stone.clone().lerp(new Color(hex), k);
-  const tintMats = [
-    edged(tokens.stone.clone().multiplyScalar(0.7), { fill: 0.06, rim: 0.12, wire: 0.26 }),
-    edged(muted('#8a4a2e', 0.45), { fill: 0.1, rim: 0.14, wire: 0.26 }),
-    edged(muted('#2f6a68', 0.45), { fill: 0.1, rim: 0.14, wire: 0.26 }),
-    edged(muted('#2d3f6e', 0.5), { fill: 0.1, rim: 0.14, wire: 0.26 }),
-  ];
-  const structures = [mat, deckMat, ...tintMats];
+  // The yard, pushed back: darker, sunk towards the fog's colour, faint edges.
+  const yard = (c: Color) => c.lerp(tokens.fog, 0.8);
+  const muted = (hex: string, k: number) => yard(tokens.stone.clone().lerp(new Color(hex), k));
+  // Filled in the fog's tone (not black), with faint edges: silhouettes in the haze behind the lit stations.
+  const dim = { fill: 0.3, rim: 0.04, wire: 0.07 };
+  const tintMats = [edged(yard(tokens.stone.clone().multiplyScalar(0.7)), dim), edged(muted('#8a4a2e', 0.45), dim), edged(muted('#2f6a68', 0.45), dim), edged(muted('#2d3f6e', 0.5), dim)];
+  const hullMat = edged(yard(tokens.stone.clone()), dim);
+  const structures = [mat, deckMat, hullMat, ...tintMats];
   const geos: BufferGeometry[] = [];
   const meshOf = (g: BufferGeometry, m: ShaderMaterial, parent: Object3D = lane) => {
     geos.push(g);
@@ -238,33 +244,41 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
   const db = new Builder();
   db.footprint(PIER, -2, DECK, 0.08);
   const yaw = Math.atan2(-A.z, A.x);
-  const hullAt = at(HULL.a, HULL.n, 0);
-  addShip(db, { kind: 'supply', x: hullAt.x, z: hullAt.z, yaw, scale: HULL.scale });
   meshOf(db.geometry(), deckMat, root);
+  // The hull, in the yard's fogged tone: behind the yard it recedes with it (in the deck's near-black it stood as a
+  // black slab over the upper half of the phones' long-lens frames).
+  const hb = new Builder();
+  const hullAt = at(HULL.a, HULL.n, 0);
+  addShip(hb, { kind: 'supply', x: hullAt.x, z: hullAt.z, yaw, scale: HULL.scale });
+  meshOf(hb.geometry(), hullMat, root);
 
   // ── The stations' fixed parts (lane frame). ──
   const sb = new Builder();
-  // The gate: a booth behind the lane, the arm's post in front of it, a stop line.
-  box(sb, L.gate + 4, LANE + 6.5, 0, 3.4, 3.2, 3.2, 0.5);
-  box(sb, L.gate + 4, LANE + 6.5, 3.4, 3.7, 4, 4, 0.44);
-  box(sb, L.gate, LANE - 5, 0, 1.6, 0.7, 0.7, 0.56);
-  box(sb, L.gate, LANE + 5.2, 0, 1.1, 0.5, 0.5, 0.5);
-  // The gantry's rails, along the lane either side of it.
-  for (const n of [RMG.nFront, RMG.nBack]) box(sb, (L.s3 + L.drop) / 2, n, 0, 0.3, L.drop - L.s3 + 2 * RMG.half + 8, 0.5, 0.4);
-  // The arch: two portal frames (front and back of the lane) tied over it.
-  for (const n of [LANE - ARCH.n, LANE + ARCH.n]) {
-    for (const s of [-1, 1]) box(sb, L.arch + s * ARCH.half, n, 0, ARCH.h, 0.6, 0.6, 0.56);
-    box(sb, L.arch, n, ARCH.h - 0.7, ARCH.h, ARCH.half * 2 + 0.6, 0.6, 0.52);
+  // The gates, in and out: two posts behind the lane, an overhead frame reaching over it, the arm's pivot post, a booth.
+  const gateAt = (a0: number) => {
+    // Two posts behind the lane (a pair, close together), the beam over it, a sign plate at its tip facing the camera.
+    for (const s of [-1, 1]) box(sb, a0 + s * GATE.half, GATE.post, 0, GATE.h, 0.6, 0.6, 0.56);
+    box(sb, a0, (GATE.post + GATE.reach) / 2, GATE.h - 0.9, GATE.h, GATE.half * 2 + 0.6, GATE.post - GATE.reach + 0.6, 0.52);
+    box(sb, a0, GATE.reach, GATE.h - 2.4, GATE.h, 4.4, 0.4, 0.5);
+    // The arm's pivot post and the booth (behind the lane, beside the posts).
+    box(sb, a0 + GATE.half + 1.2, GATE.post, 0, 1.6, 0.7, 0.7, 0.56);
+    box(sb, a0 + GATE.half + 4, LANE + 8.5, 0, 3.2, 3, 3, 0.5);
+    box(sb, a0 + GATE.half + 4, LANE + 8.5, 3.2, 3.5, 3.8, 3.8, 0.44);
+  };
+  gateAt(L.gate);
+  gateAt(L.api);
+  // The gantry's rails, behind the lane.
+  for (const n of [RMG.n0, RMG.n1]) box(sb, (L.s3 + L.drop) / 2, n, 0, 0.3, L.drop - L.s3 + 2 * RMG.half + 8, 0.5, 0.4);
+  // The arch: a portal behind the lane, its frame reaching over it to a front lintel (no posts on the camera's side).
+  for (const s of [-1, 1]) {
+    box(sb, L.arch + s * ARCH.half, LANE + ARCH.n, 0, ARCH.h, 0.6, 0.6, 0.56);
+    box(sb, L.arch + s * ARCH.half, LANE, ARCH.h - 0.6, ARCH.h, 0.6, ARCH.n * 2 + 0.6, 0.52);
   }
-  for (const s of [-1, 1]) box(sb, L.arch + s * ARCH.half, LANE, ARCH.h - 0.5, ARCH.h, 0.5, ARCH.n * 2, 0.5);
+  for (const n of [LANE - ARCH.n, LANE + ARCH.n]) box(sb, L.arch, n, ARCH.h - 0.8, ARCH.h, ARCH.half * 2 + 0.6, 0.6, 0.52);
   // The ledger's frame: two posts and a plinth.
   const ledgerTop = LEDGER.y0 + LEDGER.gap * (LINES.length - 1) + 1.1;
   for (const s of [-1, 1]) box(sb, L.ledger + s * (LEDGER.w / 2 + 0.4), LANE, 0, ledgerTop, 0.4, 0.4, 0.56);
   box(sb, L.ledger, LANE, 0, 0.5, LEDGER.w + 1.4, 1.6, 0.44);
-  // The outbound gate: a canopy on four posts over the lane, a booth beside it.
-  for (const n of [LANE - API.n, LANE + API.n]) for (const s of [-1, 1]) box(sb, L.api + s * API.half, n, 0, API.h, 0.55, 0.55, 0.56);
-  box(sb, L.api, LANE, API.h, API.h + 0.8, API.half * 2 + 1.2, API.n * 2 + 1.2, 0.46);
-  box(sb, L.api - API.half - 3, LANE + 7, 0, 3.2, 3, 3, 0.5);
   meshOf(sb.geometry(), mat);
 
   // ── The port around it (lane frame, dark): bollards, floodlight poles, the cranes at Berth 4, the stacks. ──
@@ -311,7 +325,8 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
   const rand = rng(51);
   const C = { l: 12.2, h: 2.6, d: 2.45 };
   // The nearest block stays low (one or two high) so the stations stand clear against it; the far ones rise to four.
-  const rowsN: [number, number][] = phone ? [[34, 2], [70, 4]] : [[34, 2], [56, 3], [80, 4]];
+  // The yard starts 25 m behind the lane, clear of the stations.
+  const rowsN: [number, number][] = phone ? [[LANE + 28, 2], [LANE + 50, 3]] : [[LANE + 28, 2], [LANE + 47, 3], [LANE + 66, 4]];
   for (const [n0, most] of rowsN)
     for (let a0 = -70; a0 < 72; a0 += 5 * (C.l + 0.5) + 6) {
       for (let bay = 0; bay < 5; bay++)
@@ -329,10 +344,15 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
   });
 
   // ── Moving parts: the gate's arm, the container (and its doors), the gantry and its spreader, the working crane. ──
+  // The barrier arms (in and out): from their pivot posts behind the lane, across it towards the camera.
   const ab = new Builder();
-  ab.box(0, -5.2, -0.18, 0.18, 0.28, 10, 0.62);
+  ab.box(0, GATE.arm / 2, -0.18, 0.18, 0.28, GATE.arm, 0.62);
   const arm = meshOf(ab.geometry(), mat);
-  arm.position.set(L.gate, 1.35, -(LANE - 5));
+  arm.position.set(L.gate + GATE.half + 1.2, 1.35, -GATE.post);
+  const armOut = new Mesh(arm.geometry, mat);
+  armOut.frustumCulled = false;
+  lane.add(armOut);
+  armOut.position.set(L.api + GATE.half + 1.2, 1.35, -GATE.post);
 
   const container = new Group();
   lane.add(container);
@@ -369,13 +389,14 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
   lane.add(rmg);
   const gb = new Builder();
   for (const s of [-1, 1]) {
-    for (const n of [RMG.nFront, RMG.nBack]) {
+    for (const n of [RMG.n0, RMG.n1]) {
       gb.box(s * RMG.half, -n, 0, RMG.h, 0.7, 0.7, 0.52);
       gb.box(s * RMG.half, -n, 0, 1, 1.6, 1.6, 0.46);
     }
-    gb.box(s * RMG.half, -(RMG.nFront + RMG.nBack) / 2, RMG.h - 1.2, RMG.h, 0.9, RMG.nBack - RMG.nFront + 0.7, 0.5);
+    // The girders, from the back legs out over the lane.
+    gb.box(s * RMG.half, -(RMG.reach + RMG.n1) / 2, RMG.h - 1.2, RMG.h, 0.9, RMG.n1 - RMG.reach + 0.7, 0.5);
   }
-  for (const n of [RMG.nFront, RMG.nBack]) gb.box(0, -n, RMG.h - 1, RMG.h, RMG.half * 2 + 0.7, 0.7, 0.48);
+  for (const n of [RMG.reach, RMG.n0, RMG.n1]) gb.box(0, -n, RMG.h - 1, RMG.h, RMG.half * 2 + 0.7, 0.7, 0.48);
   gb.box(0, -LANE, RMG.h - 2.6, RMG.h - 1.1, 3.4, 3.4, 0.58);
   meshOf(gb.geometry(), mat, rmg);
   const spreader = new Group();
@@ -552,7 +573,9 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
   const API_I = ROWS + 3;
   const DASH_I = ROWS + 4;
   const DASHES = 5;
-  const TRACK_I = DASH_I + DASHES;
+  const PUT_I = DASH_I + DASHES;
+  const BAND_I = PUT_I + 1;
+  const TRACK_I = BAND_I + 3;
   const SEGS = NODES.length - 1;
   const NB = TRACK_I + SEGS * 2;
   const barGeo = new PlaneGeometry(1, 1);
@@ -655,11 +678,10 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
   // ── Corners (world) for the tags' boxes. ──
   const boxOf = (a0: number, a1: number, n0: number, n1: number, y0: number, y1: number) =>
     [a0, a1].flatMap((a) => [n0, n1].flatMap((n) => [y0, y1].map((y) => at(a, n, y))));
-  // The gate's bracket: the arm and its post, where the card passes (its label runs right, over the booth).
-  const gateBox = boxOf(L.gate - 4, L.gate + 2, LANE - 5, LANE + 5, 0, 3.5);
   const archBox = boxOf(L.arch - ARCH.half, L.arch + ARCH.half, LANE - ARCH.n, LANE + ARCH.n, 0, ARCH.h);
   const ledgerBox = boxOf(L.ledger - LEDGER.w / 2, L.ledger + LEDGER.w / 2, LANE - 0.5, LANE + 0.5, 0, ledgerTop);
-  const apiBox = boxOf(L.api - API.half, L.api + API.half, LANE - API.n, LANE + API.n, 0, API.h + 0.8);
+  const apiBox = boxOf(L.api - 2.2, L.api + 2.2, GATE.reach, GATE.post, 0, GATE.h);
+  const gateBox = boxOf(L.gate - 2.2, L.gate + 2.2, GATE.reach, GATE.post, 0, GATE.h);
   /** Moving boxes, refreshed per frame: the container, the gantry's head. */
   const boxAt = (a: number, n: number, y: number, ha: number, hn: number, h: number) => boxOf(a - ha, a + ha, n - hn, n + hn, y, y + h);
   const cardCorners = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
@@ -673,6 +695,7 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
     /** Parked loop: on; the beat it replays; its hold timer; the fade (1 shown, 0 gone). */
     loop: false,
     beat: 0,
+    end: 0,
     hold: 0,
     fade: 1,
     rush: 0,
@@ -707,7 +730,10 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
     const t = (k: number) => MathUtils.clamp(p - k, 0, 1);
     // Beat 0: the card glides in from the left; the arm lifts as it comes, and drops behind it.
     const t0 = t(0);
-    arm.rotation.x = MathUtils.degToRad(82) * (span(t0, 0.2, 0.42) * (1 - span(t0, 0.78, 0.95)));
+    arm.rotation.x = -MathUtils.degToRad(80) * (span(t0, 0.2, 0.42) * (1 - span(t0, 0.78, 0.95)));
+    // Beat 5: the outbound arm lifts for the served beam, and drops behind it.
+    const t5 = t(5);
+    armOut.rotation.x = -MathUtils.degToRad(80) * (span(t5, 0.28, 0.42) * (1 - span(t5, 0.74, 0.9)));
     // Beat 1: in through the open doors; they close; the padlock shows.
     const t1 = t(1);
     const doors = 1 - span(t1, 0.6, 0.82);
@@ -900,12 +926,14 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
           st.loop = true;
           st.hold = 0;
           st.beat = Math.min(BEATS - 1, Math.floor(S));
+          st.end = S;
         }
         if (st.loop && moved) st.loop = false;
         if (st.loop) {
-          // Parked: the beat in view plays to its end, holds, fades, rewinds under the fade, and plays again.
+          // Parked: the beat in view plays from its start up to the scroll's point in it (where the camera centres it),
+          // holds, fades, rewinds under the fade, and plays again.
           const k = st.beat;
-          if (st.hold <= 0 && st.p < k + 1) st.p = Math.min(k + 1, st.p + step(k));
+          if (st.hold <= 0 && st.p < st.end) st.p = Math.min(st.end, st.p + step(k));
           else {
             st.hold += f.dt;
             if (st.hold > LOOP_HOLD) {
@@ -1001,10 +1029,16 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
       else hideBar(SCAN_I);
       // The outbound gate's lamp: on once the beam has passed.
       const apiOn = p >= 5 ? (motion && p < BEATS ? smooth(0.4, 0.5, bt) : 1) : 0;
-      setBar(API_I, L.api, LANE - API.n - 0.4, API.h + 0.4, API.half * 2 - 1, 0.3, apiOn * 0.7 * fade, 3);
+      setBar(API_I, L.api, GATE.reach - 0.3, GATE.h - 1.2, 3.8, 0.5, (0.25 + 0.65 * apiOn) * fade, 3);
+      // The entry gate's sign: lit while the card comes in, dim after.
+      const putOn = p < 1 ? (motion ? span(bt, 0.1, 0.3) : 1) : 0.4;
+      setBar(PUT_I, L.gate, GATE.reach - 0.3, GATE.h - 1.2, 3.8, 0.5, (0.25 + 0.65 * putOn) * fade, 3);
+      // The lane: a lit band (wire, not the accent) with bright edges, so it reads as the pipeline's road.
+      setBar(BAND_I, (NODES[0]! + L.out) / 2, LANE, 0.03, L.out - NODES[0]!, 7.5, 0.22 * fade, 2, FLAT);
+      for (const e of [0, 1]) setBar(BAND_I + 1 + e, (NODES[0]! + L.out) / 2, LANE + (e ? 3.75 : -3.75), 0.04, L.out - NODES[0]!, 0.14, 0.9 * fade, 2, FLAT);
       // The truck lane's dashes, past the outbound gate.
       for (let d = 0; d < DASHES; d++) {
-        const a0 = L.api + API.half + 2 + d * 3.6;
+        const a0 = L.api + GATE.half + 2 + d * 3.6;
         setBar(DASH_I + d, a0 + 0.9, LANE + 3.2, 0.05, 1.8, 0.25, 0.5 * fade, 2, FLAT);
       }
       // The track: its bed, and each run lit as its beat carries the card (or the event, or the beam) along it.
@@ -1085,14 +1119,15 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
         };
       };
       tags.set(T.put, tag('put', projectBox(gateBox, cam, res)));
-      tags.set(T.s3, tag('s3', projectBox(boxAt(cx, LANE, cy, BOX.l / 2, BOX.d / 2, BOX.h), cam, res), { group: 1 }));
-      // Bare (phones, the end view): on the gantry's legs above the spreader, clear of the gate's label beyond it.
-      // Otherwise on the spreader (it stays in the side-on frame while the gantry's head is above it), sharing room with
-      // the container's label.
-      const evBox = 'bracket' in bare ? boxAt(rmg.position.x, LANE, BOX.h + 3.5, RMG.half, 2, 2.6) : boxAt(rmg.position.x, LANE, spreader.position.y, BOX.l / 2 - 0.5, 1, 0.6);
-      tags.set(T.event, tag('event', projectBox(evBox, cam, res), { group: 1 }));
-      // At the end REKOGNITION shares the container's and the gantry's room (the three stand close in the wide view).
-      tags.set(T.ocr, tag('ocr', projectBox(archBox, cam, res), { group: p >= BEATS - 0.1 ? 1 : 2 }));
+      // Every label keeps its own room (no shared groups): nothing overlaps, at any size.
+      const end = diagram > 0.5;
+      // At the end the container's label goes under it and OBJECTCREATED over the gantry's top, so the two never meet.
+      tags.set(T.s3, tag('s3', projectBox(boxAt(cx, LANE, cy, BOX.l / 2, BOX.d / 2, BOX.h), cam, res), end ? { preferBelow: true } : {}));
+      // OBJECTCREATED on the gantry's head (over the container's label); bare (phones, the end view), on its legs above
+      // the spreader, clear of the gate's label beyond it.
+      const evBox = 'bracket' in bare ? boxAt(rmg.position.x, LANE, BOX.h + 3.5, RMG.half, 2, 2.6) : end ? boxAt(rmg.position.x, (RMG.reach + RMG.n1) / 2, RMG.h - 1.2, RMG.half, (RMG.n1 - RMG.reach) / 2, 1.2) : boxAt(rmg.position.x, (RMG.reach + RMG.n1) / 2, RMG.h - 2.6, RMG.half, (RMG.n1 - RMG.reach) / 2, 2.6);
+      tags.set(T.event, tag('event', projectBox(evBox, cam, res)));
+      tags.set(T.ocr, tag('ocr', projectBox(archBox, cam, res)));
       if (!frozen && show && p >= STEPS.hex[0] && p < STEPS.hex[1]) {
         const hp = projectBox([toWorld(onCardLocal(1.35, 0.62, v))], cam, res);
         tags.set(T.hex, { ...hp, hx: 0, hy: 0, age: (p - STEPS.hex[0]) * 2, row: T.hex, bracket: false, reveal: smooth(3.5, 3.95, p), level: 0.42, scale: 0.75, priority: 0, hidden: hp.behind });
@@ -1107,6 +1142,22 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
         cardCorners.forEach((q, i) => toWorld(onCardLocal(i & 1 ? 1 : 0, i & 2 ? 1 : 0, q)));
         const cb2 = projectBox(cardCorners, cam, res);
         (journey as unknown as { __portRoot: unknown }).__portRoot = root;
+        // fitCheck()'s hard check: once the teaser has gone (route.ts PORT_CLEAR) and until \`done\`, the action (the
+        // card, the rows, the beam; reduced motion, the station) within 6% of the centre across and 12% up and down.
+        const S2 = scrollPhase(f);
+        const ap = projectBox([at(f.reduced ? settledAt(S2) : actionAt(st.p), LANE, 4.5, w2)], cam, res);
+        const act = { x: ap.cx / res.x, y: 1 - ap.cy / res.y };
+        const required = f.u >= e.dwellStart + PORT_CLEAR && f.u < cue(f, 'done');
+        // Before then: in frame, and clear of the teaser's text block.
+        const inDwell = f.u >= e.dwellStart && f.u <= e.end;
+        const av = journey.avoid;
+        const px = act.x * innerWidth;
+        const py = act.y * innerHeight; // (act.y is from the top: projectBox's cy runs up from the bottom)
+        const under = !!av && px > av.x0 && px < av.x1 && py > av.y0 && py < av.y1;
+        const centred = Math.abs(act.x - 0.5) <= 0.06 && Math.abs(act.y - 0.5) <= 0.12;
+        const inFrame = act.x > 0.05 && act.x < 0.95 && act.y > 0.05 && act.y < 0.95;
+        (journey as unknown as { __action: unknown }).__action = () =>
+          inDwell ? { x: +act.x.toFixed(3), y: +act.y.toFixed(3), required, ok: required ? centred : inFrame && !under } : null;
         (journey as unknown as { __port: unknown }).__port = {
           p,
           scroll: S,
