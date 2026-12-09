@@ -22,7 +22,7 @@ const heading = nextName.charAt(0).toUpperCase() + nextName.slice(1);
 <section class="beat beat--end" style={`--at: ${mark.at}`} data-at={mark.at} data-hold={mark.hold} aria-labelledby="end-title">
   <div class="beat-inner" style="margin-bottom: auto; margin-top: 30vh">
     <p class="mono"><span class="accent">●</span> Signal continues</p>
-    <h2 class="headline" id="end-title" style="font-size: clamp(2rem, 5vw, 4rem)">{heading}, next.</h2>
+    <h2 class="headline" id="end-title" style="font-size: clamp(2rem, 5vw, 4rem)">Next: {heading}</h2>
     <p class="caption">The rest of the route is being built. Every project is in the list.</p>
     <p class="actions">
       <a class="act" href={withBase('list/')}>

@@ -117,11 +117,11 @@ export function progressFromUrl(): number | undefined {
   return Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : undefined;
 }
 
-/** ?stop=N: the stop's landing position (vh); undefined when absent or not built. */
+/** ?stop=N (a stop's number) or ?stop=<id> (a passing moment, any entry): its landing position (vh); undefined when absent or not built. */
 export function stopFromUrl(): number | undefined {
   const raw = new URLSearchParams(location.search).get('stop');
   if (raw === null) return undefined;
-  const e = journey.timeline.entries.find((t) => t.entry.kind === 'stop' && String(t.entry.number) === raw);
+  const e = journey.timeline.entries.find((t) => (t.entry.kind === 'stop' && String(t.entry.number) === raw) || t.entry.id === raw);
   return e?.land;
 }
 

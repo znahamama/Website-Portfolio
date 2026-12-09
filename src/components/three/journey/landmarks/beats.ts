@@ -28,6 +28,8 @@ export interface BeatOptions {
    * one plays visibly (the port's API: the arm lifts, the beam passes, the arm settles). Default: none.
    */
   finale?: number;
+  /** The parked loop (default on). Off: a parked reader sees the beat in view play once and hold (George Street). */
+  loop?: boolean;
   park?: number;
   loopHold?: number;
   loopFade?: number;
@@ -106,7 +108,7 @@ export function createBeats(o: BeatOptions) {
     } else {
       st.rush = 0;
       if (jumped && S > st.p) st.p = Math.floor(S);
-      if (!st.loop && st.still > PARK && Math.abs(st.p - S) < 0.05) {
+      if (o.loop !== false && !st.loop && st.still > PARK && Math.abs(st.p - S) < 0.05) {
         st.loop = true;
         st.hold = 0;
         st.beat = Math.min(BEATS - 1, Math.floor(S));

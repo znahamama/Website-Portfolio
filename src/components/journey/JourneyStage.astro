@@ -14,7 +14,7 @@ interface Props {
   timeline: Timeline;
 }
 const { timeline } = Astro.props;
-const stops = timeline.entries.filter((t) => t.entry.kind === 'stop');
+const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
 ---
 
 <div
@@ -32,7 +32,7 @@ const stops = timeline.entries.filter((t) => t.entry.kind === 'stop');
 <div class="debug mono" hidden>
   <label>progress <output>0.00</output><input type="range" min="0" max="1" step="0.001" value="0" /></label>
   <div>
-    {stops.map((s) => <button type="button" data-debug-u={s.land}>stop {s.entry.kind === 'stop' ? s.entry.number : ''}</button>)}
+    {stops.map((s) => <button type="button" data-debug-u={s.land}>{s.entry.kind === 'stop' ? `stop ${s.entry.number}` : s.entry.id}</button>)}
     <button type="button" data-debug-u={timeline.entries.at(-1)!.land}>end</button>
   </div>
   <div>{['amber', 'lime', 'cyan'].map((a) => <button type="button" data-accent={a}>{a}</button>)}</div>

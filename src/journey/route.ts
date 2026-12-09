@@ -149,7 +149,7 @@ export interface Place {
   source: string;
 }
 
-export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port' | 'jellybean-row';
+export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port' | 'jellybean-row' | 'george-street';
 
 interface EntryBase {
   id: string;
@@ -163,6 +163,15 @@ interface EntryBase {
   ground?: { radius: number; blend: number; offset?: number };
   /** Terrain LOD focus: 'fine' allows 2 m grid spacing near the anchor, 'close' 1 m (for eye-level shots). */
   detail?: 'close' | 'fine' | 'normal';
+  /** Camera framing while the chapter panel is open (relative to the anchor). */
+  panel?: { desktop: Framing | FitFraming; mobile: Framing | FitFraming };
+  /** vh into the dwell (a moment's pass) where ?stop=, the map and #hash land. Default: its start (a moment without an approach: the pass's middle). */
+  land?: number;
+  /**
+   * Where the teaser's text block sits in the screen at rest: centred (default), or at the top of the sky band, under
+   * the top bar (a stop whose skyline rises into the middle band; journey.fitCheck() checks the gap above it).
+   */
+  teaser?: 'centre' | 'top';
 }
 
 export interface Stop extends EntryBase {
@@ -171,15 +180,6 @@ export interface Stop extends EntryBase {
   /** Travel from the previous entry to this one. Stop 0 has none. */
   approach?: Segment;
   dwell?: Segment;
-  /** Camera framing while the chapter panel is open (relative to the anchor). */
-  panel?: { desktop: Framing | FitFraming; mobile: Framing | FitFraming };
-  /** vh into the dwell where ?stop=, the map and #hash land. Default: the dwell start. */
-  land?: number;
-  /**
-   * Where the teaser's text block sits in the screen at rest: centred (default), or at the top of the sky band, under
-   * the top bar (a stop whose skyline rises into the middle band; journey.fitCheck() checks the gap above it).
-   */
-  teaser?: 'centre' | 'top';
   /**
    * A dwell that tracks along a line (the port's lane): its horizontal direction [x, z]. journey.traceShot() then
    * checks the dwell's camera only ever moves along it (never back) up to its `done` cue (after it, the end move turns
@@ -188,10 +188,29 @@ export interface Stop extends EntryBase {
   track?: readonly [number, number];
 }
 
+/**
+ * A passing moment (George Street, the night sky): no number and no dwell of its own, but it may open a project as a
+ * stop does (teaser "·· <name>", OPEN, the chapter panel). `approach` is the travel to it (as a stop's), `pass` the
+ * time spent there (its dwell: beats, the teaser, cues).
+ */
 export interface Moment extends EntryBase {
   kind: 'moment';
+  approach?: Segment;
   pass?: Segment;
 }
+
+/** The label a chapter carries before its name: a stop's number (04), or ·· for a passing moment. */
+export function chapterNumber(e: Stop | Moment): string {
+  return e.kind === 'stop' ? String(e.number).padStart(2, '0') : '··';
+}
+
+/**
+ * Each city region's visibility window (city/shared.ts): shown from the start of the entry `from` (minus a vh) until
+ * the end of `to` plus `after` vh (no `to`: to the end of the route). Downtown carries stops 2–4 and George Street.
+ */
+export const CITY_REGIONS: Record<string, { from: string; to?: string; after?: number }> = {
+  downtown: { from: 'harbour' },
+};
 
 export type Entry = Stop | Moment;
 
@@ -383,6 +402,7 @@ const HARBOUR_FIT_PHONE: Fit = {
 
 const JELLYBEAN_ROW: Place = { lat: 47.56739, lon: -52.70448, source: 'OSM node 11118258222 (Jelly Bean Row)' };
 const GEORGE_STREET: Place = { lat: 47.56158, lon: -52.71091, source: 'OSM way 154420813 (George Street)' };
+const MEMORIAL: Place = { lat: 47.57336, lon: -52.73376, source: 'OSM way 843545518 (Memorial University, St. John’s campus)' };
 
 /**
  * Jellybean Row (stop 4, landmarks/jellybean-row.ts). The houses restyled as row houses: OSM buildings within 90 m of
@@ -459,6 +479,110 @@ const JB_ROW: Vec3[] = [...jbHouse('first', 5), ...jbHouse('last', 5), ...jbHous
 const JB_TALK = jbAround(JB_ACTION.deal, 48, 18, 12);
 /** From this far into the dwell the teaser has gone (the beats' keys centre the action from here). */
 export const JB_CLEAR = 85;
+
+/**
+ * George Street (a passing moment, landmarks/george-street.ts): Playlist Migrator. The street is OSM way 154420813
+ * (one-way, lit), running south-west from the bend by Adelaide Street down towards Water Street; the anchor is on it.
+ * The buildings fronting it are OSM ways 699267070–109 and a few neighbours (12 m: estimated, OSM has no height here).
+ *
+ * The stream's two buildings are illustrative picks (two that face each other across the street, framed well from
+ * the street's north-east end): no claim about any real venue on George Street.
+ */
+export const GEORGE = {
+  /** The street (metres from the anchor), from its south-west end (OSM way 154420813's nodes, to the bend). */
+  street: [
+    [-76.7, 159.4],
+    [-73.2, 152.1],
+    [-50.8, 105.9],
+    [-21.3, 44.7],
+    [8.2, -17.6],
+    [11.5, -22.8],
+    [32.2, -41.9],
+    [45.3, -53.5],
+    [49.1, -56.8],
+    [81.3, -84.2],
+  ],
+  /** The songs leave this one (the east side)… */
+  sender: 699267097,
+  /** …and light this one's windows, across the street (the west side: a 22.5 m wall on the street, 6 bays, 3 floors). */
+  receiver: 353442015,
+  /** Every other building with a corner within this many metres of the street: no lit windows while the moment is on screen. */
+  fronting: 16,
+  /**
+   * City buildings hidden while the moment is on screen: they stand between the camera and the stream (699267090 juts
+   * out past the receiver's front on the west side; 699267098 clips the sender's front from the centred key).
+   */
+  clear: [699267090, 699267098],
+};
+/**
+ * The straight stretch the pair stands on (OSM nodes 1672875596 → 9325913741), looked down from the bend at its
+ * north-east end: south-south-west. Both facing walls run along it, so both read from there.
+ */
+const GS_AXIS = [-0.431, 0.902] as const;
+/** The axis turned `deg` degrees towards the east (the camera's left): the pair moves right on screen, beside the teaser. */
+const gsLook = (deg: number) => {
+  const t = (deg * Math.PI) / 180;
+  const [x, z] = GS_AXIS;
+  // (Facing [x, z], the left hand is [-z, x] turned: east of a south-south-west view.)
+  return [x * Math.cos(t) + z * Math.sin(t), z * Math.cos(t) - x * Math.sin(t)] as const;
+};
+/**
+ * The subject is the stream itself: the pair's facing walls on the street (metres from the anchor, from the OSM
+ * footprints: the sender's west face, the receiver's east face), from the ground to their roofs, and the arcs' top.
+ */
+const GS_SENDER_WALL = [
+  [-4.8, 27.4],
+  [-1.3, 20.8],
+] as const;
+const GS_RECEIVER_WALL = [
+  [-23.7, 33.3],
+  [-14, 13],
+] as const;
+const GS_MID: Vec3 = [-10.5, 0, 23.5];
+// The crossing: the two facing walls from the street to the receiver's top lit floor (10 m), and the label over it.
+const GS_PAIR: Vec3[] = [
+  ...[...GS_SENDER_WALL, ...GS_RECEIVER_WALL].flatMap(([x, z]) => [0, 10].map((y): Vec3 => [x, y, z])),
+  [GS_MID[0], 11, GS_MID[2]],
+];
+/**
+ * Where the camera stands: in the street, at eye level (3 m, just over the crowd's heads), on its centre line ~30 m up
+ * the street from the crossing, looking slightly up along it.
+ */
+const GS_PREFER: Vec3 = [2.2, 3, -5];
+/**
+ * Within `min`..`max` metres of the pair: never past the anchor (the moment's place, ~26 m from the pair on the same
+ * line, which traceShot measures to), and never back round the bend; a narrower safe area widens the lens instead.
+ */
+const GS_REACH = { from: GS_MID, min: 29, max: 36 };
+/** The arrival keeps a little further out (the glide on to the centred key only closes in). */
+const GS_ARRIVE = 31;
+/**
+ * Phones: the walk itself fills the frame under its label: the two doorways (as george-street.ts places them, on bay
+ * boundaries of the facing walls) from the street to over the walkers' lights, and the label's height over the middle.
+ */
+const GS_WALK: Vec3[] = [
+  [-3.2, 0, 24.4],
+  [-3.2, 2.8, 24.4],
+  [-16.4, 0, 18],
+  [-16.4, 2.8, 18],
+  [-9.8, 6.6, 21.2],
+];
+/** Centred (desktop): the walk and the receiving wall up to its third lit floor, so the walkers sit near the middle. */
+const GS_CROSSING: Vec3[] = [...GS_WALK, ...GS_RECEIVER_WALL.map(([x, z]): Vec3 => [x, 8, z])];
+const gsFit = (region: Fit['region'], pitch: number, yaw = 0, pad?: Fit['pad'], min = GS_REACH.min, subject = GS_PAIR): Fit => ({
+  subject,
+  look: gsLook(yaw),
+  pitch,
+  region,
+  prefer: GS_PREFER,
+  reach: { ...GS_REACH, min },
+  ...(pad ? { pad } : {}),
+});
+const gsWalk = (region: Fit['region'], pitch: number, min = GS_REACH.min, pad?: Fit['pad']) => gsFit(region, pitch, 0, pad, min, GS_WALK);
+/** From this far into the pass the teaser has gone: the keys centre the stream, and fitCheck() requires it there. */
+export const GS_CLEAR = 40;
+/** Degrees the desktop arrival turns east of the axis: the pair right of the teaser, the camera still over the street. */
+const GS_YAW = 14;
 
 export const ROUTE: Entry[] = [
   {
@@ -785,16 +909,62 @@ export const ROUTE: Entry[] = [
     kind: 'moment',
     id: 'george-street',
     name: 'George Street',
-    place: { lat: 47.56158, lon: -52.71091, source: 'OSM way 154420813 (George Street)' },
+    place: GEORGE_STREET,
     content: { kind: 'project', slug: 'playlist-migrator' },
-    status: 'in-progress',
+    status: 'built',
+    landmark: 'george-street',
+    detail: 'fine',
+    // (The teaser sits over the dark near facades on the street's east side, left of the pair.)
+    // From Jellybean Row's full-colour view: south-west over Water Street's roofs, then down onto George Street at its
+    // north-east end, looking down the street. Its distance to the anchor never increases (traceShot).
+    approach: {
+      length: 70,
+      shots: [
+        // The turn from the row (it looked north-north-west) round through the west to George Street (south-west),
+        // level, so the view never tips down past the camera.
+        { at: 14, pos: [470, { sea: 98 }, -500], target: [120, { sea: 40 }, -560], fov: 40, mobile: { pos: [470, { sea: 104 }, -500], fov: 46 } },
+        { at: 32, pos: [250, { sea: 95 }, -360], target: [-17, 8, 22], fov: 40, mobile: { pos: [250, { sea: 110 }, -360], fov: 46 } },
+        // Down onto the street's north-east stretch, over its middle, then low round the bend into the straight stretch.
+        { at: 55, pos: [60, 20, -66], target: [-17, 8, 22], fov: 40, mobile: { pos: [60, 22, -66], fov: 44 } },
+        { at: 63, pos: [12, 7.5, -22], target: [-12, 5, 26], fov: 36, mobile: { pos: [12, 7.5, -22], fov: 40 } },
+        // Arrival: at eye level in the street, the crossing right of the teaser (on phones, the walk below it).
+        { at: 70, fit: gsFit('right', 5, GS_YAW, undefined, GS_ARRIVE), fov: 34, mobile: { fit: gsWalk('below', 4, GS_ARRIVE), fov: 34 } },
+      ],
+      fog: [
+        [0, 0.00026],
+        [40, 0.00026],
+        // Up as the camera comes down into the street: the harbour and the Southside Hills beyond the roofs go into the
+        // fog (at ~0.0016 the street, 40 m off, keeps ~95% of its contrast; the hills ~800 m off, a fifth).
+        [70, 0.0016],
+      ],
+      // (Eye level at the end: 3 m over the street.)
+      clearance: 2.4,
+    },
+    pass: {
+      length: 70,
+      shots: [
+        // The teaser has gone: centred on the crossing.
+        { at: GS_CLEAR, fit: gsFit('clear', 3, 0, undefined, GS_REACH.min, GS_CROSSING), fov: 34, mobile: { fit: gsWalk('clear', 4), fov: 34 } },
+        { at: 70, from: { key: 'prev', along: 1.5 }, fov: 34, mobile: { from: { key: 'prev', along: 1.5 }, fov: 34 } },
+      ],
+      fog: [[70, 0.0016]],
+      marks: { teaser: { at: 0, hold: 14 } },
+      // The crossing (landmarks/george-street.ts): one beat, `flow` → `done`; the camera waits for it to finish.
+      cues: { flow: 8, done: 56 },
+      clearance: 2.4,
+    },
+    land: 0,
+    panel: {
+      desktop: { fit: gsFit('panel', 4, -GS_YAW, [30, 24, 24, 24]), fov: 36 },
+      mobile: { fit: gsWalk('panel', 2, GS_REACH.min, [30, 20, 20, 20]), fov: 38 },
+    },
   },
   {
     kind: 'stop',
     number: 5,
     id: 'memorial-university',
     name: 'Memorial University',
-    place: { lat: 47.57336, lon: -52.73376, source: 'OSM way 843545518 (Memorial University, St. John’s campus)' },
+    place: MEMORIAL,
     content: { kind: 'experience', ids: ['cair-memorial', 'bsc-memorial', 'aws-solutions-architect'] },
     status: 'in-progress',
   },
@@ -818,28 +988,30 @@ export const ROUTE: Entry[] = [
 ];
 
 /**
- * Temporary end (J4, until George Street): on from Jellybean Row, south-west down over Water Street towards George
- * Street (the anchor; Jellybean Row lies about 480 m east and 650 m north of it).
+ * Temporary end (J4a, until Memorial University): up off George Street and round to the west-north-west, towards the
+ * campus (the anchor; George Street lies about 1.7 km east and 1.3 km south of it).
  */
 export const END: End = {
   kind: 'end',
   id: 'end',
-  name: 'George Street',
-  place: GEORGE_STREET,
+  name: 'Memorial University',
+  place: MEMORIAL,
   approach: {
-    length: 200,
+    length: 160,
     shots: [
-      { at: 110, pos: [330, { sea: 95 }, -440], target: [0, { sea: 10 }, 0], fov: 42, mobile: { pos: [330, { sea: 115 }, -440], fov: 50 } },
-      { at: 200, pos: [250, { sea: 105 }, -330], target: [0, { sea: 8 }, 0], fov: 42, mobile: { pos: [250, { sea: 125 }, -330], fov: 50 } },
+      { at: 70, pos: [1690, { sea: 70 }, 1285], target: [0, { sea: 60 }, 0], fov: 42, mobile: { pos: [1690, { sea: 80 }, 1285], fov: 50 } },
+      { at: 160, pos: [1520, { sea: 150 }, 1150], target: [0, { sea: 60 }, 0], fov: 42, mobile: { pos: [1520, { sea: 170 }, 1150], target: [0, { sea: 150 }, 0], fov: 50 } },
     ],
     fog: [
-      [0, 0.00026],
-      [200, 0.00022],
+      [0, 0.0016],
+      [60, 0.00026],
+      [160, 0.00022],
     ],
   },
   hold: {
     length: 100,
-    shots: [{ at: 100, pos: [245, { sea: 106 }, -323], target: [0, { sea: 8 }, 0], fov: 42, mobile: { pos: [245, { sea: 126 }, -323], fov: 50 } }],
+    // (Phones look over the city rather than down into it: its nearest blocks would stand under the credits.)
+    shots: [{ at: 100, pos: [1505, { sea: 152 }, 1138], target: [0, { sea: 60 }, 0], fov: 42, mobile: { pos: [1505, { sea: 172 }, 1138], target: [0, { sea: 150 }, 0], fov: 50 } }],
     marks: { end: { at: 100, hold: 200 } },
   },
 };
@@ -928,8 +1100,11 @@ export function timeline(route: Entry[] = ROUTE, end: End | null = END): Timelin
       entries.push({ entry: e, index: entries.length, start, dwellStart, end: u, marks, land: dwellStart + (e.land ?? 0), cues });
     } else {
       if (!e.pass) throw new Error(`route: built moment ${e.id} needs a pass`);
+      u += add(e.approach, e, u, marks);
+      const dwellStart = u;
       u += add(e.pass, e, u, marks);
-      entries.push({ entry: e, index: entries.length, start, dwellStart: start, end: u, marks, land: start + e.pass.length / 2, cues });
+      const land = dwellStart + (e.land ?? (e.approach ? 0 : e.pass.length / 2));
+      entries.push({ entry: e, index: entries.length, start, dwellStart, end: u, marks, land, cues });
     }
   }
   if (end) {

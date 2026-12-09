@@ -71,11 +71,15 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
       }
       // Each block (label, title, line, OPEN) fades as its top nears the HUD band, so nothing passes under
       // the top bar (a long hold carries a beat's text up the screen); faded out, it is hidden from clicks too.
+      // A teaser fades as one block, from its first line: its OPEN never outlives its title.
       // The phone scrim (::before) follows the last block.
       if (fade < 1) {
         let last = 1;
-        for (const c of Array.from(inner.children) as HTMLElement[]) {
-          const k = Math.min(1, Math.max(0, (c.getBoundingClientRect().top - band) / HUD_RAMP));
+        const kids = Array.from(inner.children) as HTMLElement[];
+        const kOf = (c: HTMLElement) => Math.min(1, Math.max(0, (c.getBoundingClientRect().top - band) / HUD_RAMP));
+        const kBlock = teaser && kids[0] ? kOf(kids[0]) : -1;
+        for (const c of kids) {
+          const k = kBlock >= 0 ? kBlock : kOf(c);
           // A filter, not opacity: it multiplies with whatever opacity the block's own CSS gives it (the cue's).
           c.style.filter = k < 1 ? `opacity(${k.toFixed(3)})` : '';
           c.style.visibility = k <= 0 ? 'hidden' : '';

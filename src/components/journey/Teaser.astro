@@ -1,21 +1,21 @@
 ---
 /**
- * A stop's teaser: placed on the scroll at its route.ts mark, it fades like a
- * beat and never blocks scrolling. [ Open ↵ ] opens the chapter panel; without
+ * A chapter's teaser (a stop, or a passing moment that opens a project): placed on
+ * the scroll at its route.ts mark, it fades like a beat and never blocks scrolling. [ Open ↵ ] opens the chapter panel; without
  * JS it is a plain link to the case study.
  */
 import { projectPath, type Project } from '../../lib/content';
 import { withBase } from '../../lib/url';
-import type { Stop, TimelineEntry } from '../../journey/route';
+import { chapterNumber, type Moment, type Stop, type TimelineEntry } from '../../journey/route';
 
 interface Props {
   entry: TimelineEntry;
   project: Project;
 }
 const { entry, project } = Astro.props;
-const stop = entry.entry as Stop;
+const stop = entry.entry as Stop | Moment;
 const mark = entry.marks.teaser!;
-const num = String(stop.number).padStart(2, '0');
+const num = chapterNumber(stop);
 const p = project.data;
 const href = p.tier === 'featured' ? withBase(projectPath(project)) : (p.links.live ?? p.links.repo ?? withBase('list/'));
 ---
@@ -30,7 +30,7 @@ const href = p.tier === 'featured' ? withBase(projectPath(project)) : (p.links.l
   aria-labelledby={`${stop.id}-title`}
 >
   <div class="beat-inner">
-    <p class="mono"><span class="rule"></span>{num} · {stop.name}</p>
+    <p class="mono"><span class="rule"></span>{stop.kind === 'stop' ? `${num} · ${stop.name}` : `${num} ${stop.name}`}</p>
     <h2 class="teaser-title" id={`${stop.id}-title`}>{p.title}</h2>
     <p class="caption">{p.tagline}</p>
     <a class="act" href={href} data-open-chapter={stop.id} aria-haspopup="dialog" aria-controls="chapter">

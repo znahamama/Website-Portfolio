@@ -291,7 +291,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     const buildPanels = (v: View) => {
       for (const e of t.entries) {
         const en = e.entry;
-        if (en.kind === 'stop' && en.panel) {
+        if (en.kind !== 'end' && en.panel) {
           const a = anchors.get(en.id)!;
           panels.set(en.id, { desktop: resolveShot(en.panel.desktop, a, v, en.id), mobile: resolveShot(en.panel.mobile, a, v, en.id) });
         }
@@ -404,7 +404,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       ray.ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
       ray.caster.setFromCamera(ray.ndc, camera);
       const te = journey.timeline.entries.find((e) => journey.u >= e.start && journey.u < e.end);
-      if (!te || te.entry.kind !== 'stop' || te.entry.content.kind === 'intro') return '';
+      if (!te || te.entry.kind === 'end' || te.entry.content.kind === 'intro') return '';
       const lm = landmarkOf(te.entry);
       if (!lm || !lm.picks.length || !lm.root.visible) return '';
       return ray.caster.intersectObjects(lm.picks, false).length ? te.entry.id : '';
@@ -574,7 +574,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           entry: te.entry.id,
           /** Every hard check together: the arrival fit's subject (cropped, under the teaser) or the landmark's, the skyline. */
           // (Within a landmark's dwell its own check replaces the arrival fit's: the camera has moved on from it.)
-          ok: (action ? action.ok : !cropped && !underTeaser) && (te.entry.kind !== 'stop' || te.entry.teaser !== 'top' || (skyline?.ok ?? true)),
+          ok: (action ? action.ok : !cropped && !underTeaser) && (te.entry.kind === 'end' || te.entry.teaser !== 'top' || (skyline?.ok ?? true)),
           action,
           subject: r({ x0, y0, x1, y1 }),
           safe: r(safeArea(te.entry.id, fit.region)),

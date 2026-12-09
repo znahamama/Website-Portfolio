@@ -1,14 +1,14 @@
 ---
 /**
  * The chapter panel: one native <dialog> (focus trap, Esc, inert background via
- * showModal) holding one <article> per built project stop. Everything comes from
+ * showModal) holding one <article> per built project stop or passing moment. Everything comes from
  * the projects collection. No fill: the scene's fog bank thickens behind it.
  * J2+: a stop with experience or contact content adds a branch here.
  */
 import { Picture } from 'astro:assets';
 import { getContent, isTodo, projectPath } from '../../lib/content';
 import { withBase } from '../../lib/url';
-import type { Stop, TimelineEntry } from '../../journey/route';
+import { chapterNumber, type Moment, type Stop, type TimelineEntry } from '../../journey/route';
 
 interface Props {
   entries: TimelineEntry[];
@@ -18,10 +18,10 @@ const { projects, skills } = await getContent();
 const skillName = new Map(skills.map(({ skill }) => [skill.id, skill.data.name]));
 const chapters = entries.flatMap((te) => {
   const e = te.entry;
-  if (e.kind !== 'stop' || e.content.kind !== 'project') return [];
+  if (e.kind === 'end' || e.content.kind !== 'project') return [];
   const slug = e.content.slug;
   const project = projects.find((p) => p.data.slug === slug)!;
-  return [{ stop: e as Stop, project }];
+  return [{ stop: e as Stop | Moment, project }];
 });
 ---
 
@@ -31,14 +31,14 @@ const chapters = entries.flatMap((te) => {
     {
       chapters.map(({ stop, project }) => {
         const p = project.data;
-        const num = String(stop.number).padStart(2, '0');
+        const num = chapterNumber(stop);
         const media = isTodo(p.media) ? undefined : p.media[0];
         const id = `chapter-${stop.id}`;
         return (
           <article class="chapter" data-chapter={stop.id} hidden aria-labelledby={`${id}-title`}>
             <div class="dialog-head">
               <p class="mono" id={stop.id === chapters[0]!.stop.id ? 'chapter-label' : undefined}>
-                Chapter {num} · {stop.name}
+                {stop.kind === 'stop' ? `Chapter ${num} · ${stop.name}` : `${num} ${stop.name}`}
               </p>
               <button type="button" class="act dialog-close" data-close aria-label="Close chapter">
                 <span class="b">[</span>&nbsp;Esc&nbsp;<span class="b">]</span>

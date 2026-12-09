@@ -58,10 +58,49 @@ const DECK = 2.4;
 /** How far a waterfront building's quay apron reaches past its walls, metres. */
 const APRON = 4;
 
+/** The city's default window lighting for a building (a sparse, varied base: about a fifth are dark), to restore it. */
+export function baseLights(id: number): Lights {
+  return hash01(id, 1) < 0.2 ? { lit: 0, gain: 0, ordered: false } : { lit: 0.04 + 0.2 * hash01(id, 2) ** 2, gain: 0.28 + 0.2 * hash01(id, 3), ordered: false };
+}
+
+/** A building's window lighting (setWindows). */
+export interface Lights {
+  lit: number;
+  gain: number;
+  ordered?: boolean;
+}
+
 type Item = { kind: 'building' | 'tank' | 'pier'; rec: number[]; index: number };
 
 /** Floors and bays of the window grid (metres), and where the ground floor's windows start. */
 const WINDOW = { bay: 3.4, floor: 3.1, sill: 1.4 } as const;
+/** The ordered windows' sequence (withWindows): window k of a wall (row by row from the ground, k = floor × bays + bay) has the
+ * value fract((k + 1) × ORDER_K) and is lit once the building's lit fraction reaches it. Exact in float (small integers),
+ * so JS can tell which window a fraction lights (windowSequence). */
+const ORDER_K = '0.618034';
+
+/**
+ * A wall's ordered windows (setWindows `ordered`), in the order they light: each window's bay and floor (from the
+ * wall's start and its ground), and the lit fraction that lights it and every one before it (the midpoint below the
+ * next one's value, so a byte's rounding can't light one more or one less). `wallH` is the wall's height from its base.
+ */
+export function windowSequence(len: number, wallH: number) {
+  if (wallH <= WINDOW.sill + 2.2) return [];
+  const bays = Math.floor(len / WINDOW.bay);
+  const floors = Math.floor((wallH - WINDOW.sill - 0.8) / WINDOW.floor);
+  const k0 = Number(ORDER_K);
+  const cells: { bay: number; floor: number; v: number; lit: number }[] = [];
+  for (let f = 0; f < floors; f++) for (let b = 0; b < bays; b++) cells.push({ bay: b, floor: f, v: (((f * bays + b + 1) * k0) % 1 + 1) % 1, lit: 0 });
+  cells.sort((a, b) => a.v - b.v);
+  cells.forEach((c, i) => (c.lit = i + 1 < cells.length ? (c.v + cells[i + 1]!.v) / 2 : 1));
+  return cells;
+}
+
+/** Where a window's pane sits on its wall (metres along from the wall's start, up from its base): its centre. */
+export function windowCentre(bay: number, floor: number) {
+  return { along: (bay + 0.5) * WINDOW.bay, up: WINDOW.sill + (floor + 0.46) * WINDOW.floor };
+}
+
 /** A stable 0..1 hash of an OSM id (and a salt). */
 const hash01 = (id: number, salt = 0) => (((Math.abs(id) + salt * 7919) * 2654435761) >>> 0) / 4294967296;
 
@@ -84,18 +123,22 @@ attribute float building;
 uniform sampler2D uWindows;
 varying vec4 vWall;
 varying vec3 vWin;
-varying vec2 vFlags;
+varying vec3 vFlags;
 ${vmain}
   vWall = wall;
   int bi = int(building + 0.5);
   int tw = textureSize(uWindows, 0).x;
   vec4 wl = texelFetch(uWindows, ivec2(bi % tw, bi / tw), 0);
   vWin = vec3(wl.r, wl.g, building);
-  // Hidden (a stop draws its own version of the building), and whether it recedes with uRecede.
-  vFlags = vec2(building < 0.0 ? 0.0 : wl.b, building < 0.0 ? 1.0 : wl.a);`,
+  // Hidden (a stop draws its own version of the building: b 255), whether it recedes with uRecede, and whether its
+  // windows light in a fixed order (b 85: setWindows' \`ordered\`).
+  vFlags = vec3(building < 0.0 ? 0.0 : step(0.66, wl.b), building < 0.0 ? 1.0 : wl.a, building < 0.0 ? 0.0 : step(0.2, wl.b) * (1.0 - step(0.5, wl.b)));`,
   );
   material.fragmentShader = material.fragmentShader
-    .replace('void main()', 'uniform vec3 uWarm;\nuniform float uRecede;\nvarying vec4 vWall;\nvarying vec3 vWin;\nvarying vec2 vFlags;\nvoid main()')
+    .replace('void main()', 'uniform vec3 uWarm;\nuniform float uRecede, uKeepDim;\nvarying vec4 vWall;\nvarying vec3 vWin;\nvarying vec3 vFlags;\nvoid main()')
+    // Kept out of the recede (a stop's own street): the lit fill darkens to charcoal by uKeepDim, so a sunward facade
+    // close up reads like the stops' own structures; the edges and the lit panes (added after) keep their strength.
+    .replace('vec3 lit = base * (0.1 + 0.2 * hemi + 1.15 * diff);', 'vec3 lit = base * (0.1 + 0.2 * hemi + 1.15 * diff);\n  lit *= 1.0 - uKeepDim * (1.0 - vFlags.y);')
     .replace('vec3 wp = vWorld;', 'if (vFlags.x > 0.5) discard;\n  vec3 wp = vWorld;')
     // Receding (a stop's own subject in front): the rest of the city sinks into the haze, its wire too.
     .replace('vec3 col = mix(face, wire, wireAmt);', 'vec3 col = mix(face, wire, wireAmt);\n  col = mix(col, sky, uRecede * vFlags.y);')
@@ -115,7 +158,10 @@ ${vmain}
     float pane = lo.x * lo.y * hi.x * hi.y * inGrid;
     // A bay under ~3 px: the panes fade into the wall.
     float seen = 1.0 - smoothstep(0.18, 0.4, max(aw.x, aw.y));
-    float on = step(hash13(vec3(id, vWin.z * 0.137)), vWin.x);
+    // (Ordered: each wall's windows light in a fixed sequence, ORDER_K, so a lit fraction lights an exact count.)
+    float on = vFlags.z > 0.5
+      ? step(fract((id.y * bays + id.x + 1.0) * ${ORDER_K}), vWin.x)
+      : step(hash13(vec3(id, vWin.z * 0.137)), vWin.x);
     lit *= 1.0 - 0.38 * pane * seen;
     // Lit panes: dim and warm, a little uneven, well under the bloom threshold.
     lit += uWarm * vWin.y * (0.75 + 0.5 * hash13(vec3(id.yx, vWin.z))) * pane * on * mix(0.45, 1.0, seen) * solid;
@@ -125,6 +171,7 @@ ${vmain}
   material.uniforms.uWindows = { value: lights };
   material.uniforms.uWarm = warm;
   material.uniforms.uRecede = { value: 0 };
+  material.uniforms.uKeepDim = { value: 0 };
   material.needsUpdate = true;
   return material;
 }
@@ -186,7 +233,7 @@ export class CityLayer {
     const W = 256;
     const H = Math.max(1, Math.ceil(this.ids.length / W));
     this.lights = new DataTexture(new Uint8Array(W * H * 4), W, H, RGBAFormat, UnsignedByteType);
-    this.setWindows(() => true, (id) => (hash01(id, 1) < 0.2 ? { lit: 0, gain: 0 } : { lit: 0.04 + 0.2 * hash01(id, 2) ** 2, gain: 0.28 + 0.2 * hash01(id, 3) }));
+    this.setWindows(() => true, baseLights);
     // Every building recedes with uRecede (0 unless a stop sets it), none hidden.
     this.setFlags(() => true, { hidden: false, recede: true });
     const warm = { value: new Color() };
@@ -217,11 +264,13 @@ export class CityLayer {
    * Window lighting per building: for every building `which` selects (by OSM id and
    * index), `lit` is the fraction of its windows lit (0..1) and `gain` their
    * brightness (0..1; 1 is still under the bloom threshold). A function gives each
-   * building its own values.
+   * building its own values. `ordered` (kept until set again): its windows light in a
+   * fixed sequence instead of at random, so a fraction lights an exact count and the
+   * caller knows which (windowSequence: George Street lights one window per song).
    */
   setWindows(
     which: (id: number, index: number) => boolean,
-    v: { lit: number; gain: number } | ((id: number, index: number) => { lit: number; gain: number }),
+    v: Lights | ((id: number, index: number) => Lights),
   ) {
     const d = this.lights.image.data as Uint8Array;
     this.ids.forEach((id, i) => {
@@ -229,8 +278,17 @@ export class CityLayer {
       const x = typeof v === 'function' ? v(id, i) : v;
       d[i * 4] = Math.round(Math.min(1, Math.max(0, x.lit)) * 255);
       d[i * 4 + 1] = Math.round(Math.min(1, Math.max(0, x.gain)) * 255);
+      if (x.ordered !== undefined) this.ordered[i] = x.ordered;
+      d[i * 4 + 2] = this.flagB(i);
     });
     this.lights.needsUpdate = true;
+  }
+
+  /** Per building index: hidden, and ordered windows (both in the texture's blue byte). */
+  private hidden: boolean[] = [];
+  private ordered: boolean[] = [];
+  private flagB(i: number) {
+    return this.hidden[i] ? 255 : this.ordered[i] ? 85 : 0;
   }
 
   /**
@@ -241,7 +299,10 @@ export class CityLayer {
     const d = this.lights.image.data as Uint8Array;
     this.ids.forEach((id, i) => {
       if (!which(id, i)) return;
-      if (v.hidden !== undefined) d[i * 4 + 2] = v.hidden ? 255 : 0;
+      if (v.hidden !== undefined) {
+        this.hidden[i] = v.hidden;
+        d[i * 4 + 2] = this.flagB(i);
+      }
       if (v.recede !== undefined) d[i * 4 + 3] = v.recede ? 255 : 0;
     });
     this.lights.needsUpdate = true;

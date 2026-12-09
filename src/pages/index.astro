@@ -2,7 +2,7 @@
 /**
  * The homepage: a scroll journey through St. John's (src/journey/route.ts).
  * All text is DOM in the story; the 3D stage behind it is decorative and lazy.
- * Review aids: ?stop=0|1, ?p=0..1, ?debug, ?accent=amber|lime|cyan|<hex>, ?motion=on.
+ * Review aids: ?stop=0..4|<moment id>, ?p=0..1, ?debug, ?accent=amber|lime|cyan|<hex>, ?motion=on.
  */
 import JourneyLayout from '../layouts/JourneyLayout.astro';
 import TopBar from '../components/journey/TopBar.astro';
@@ -25,7 +25,7 @@ const coord = `${tower.entry.place.lat.toFixed(4)}° N ${Math.abs(tower.entry.pl
 const end = t.entries.at(-1)!;
 const projectStops = t.entries.flatMap((te) => {
   const e = te.entry;
-  if (e.kind !== 'stop' || e.content.kind !== 'project') return [];
+  if (e.kind === 'end' || e.content.kind !== 'project') return [];
   const slug = e.content.slug;
   return [{ te, project: projects.find((p) => p.data.slug === slug)! }];
 });

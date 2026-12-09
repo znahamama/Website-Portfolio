@@ -592,7 +592,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
       // The city recedes round the stop: from the approach's second half through the dwell, back on the way out.
       const span = e.dwellStart - e.start;
       st.recede = smooth(e.start + span * 0.35, e.dwellStart - 10, f.u) * (1 - smooth(e.end, e.end + 120, f.u));
-      (layer.material.uniforms.uRecede as { value: number }).value = 0.72 * st.recede;
+      const rc = layer.material.uniforms.uRecede as { value: number };
+      rc.value = Math.max(rc.value, 0.72 * st.recede);
       // Nothing between the camera and the row: the city's buildings right by the camera dissolve (as at the harbour).
       if (f.u >= e.start && f.u < e.end) layer.material.uniforms.uNear!.value = 90 * smooth(e.start + span * 0.5, e.dwellStart, f.u);
       else if (f.u >= e.end && f.u < e.end + 2) layer.material.uniforms.uNear!.value = 0;

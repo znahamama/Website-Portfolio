@@ -15,6 +15,8 @@ export const LANDMARKS: Record<Exclude<LandmarkId, 'cabot-tower'>, () => Promise
   port: () => import('./port').then((m) => inCity(m.createPort)),
   // Jellybean Row: its houses rebuilt from the same OSM data, in the same city layer.
   'jellybean-row': () => import('./jellybean-row').then((m) => inCity(m.createJellybeanRow)),
+  // George Street (a passing moment): the song stream between two of its buildings, in the same city layer.
+  'george-street': () => import('./george-street').then((m) => inCity(m.createGeorgeStreet)),
 };
 
 /**
