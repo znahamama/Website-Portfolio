@@ -106,13 +106,13 @@ export function startChapters() {
     }
   });
 
-  // Enter opens the active chapter (a stop or a moment with a project) while its teaser is up and focus isn't on a control.
+  // Enter opens the active chapter (a stop or a moment with a project, or an experience stop) while its teaser is up and focus isn't on a control.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || journey.dialog) return;
     const focus = document.activeElement;
     if (focus && focus !== document.body && focus.matches('a, button, input, select, textarea, [tabindex], summary')) return;
     const e0 = active?.entry;
-    if (!active || !e0 || e0.kind === 'end' || e0.content.kind !== 'project') return;
+    if (!active || !e0 || e0.kind === 'end' || (e0.content.kind !== 'project' && e0.content.kind !== 'experience')) return;
     const teaser = active.marks.teaser;
     if (!teaser || Math.abs(journey.u - teaser.at) > teaser.hold + 40) return;
     e.preventDefault();

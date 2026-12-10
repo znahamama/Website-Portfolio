@@ -9,11 +9,14 @@
 import { pacing, type Timeline } from '../../journey/route';
 import { withBase } from '../../lib/url';
 import meta from '../../../public/journey/terrain.json';
+import type { TimelineMark } from '../../lib/content';
 
 interface Props {
   timeline: Timeline;
+  /** Memorial University's timeline markers (dates and labels from the experience yaml), for its landmark. */
+  memorial?: TimelineMark[] | undefined;
 }
-const { timeline } = Astro.props;
+const { timeline, memorial } = Astro.props;
 const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
 ---
 
@@ -24,6 +27,7 @@ const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
   data-outer={withBase(`journey/${meta.outer}`)}
   data-meta={JSON.stringify(meta)}
   data-list={withBase('list/')}
+  data-memorial={memorial ? JSON.stringify(memorial) : undefined}
 >
   <img src={withBase("journey/still.webp")} alt="" decoding="async" loading="lazy" hidden />
   <canvas></canvas>

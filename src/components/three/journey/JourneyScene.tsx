@@ -41,7 +41,7 @@ import { createLights, withLights } from './effects';
 import { FogBank } from './fog-bank';
 import { FogBanks } from './fog-banks';
 import { LatePass } from './late-pass';
-import { gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
+import { coreBounds, gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
 import { createCabotTower } from './landmarks/cabot-tower';
 import { ballPx, effectiveFov, flight, flightSpan, progress, rangeAt, SPLASH, trajectory } from './landmarks/shot';
 import { LANDMARKS } from './landmarks/index';
@@ -93,6 +93,10 @@ interface Terrain {
   at: (x: number, z: number) => number;
   setHeights(h: Float32Array): void;
   on(l: (m: FromWorker) => void): () => void;
+  /** Resolves once the outer heightmap is in (the core, the lab's window, is in from the start). */
+  outer: Promise<void>;
+  /** World x, z lies within the core (its heights are in from the start). */
+  inCore(x: number, z: number): boolean;
 }
 
 async function startTerrain(props: JourneySceneProps): Promise<Terrain> {
@@ -103,11 +107,15 @@ async function startTerrain(props: JourneySceneProps): Promise<Terrain> {
   let raw = sampler(grid);
   let at = levelled(raw, levels);
   const terrain = {} as Terrain;
+  let outerIn = () => {};
+  const outer = new Promise<void>((r) => (outerIn = r));
+  const core = coreBounds(props.meta, grid);
   const ready = new Promise<MeshArrays>((resolve, reject) => {
     worker.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
       if (m.type === 'progress') props.onLoadProgress(m.f);
       else if (m.type === 'core' || m.type === 'outer') terrain.setHeights(m.heights);
+      if (m.type === 'outer') outerIn();
       else if (m.type === 'intro') resolve(m.mesh);
       else if (m.type === 'error') reject(new Error(m.message));
       for (const l of listeners) l(m);
@@ -124,6 +132,8 @@ async function startTerrain(props: JourneySceneProps): Promise<Terrain> {
     },
     raw: (x: number, z: number) => raw(x, z),
     at: (x: number, z: number) => at(x, z),
+    outer,
+    inCore: (x: number, z: number) => x >= core.x0 && x <= core.x0 + core.sizeX && z >= core.z0 && z <= core.z0 + core.sizeZ,
     on(l: (m: FromWorker) => void) {
       listeners.add(l);
       return () => listeners.delete(l);
@@ -330,8 +340,13 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       if (!id || id === 'cabot-tower' || loaded.current.has(te.entry.id)) continue;
       loaded.current.set(te.entry.id, 'loading');
       const prev = i > 0 ? landmarkOf(t.entries[i - 1]!.entry) : undefined;
+      // (A landmark outside the core waits for the outer heightmap: it stands on that ground.)
+      const a = scene.anchors.get(te.entry.id)!;
       LANDMARKS[id]()
-        .then((create) => create(scene.ctxFor(te, prev?.exit)))
+        .then(async (create) => {
+          if (!terrain.inCore(a.x, a.z)) await terrain.outer;
+          return create(scene.ctxFor(te, prev?.exit));
+        })
         .then((lm) => {
           loaded.current.set(te.entry.id, lm);
           group.current?.add(lm.root);
@@ -352,6 +367,10 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     const off = terrain.on((m) => {
       if (m.type === 'outer') {
         outerIn.current = true;
+        // Anchors outside the core (Memorial University) were sampled before their heights were in: sample them again,
+        // and solve the camera paths and panels with them.
+        for (const a of scene.anchors.values()) a.ground = terrain.raw(a.x, a.z);
+        scene.rebuildPaths();
         lastSelect.current.force = true;
         invalidate();
       } else if (m.type === 'tile') {
@@ -534,7 +553,10 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       // The city's data for the skyline check (the same cached load the city stops use).
       if (!debugCity.loading) {
         debugCity.loading = true;
-        void import('./city/city').then((m) => m.loadCity('downtown')).then((d) => (debugCity.data = d));
+        // (Every region's buildings: downtown and the campus.)
+        void import('./city/city')
+          .then((m) => Promise.all(['downtown', 'campus'].map((r) => m.loadCity(r))))
+          .then(([d, c]) => (debugCity.data = { ...d!, buildings: [...d!.buildings, ...c!.buildings], tanks: [...d!.tanks, ...c!.tanks], piers: [...d!.piers, ...c!.piers] }));
       }
       (journey as unknown as { fitCheck: () => unknown }).fitCheck = () => {
         const shot = t.shots.find((x) => x.anchor.id === te.entry.id && (aspect < 0.9 ? (x.mobile?.fit ?? (x.mobile?.pos ? undefined : x.fit)) : x.fit));

@@ -5,7 +5,7 @@
  */
 import JourneyLayout from '../layouts/JourneyLayout.astro';
 import TopBar from '../components/journey/TopBar.astro';
-import { formatMonth, getContent, isTodo, projectPath } from '../lib/content';
+import { experienceDates, getContent, isTodo, projectPath } from '../lib/content';
 import { withBase } from '../lib/url';
 
 const { site, featured, more, experience, skills } = await getContent();
@@ -22,11 +22,6 @@ const KIND = {
   certification: 'Certification',
   education: 'Education',
 } as const;
-const dates = (start: string, end?: string) => {
-  const a = formatMonth(start);
-  const b = end ? formatMonth(end) : '';
-  return b && b !== a ? `${a} – ${b}` : a;
-};
 import terrain from '../../public/journey/terrain.json';
 ---
 
@@ -98,7 +93,7 @@ import terrain from '../../public/journey/terrain.json';
               <h3>{e.title}</h3>
               <p class="mono meta">
                 {KIND[e.kind]} · {e.org}
-                {!isTodo(e.start) && ` · ${dates(e.start, isTodo(e.end) ? undefined : e.end)}`}
+                {!isTodo(e.start) && ` · ${experienceDates(e)}`}
               </p>
               <p>{e.summary}</p>
               {e.bullets.length > 0 && (

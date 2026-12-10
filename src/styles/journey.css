@@ -123,6 +123,14 @@ a { color: inherit; }
 .teaser--top .act { margin-top: 0.875rem; }
 .teaser { transition: opacity 400ms var(--signal-ease); }
 .dialog-open .teaser { opacity: 0; }
+/* An experience stop's line of titles (Memorial University): a part never breaks inside; phones stack them, one a line,
+   so no title is ever cut. */
+.teaser-line { max-width: 46ch; }
+.teaser-line .part { white-space: nowrap; }
+@media (max-width: 640px) {
+  .teaser-line .part { display: block; white-space: normal; }
+  .teaser-line .sep { display: none; }
+}
 
 /* Fixed HUD: top bar and bottom-left readout, at the lab's corner positions. No band. */
 .topbar {
@@ -210,6 +218,9 @@ html:not(.scene-live) .hud-dialog { background: var(--signal-fog); }
 .award .accent { margin-right: 0.5rem; }
 .chapter-section { margin-top: 1.75rem; }
 .chapter-section > .mono { margin: 0 0 0.6rem; }
+/* An experience entry in the panel (Memorial University): its title, then org · dates in mono. */
+.chapter .experience-title { margin: 0 0 0.35rem; font-size: 1.25rem; font-weight: 400; line-height: 1.25; letter-spacing: -0.01em; color: var(--signal-paper); }
+.chapter-section .chapter-links { margin-top: 0.75rem; padding-top: 0; border-top: 0; }
 .chapter p.text, .chapter li { font-size: 0.9375rem; line-height: 1.6; color: var(--signal-muted); margin: 0; }
 .chapter p.lead { color: var(--signal-paper); font-size: 1.0625rem; line-height: 1.55; margin: 1.25rem 0 0; }
 .highlights { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--signal-line); }

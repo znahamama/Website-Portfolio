@@ -2,8 +2,7 @@
 //
 //   node scripts/journey-reentry.mjs <outdir> [WxH@dpr] [stop,...] [--phase=reentry|backward|all]
 //
-// Needs the dev server (npm run dev) and playwright-core with a local Chrome (not a project dependency:
-// `npm i -D playwright-core` or run it with `npx -p playwright-core node scripts/journey-reentry.mjs …`).
+// Needs the dev server (npm run dev), playwright-core (a dev dependency) and a local Chrome.
 //
 // reentry: for each stop, (A) scroll forward into it, (B) scroll on past the next stop, back above this one and forward
 //   into it again, (C) a fresh ?p= jump to the same point; same point, same settle time. Compares the city layer's state
@@ -31,6 +30,7 @@ const STOPS = {
   port: { d: 330, wait: 16000 },
   'jellybean-row': { d: 300, wait: 16000 },
   'george-street': { d: 64, wait: 15000 },
+  'memorial-university': { d: 236, wait: 16000 },
 };
 const list = only ? only.split(',') : Object.keys(STOPS);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] });
@@ -128,17 +128,21 @@ async function reentry(id) {
   const snap = async (name) => {
     const state = await page.evaluate(() => {
       window.journey.fitCheck();
-      let m = null;
+      // Every city layer (downtown, the campus), in a fixed order.
+      const mats = new Set();
       window.journey.__scene.traverse((o) => {
-        if (!m && o.material?.uniforms?.uKeepDim && o.material.uniforms.uWindows) m = o.material;
+        if (o.material?.uniforms?.uKeepDim && o.material.uniforms.uWindows) mats.add(o.material);
       });
-      const u = m.uniforms;
-      const bytes = u.uWindows.value.image.data;
+      const list = [...mats].sort((a, b) => a.uniforms.uWindows.value.image.data.length - b.uniforms.uWindows.value.image.data.length);
       let h = 0;
       let hidden = 0;
-      for (let i = 0; i < bytes.length; i++) h = (h * 31 + bytes[i]) >>> 0;
-      for (let i = 2; i < bytes.length; i += 4) if (bytes[i] === 255) hidden++;
-      return { hash: h, hiddenBytes: hidden, recede: +u.uRecede.value.toFixed(3), keepDim: +u.uKeepDim.value.toFixed(3), near: +u.uNear.value.toFixed(2) };
+      for (const m of list) {
+        const bytes = m.uniforms.uWindows.value.image.data;
+        for (let i = 0; i < bytes.length; i++) h = (h * 31 + bytes[i]) >>> 0;
+        for (let i = 2; i < bytes.length; i += 4) if (bytes[i] === 255) hidden++;
+      }
+      const u = (k) => list.map((m) => +m.uniforms[k].value.toFixed(3)).join('/');
+      return { hash: h, hiddenBytes: hidden, recede: u('uRecede'), keepDim: u('uKeepDim'), near: u('uNear') };
     });
     const png = await page.screenshot({ path: `${out}/${id}-${name}-${suffix}.png` });
     return { state, png };

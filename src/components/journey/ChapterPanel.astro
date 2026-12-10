@@ -3,10 +3,11 @@
  * The chapter panel: one native <dialog> (focus trap, Esc, inert background via
  * showModal) holding one <article> per built project stop or passing moment. Everything comes from
  * the projects collection. No fill: the scene's fog bank thickens behind it.
- * J2+: a stop with experience or contact content adds a branch here.
+ * An experience stop (Memorial University) shows its entries in full: title, org, dates, summary, credential link.
+ * J4+: a stop with contact content adds a branch here.
  */
 import { Picture } from 'astro:assets';
-import { getContent, isTodo, projectPath } from '../../lib/content';
+import { experienceDates, getContent, isTodo, projectPath } from '../../lib/content';
 import { withBase } from '../../lib/url';
 import { chapterNumber, type Moment, type Stop, type TimelineEntry } from '../../journey/route';
 
@@ -14,7 +15,7 @@ interface Props {
   entries: TimelineEntry[];
 }
 const { entries } = Astro.props;
-const { projects, skills } = await getContent();
+const { projects, skills, experience } = await getContent();
 const skillName = new Map(skills.map(({ skill }) => [skill.id, skill.data.name]));
 const chapters = entries.flatMap((te) => {
   const e = te.entry;
@@ -22,6 +23,13 @@ const chapters = entries.flatMap((te) => {
   const slug = e.content.slug;
   const project = projects.find((p) => p.data.slug === slug)!;
   return [{ stop: e as Stop | Moment, project }];
+});
+// Experience stops: their entries in the order route.ts lists them.
+const experienceChapters = entries.flatMap((te) => {
+  const e = te.entry;
+  if (e.kind === 'end' || e.content.kind !== 'experience') return [];
+  const items = e.content.ids.map((id) => experience.find((x) => x.id === id)!);
+  return [{ stop: e as Stop | Moment, items }];
 });
 ---
 
@@ -123,6 +131,45 @@ const chapters = entries.flatMap((te) => {
                 </a>
               )}
             </p>
+          </article>
+        );
+      })
+    }
+    {
+      experienceChapters.map(({ stop, items }) => {
+        const id = `chapter-${stop.id}`;
+        return (
+          <article class="chapter" data-chapter={stop.id} hidden aria-labelledby={`${id}-title`}>
+            <div class="dialog-head">
+              <p class="mono">{`Chapter ${chapterNumber(stop)} · ${stop.name}`}</p>
+              <button type="button" class="act dialog-close" data-close aria-label="Close chapter">
+                <span class="b">[</span>&nbsp;Esc&nbsp;<span class="b">]</span>
+              </button>
+            </div>
+            <h2 class="chapter-title" id={`${id}-title`}>{stop.name}</h2>
+            {items.map(({ data: x }) => (
+              <section class="chapter-section">
+                <h3 class="experience-title">{x.title}</h3>
+                <p class="mono">
+                  {x.org} · {experienceDates(x)}
+                </p>
+                <p class="text">{x.summary}</p>
+                {x.bullets.length > 0 && (
+                  <ul class="highlights">
+                    {x.bullets.map((b) => (
+                      <li>{b}</li>
+                    ))}
+                  </ul>
+                )}
+                {x.link && (
+                  <p class="chapter-links">
+                    <a class="act" href={x.link} rel="noopener">
+                      Credential&nbsp;<span aria-hidden="true">↗</span>
+                    </a>
+                  </p>
+                )}
+              </section>
+            ))}
           </article>
         );
       })

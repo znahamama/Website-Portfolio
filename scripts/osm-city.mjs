@@ -4,7 +4,7 @@
  * harbour's piers and quays, for one region of the journey, in the route's local
  * frame (metres from Cabot Tower, x east, z south; src/journey/route.ts).
  *
- *   node scripts/osm-city.mjs [--region downtown] [--from file.json]
+ *   node scripts/osm-city.mjs [--region downtown|campus] [--from file.json]
  *
  * Writes public/journey/city/<region>.json. One Overpass query; --from reuses a
  * saved Overpass response (`out geom` JSON) instead of querying.
@@ -24,14 +24,24 @@ import { gzipSync } from 'node:zlib';
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const region = arg('--region', 'downtown');
 
-/** Regions: [south, west, north, east]. Downtown covers stops 2–4 and George Street. */
+/**
+ * Regions: [south, west, north, east]. Downtown covers stops 2–4 and George Street; campus, Memorial University's
+ * St. John's campus (OSM way 843545518) and the blocks round it, meeting downtown's west edge.
+ */
 const REGIONS = {
   downtown: [47.553, -52.726, 47.5695, -52.69],
+  campus: [47.5655, -52.7475, 47.5805, -52.7225],
 };
 const bbox = REGIONS[region];
 if (!bbox) throw new Error(`osm-city: unknown region ${region} (have ${Object.keys(REGIONS).join(', ')})`);
 
 const { toLocal } = await import('../src/journey/route.ts');
+
+/** Regions listed before this one keep the buildings on their side of a shared edge (downtown before campus). */
+const earlier = Object.entries(REGIONS)
+  .slice(0, Object.keys(REGIONS).indexOf(region))
+  .map(([, b]) => b);
+const owned = (lat, lon) => earlier.some(([s, w, n, e]) => lat >= s && lat <= n && lon >= w && lon <= e);
 
 /** Height estimates by `building=*` when OSM has neither height nor levels (metres). */
 const HEIGHTS = {
@@ -170,6 +180,9 @@ for (const e of osm.elements) {
       rings = joinRings((e.members ?? []).filter((m) => m.type === 'way' && m.role === 'outer' && m.geometry).map((m) => m.geometry));
     else continue;
     const { height, min, source } = heightOf(t);
+    // A building another region already draws (any node inside its box: Overpass returns every way that touches it)
+    // stays there, so the two layers never draw it twice where their boxes meet.
+    if (rings.some((g) => g.some((p) => owned(p.lat, p.lon)))) continue;
     for (const g of rings) {
       const r = localRing(g);
       if (r.length < 6) continue;

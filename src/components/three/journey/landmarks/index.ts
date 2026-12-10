@@ -17,15 +17,17 @@ export const LANDMARKS: Record<Exclude<LandmarkId, 'cabot-tower'>, () => Promise
   'jellybean-row': () => import('./jellybean-row').then((m) => inCity(m.createJellybeanRow)),
   // George Street (a passing moment): the song stream between two of its buildings, in the same city layer.
   'george-street': () => import('./george-street').then((m) => inCity(m.createGeorgeStreet)),
+  // Memorial University: the timeline over the campus, in the campus's own city layer.
+  memorial: () => import('./memorial').then((m) => inCity(m.createMemorial, 'campus')),
 };
 
 /**
- * A landmark that stands in the downtown city layer: the layer (city/shared.ts,
- * with the OSM data) is loaded once and shared by every such stop.
+ * A landmark that stands in a city layer (downtown, or the campus): the layer (city/shared.ts, with the region's OSM
+ * data) is loaded once and shared by every stop in that region.
  */
-function inCity(create: (ctx: LandmarkContext, city: SharedCity) => Landmark | Promise<Landmark>): LandmarkFactory {
+function inCity(create: (ctx: LandmarkContext, city: SharedCity) => Landmark | Promise<Landmark>, region = 'downtown'): LandmarkFactory {
   return async (ctx) => {
     const { sharedCity } = await import('../city/shared');
-    return create(ctx, await sharedCity(ctx, 'downtown'));
+    return create(ctx, await sharedCity(ctx, region));
   };
 }

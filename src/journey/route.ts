@@ -149,7 +149,7 @@ export interface Place {
   source: string;
 }
 
-export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port' | 'jellybean-row' | 'george-street';
+export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port' | 'jellybean-row' | 'george-street' | 'memorial';
 
 interface EntryBase {
   id: string;
@@ -206,10 +206,13 @@ export function chapterNumber(e: Stop | Moment): string {
 
 /**
  * Each city region's visibility window (city/shared.ts): shown from the start of the entry `from` (minus a vh) until
- * the end of `to` plus `after` vh (no `to`: to the end of the route). Downtown carries stops 2–4 and George Street.
+ * the end of `to` plus `after` vh (no `to`: to the end of the route). Downtown carries stops 2–4 and George Street, and
+ * stays up into Memorial's approach while it is still under the climbing camera (behind it by then); the campus
+ * (Memorial University) from its approach on.
  */
 export const CITY_REGIONS: Record<string, { from: string; to?: string; after?: number }> = {
-  downtown: { from: 'harbour' },
+  downtown: { from: 'harbour', to: 'george-street', after: 90 },
+  campus: { from: 'memorial-university' },
 };
 
 export type Entry = Stop | Moment;
@@ -402,7 +405,7 @@ const HARBOUR_FIT_PHONE: Fit = {
 
 const JELLYBEAN_ROW: Place = { lat: 47.56739, lon: -52.70448, source: 'OSM node 11118258222 (Jelly Bean Row)' };
 const GEORGE_STREET: Place = { lat: 47.561369, lon: -52.711050, source: 'OSM way 154420813 (George Street): the crossing, on its straight stretch' };
-const MEMORIAL: Place = { lat: 47.57336, lon: -52.73376, source: 'OSM way 843545518 (Memorial University, St. John’s campus)' };
+const MEMORIAL_PLACE: Place = { lat: 47.57336, lon: -52.73376, source: 'OSM way 843545518 (Memorial University, St. John’s campus)' };
 
 /**
  * Jellybean Row (stop 4, landmarks/jellybean-row.ts). The houses restyled as row houses: OSM buildings within 90 m of
@@ -610,6 +613,80 @@ const GS_ARRIVAL: Vec3[] = [...GS_PAIR, ...GS_SENDER_FRONT.flatMap(([x, z]) => [
 export const GS_CLEAR = 40;
 /** Degrees the desktop arrival turns east of the axis: the pair right of the teaser, the camera still over the street. */
 const GS_YAW = 14;
+
+/**
+ * Memorial University (stop 5, landmarks/memorial.ts): one timeline line drawn across the St. John's campus (OSM way
+ * 843545518, the anchor), south-west to north-east through its core, `y` metres above the anchor's ground: 20 m over
+ * the highest roof within `corridor` metres of it (memorial.ts checks it against the OSM buildings and the terrain, and
+ * throws if any comes nearer), so no building hides it. Four markers, equally spaced (the dates on the labels carry the
+ * real timing), each with a drop-line to open ground: every drop point is more than 25 m from any building footprint
+ * (memorial.ts checks it), so no marker stands on a building and nothing claims where anything happened.
+ * `centre` and the ends are metres from the anchor; `axis` runs from the first marker to the last.
+ */
+export const MEMORIAL = {
+  centre: [-20, -20] as const,
+  axis: [0.642788, -0.766044] as const,
+  /** Between markers (m); the line runs `ends` spacings either side of its centre (the markers at ±0.5 and ±1.5). */
+  spacing: 90,
+  ends: 2,
+  y: 46,
+  corridor: 12,
+  /** Every marker's drop point keeps at least this far from any building (m). */
+  open: 25,
+  markers: 4,
+} as const;
+/** Marker k (0..3) on the line, or any fraction of a spacing (k − 1.5 spacings from the centre), at height y. */
+export const memorialAt = (k: number, y: number = MEMORIAL.y): Vec3 => {
+  const d = (k - (MEMORIAL.markers - 1) / 2) * MEMORIAL.spacing;
+  return [MEMORIAL.centre[0] + MEMORIAL.axis[0] * d, y, MEMORIAL.centre[1] + MEMORIAL.axis[1] * d];
+};
+/** Square-on to the line from the south-east (the side the approach comes in from): it runs left to right on screen. */
+const MEM_LOOK = [MEMORIAL.axis[1], -MEMORIAL.axis[0]] as const;
+/**
+ * A tracking key's subject: the line `half` metres either side of marker k, from its ground (its height below the
+ * marker) to as far over it, so the fitted frame's centre is the marker itself.
+ */
+const memAround = (k: number, half: number): Vec3[] =>
+  [k - half / MEMORIAL.spacing, k + half / MEMORIAL.spacing].flatMap((kk) => [0, 2 * MEMORIAL.y].map((y) => memorialAt(kk, y)));
+const MEM_PITCH = -24;
+const MEM_PITCH_PHONE = -32;
+export const MEM_FOV = 30;
+/** From this far into the dwell the teaser has gone: the keys centre the active marker, and fitCheck() requires it. */
+export const MEM_CLEAR = 60;
+const MEM_AREA = { clear: [1 / 3, 0.3, 2 / 3, 0.7], right: [0, 0.25, 0.92, 0.75] } as const;
+const MEM_AREA_PHONE = { clear: [0.05, 1 / 3, 0.95, 2 / 3], below: [0.05, 0, 0.95, 1] } as const;
+const memTrack = (k: number, region: Fit['region'], back = 0): Fit => ({
+  subject: memAround(k, 40),
+  look: MEM_LOOK,
+  pitch: MEM_PITCH,
+  region,
+  area: region === 'right' ? MEM_AREA.right : MEM_AREA.clear,
+  back,
+});
+const memTrackPhone = (k: number, region: Fit['region'], back = 0): Fit => ({
+  subject: memAround(k, 26),
+  look: MEM_LOOK,
+  pitch: MEM_PITCH_PHONE,
+  region,
+  area: region === 'below' ? MEM_AREA_PHONE.below : MEM_AREA_PHONE.clear,
+  back,
+});
+/** The whole line with its four drop points and the room over it for the labels. */
+const MEM_WHOLE: Vec3[] = [-0.5, MEMORIAL.markers - 0.5].flatMap((k) => [0, MEMORIAL.y + 16].map((y) => memorialAt(k, y)));
+/** The look turned `deg` degrees from square-on back along the line (towards its start): the camera stands past its end. */
+const memRiseLook = (deg: number) => {
+  const t = (deg * Math.PI) / 180;
+  const [nx, nz] = MEM_LOOK;
+  return [nx * Math.cos(t) - MEMORIAL.axis[0] * Math.sin(t), nz * Math.cos(t) - MEMORIAL.axis[1] * Math.sin(t)] as const;
+};
+const MEM_RISE: Fit = { subject: MEM_WHOLE, look: memRiseLook(6), pitch: -32, region: 'clear', pad: [56, 30, 40, 30] };
+/**
+ * Phones: high over the south-east side, turned back along the line and looking steeply down, so the line runs
+ * diagonally up the portrait frame. (Not from its far end: the tallest building it crosses, OSM 649770927, would stand
+ * in front of the first marker's pool.)
+ */
+const MEM_RISE_PHONE: Fit = { subject: MEM_WHOLE, look: memRiseLook(60), pitch: -56, region: 'clear', pad: [56, 30, 40, 30] };
+const MEM_PANEL = (phone: boolean): Fit => ({ subject: MEM_WHOLE, look: MEM_LOOK, pitch: phone ? -34 : -24, region: 'panel', pad: [40, 24, 24, 24] });
 
 export const ROUTE: Entry[] = [
   {
@@ -991,9 +1068,57 @@ export const ROUTE: Entry[] = [
     number: 5,
     id: 'memorial-university',
     name: 'Memorial University',
-    place: MEMORIAL,
+    place: MEMORIAL_PLACE,
     content: { kind: 'experience', ids: ['cair-memorial', 'bsc-memorial', 'aws-solutions-architect'] },
-    status: 'in-progress',
+    status: 'built',
+    landmark: 'memorial',
+    track: MEMORIAL.axis,
+    detail: 'normal',
+    // From George Street's crossing: up off the street at eye level, turning from south-south-west through the west to
+    // north-west, and on over the city's west end to the campus, coming in from the south-east, square-on to the line
+    // at its first marker. Its distance to the anchor never increases (traceShot).
+    approach: {
+      length: 180,
+      shots: [
+        // Rising out of the street (the camera still over it), already turned north-west.
+        { at: 26, pos: [1690, 34, 1268], target: [1500, 20, 1080], fov: 40, mobile: { pos: [1690, 40, 1268], fov: 46 } },
+        { at: 80, pos: [1150, 140, 880], target: [0, 20, 0], fov: 40, mobile: { pos: [1150, 160, 880], fov: 46 } },
+        { at: 140, pos: [430, 120, 420], target: [-60, 30, 40], fov: 36, mobile: { pos: [440, 150, 430], fov: 40 } },
+        // Arrival: square-on to the line at its first marker, right of the teaser (below it on phones).
+        { at: 180, fit: memTrack(0, 'right', 10), fov: MEM_FOV, mobile: { fit: memTrackPhone(-0.16, 'below', 18), fov: MEM_FOV } },
+      ],
+      // The fog thickens over the campus a little: the terrain's wire and the outer blocks sink back from the line.
+      fog: [
+        [0, 0.0016],
+        [50, 0.0003],
+        [180, 0.0009],
+      ],
+      clearance: 10,
+    },
+    dwell: {
+      length: 240,
+      // Side-on tracking along the line, left to right only: one fitted key per beat on its marker (centred once the
+      // teaser has gone), held on CAIR through \`done\` to \`rise\`; then up and wide to the whole line.
+      shots: [
+        { at: MEM_CLEAR, fit: memTrack(0, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(0, 'clear'), fov: MEM_FOV } },
+        { at: 98, fit: memTrack(1, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(1, 'clear'), fov: MEM_FOV } },
+        { at: 148, fit: memTrack(2, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(2, 'clear'), fov: MEM_FOV } },
+        { at: 190, fit: memTrack(3, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(3, 'clear'), fov: MEM_FOV } },
+        { at: 212, fit: memTrack(3.01, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(3.01, 'clear'), fov: MEM_FOV } },
+        { at: 240, fit: MEM_RISE, fov: 34, mobile: { fit: MEM_RISE_PHONE, fov: 32 } },
+      ],
+      fog: [[240, 0.0009]],
+      marks: { teaser: { at: 0, hold: 50 } },
+      // The timeline's beats (landmarks/memorial.ts): each from its cue to the next (\`done\` closes the last), with a
+      // real-time minimum; \`rise\` starts the end move (held until the last beat has played).
+      cues: { bsc: 20, complete: 72, aws: 122, cair: 170, done: 205, rise: 212 },
+      clearance: 10,
+    },
+    land: 0,
+    panel: {
+      desktop: { fit: MEM_PANEL(false), fov: 34 },
+      mobile: { fit: MEM_PANEL(true), fov: 38 },
+    },
   },
   {
     kind: 'moment',
@@ -1015,30 +1140,28 @@ export const ROUTE: Entry[] = [
 ];
 
 /**
- * Temporary end (J4a, until Memorial University): up off George Street and round to the west-north-west, towards the
- * campus (the anchor; George Street lies about 1.7 km east and 1.3 km south of it).
+ * Temporary end (J4b, until the night sky): up off the campus from the line's wide view, turning east and lifting the
+ * view to the sky over the city (the night sky is next).
  */
 export const END: End = {
   kind: 'end',
   id: 'end',
   name: 'Memorial University',
-  place: MEMORIAL,
+  place: MEMORIAL_PLACE,
   approach: {
-    length: 160,
+    length: 120,
     shots: [
-      { at: 70, pos: [1690, { sea: 70 }, 1285], target: [0, { sea: 60 }, 0], fov: 42, mobile: { pos: [1690, { sea: 80 }, 1285], fov: 50 } },
-      { at: 160, pos: [1520, { sea: 150 }, 1150], target: [0, { sea: 60 }, 0], fov: 42, mobile: { pos: [1520, { sea: 170 }, 1150], target: [0, { sea: 150 }, 0], fov: 50 } },
+      { at: 70, pos: [330, 220, -40], target: [1400, 330, 260], fov: 44, mobile: { pos: [330, 240, -40], fov: 52 } },
+      { at: 120, pos: [360, 260, -30], target: [1500, 420, 300], fov: 44, mobile: { pos: [360, 280, -30], fov: 52 } },
     ],
     fog: [
-      [0, 0.0016],
-      [60, 0.00026],
-      [160, 0.00022],
+      [0, 0.0009],
+      [120, 0.00022],
     ],
   },
   hold: {
     length: 100,
-    // (Phones look over the city rather than down into it: its nearest blocks would stand under the credits.)
-    shots: [{ at: 100, pos: [1505, { sea: 152 }, 1138], target: [0, { sea: 60 }, 0], fov: 42, mobile: { pos: [1505, { sea: 172 }, 1138], target: [0, { sea: 150 }, 0], fov: 50 } }],
+    shots: [{ at: 100, pos: [372, 268, -26], target: [1500, 430, 300], fov: 44, mobile: { pos: [372, 288, -26], fov: 52 } }],
     marks: { end: { at: 100, hold: 200 } },
   },
 };

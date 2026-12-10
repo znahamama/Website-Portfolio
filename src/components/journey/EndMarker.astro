@@ -15,8 +15,8 @@ const { entry } = Astro.props;
 const mark = entry.marks.end!;
 // The first entry not built yet: what the route reaches next.
 const next = ROUTE.find((e) => e.status !== 'built');
-const nextName = next ? next.name.replace(/^The /, 'the ') : 'the route';
-const heading = nextName.charAt(0).toUpperCase() + nextName.slice(1);
+// ("Next: the night sky": a leading "The" reads lower case after the colon.)
+const heading = next ? next.name.replace(/^The /, 'the ') : 'the route';
 ---
 
 <section class="beat beat--end" style={`--at: ${mark.at}`} data-at={mark.at} data-hold={mark.hold} aria-labelledby="end-title">

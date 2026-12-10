@@ -14,10 +14,10 @@ import RouteMap from '../components/journey/RouteMap.astro';
 import HudPlace from '../components/journey/HudPlace.astro';
 import ProgressDots from '../components/journey/ProgressDots.astro';
 import EndMarker from '../components/journey/EndMarker.astro';
-import { getContent } from '../lib/content';
+import { experienceLine, experienceMarks, getContent } from '../lib/content';
 import { pacing, timeline } from '../journey/route';
 
-const { site, projects } = await getContent();
+const { site, projects, experience } = await getContent();
 const t = timeline();
 console.log(`[journey] pacing: ${pacing(t)}`);
 const tower = t.entries[0]!;
@@ -29,13 +29,22 @@ const projectStops = t.entries.flatMap((te) => {
   const slug = e.content.slug;
   return [{ te, project: projects.find((p) => p.data.slug === slug)! }];
 });
+// Experience stops (Memorial University): the teaser's line and the scene's timeline markers, from the yaml alone.
+const experienceStops = t.entries.flatMap((te) => {
+  const e = te.entry;
+  if (e.kind === 'end' || e.content.kind !== 'experience') return [];
+  const ids = e.content.ids;
+  const items = experience.filter((x) => ids.includes(x.id));
+  return [{ te, line: experienceLine(items), marks: experienceMarks(items) }];
+});
+const memorial = experienceStops.find((x) => x.te.entry.id === 'memorial-university');
 ---
 
 <JourneyLayout
   title={`${site.name} | Software developer, St. John's`}
   description={`${site.headline}. ${site.intro}`}
 >
-  <JourneyStage timeline={t} />
+  <JourneyStage timeline={t} memorial={memorial?.marks} />
   <TopBar mode="home" />
   <HudPlace timeline={t} />
   <ProgressDots timeline={t} />
@@ -43,6 +52,7 @@ const projectStops = t.entries.flatMap((te) => {
   <main class="story" id="content" style={`height: calc(${t.total + 100} * 1vh)`}>
     <IntroBeats entry={tower} coord={coord} />
     {projectStops.map(({ te, project }) => <Teaser entry={te} project={project} />)}
+    {experienceStops.map(({ te, line }) => <Teaser entry={te} line={line} />)}
     <EndMarker entry={end} />
   </main>
 

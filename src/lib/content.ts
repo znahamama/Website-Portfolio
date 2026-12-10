@@ -208,3 +208,62 @@ export function imagesOf(p: Project): Cover[] {
 export function roleSummary(role: string | undefined): string | undefined {
   return role?.split(/[.,]/)[0]?.trim();
 }
+
+/** The part of an org or title before its first comma ("CAIR, Memorial University of Newfoundland" → "CAIR"). */
+const head = (s: string) => s.split(',')[0]!.trim();
+/** A title's code in brackets ("… (SAA-C03)" → "SAA-C03"), and the title without it. */
+const code = (s: string) => /\(([^)]+)\)\s*$/.exec(s)?.[1];
+const withoutCode = (s: string) => s.replace(/\s*\([^)]+\)\s*$/, '');
+
+/**
+ * An experience's dates as the panel and the list show them: "Sep 2021 – May 2025", "Dec 2025" (a certification, no
+ * end), "Mar 2026 – present" (an internship or volunteer role with no end date).
+ */
+export function experienceDates(e: Experience['data']): string {
+  const start = isTodo(e.start) ? '' : formatMonth(e.start);
+  const end = e.end && !isTodo(e.end) ? formatMonth(e.end) : undefined;
+  if (end) return `${start} – ${end}`;
+  return e.kind === 'internship' || e.kind === 'volunteer' ? `${start} – present` : start;
+}
+
+/**
+ * The teaser line of an experience stop, built only from the entries' titles (oldest first): an education and a
+ * certification by their title (a certification without its exam code), any other role by its title and the org's
+ * short name ("Software Developer Intern, CAIR").
+ */
+export function experienceLine(items: Experience[]): string[] {
+  return [...items]
+    .sort((a, b) => String(a.data.start).localeCompare(String(b.data.start)))
+    .map(({ data: e }) => (e.kind === 'education' ? e.title : e.kind === 'certification' ? withoutCode(e.title) : `${e.title}, ${head(e.org)}`));
+}
+
+/** A dated marker on an experience stop's timeline (Memorial University): "SEP 2021" over "BSc". */
+export interface TimelineMark {
+  date: string;
+  label: string;
+  /** No end date: still going (its marker pulses). */
+  ongoing: boolean;
+}
+
+/**
+ * The timeline's markers, oldest first, from the entries' dates and titles: an education's start and end (its title's
+ * short form, "BSc", then "BSc COMPLETE"); a certification's date ("AWS SAA-C03": its title's first word and exam
+ * code); any other role's start (the org's short name, "CAIR"), ongoing without an end date.
+ */
+export function experienceMarks(items: Experience[]): TimelineMark[] {
+  const up = (ym: string) => formatMonth(ym).toUpperCase();
+  const marks: (TimelineMark & { at: string })[] = [];
+  for (const { data: e } of items) {
+    if (isTodo(e.start)) continue;
+    const end = e.end && !isTodo(e.end) ? e.end : undefined;
+    if (e.kind === 'education') {
+      marks.push({ at: e.start, date: up(e.start), label: head(e.title), ongoing: false });
+      if (end) marks.push({ at: end, date: up(end), label: `${head(e.title)} COMPLETE`, ongoing: false });
+    } else if (e.kind === 'certification') {
+      const c = code(e.title);
+      const first = e.title.split(/\s+/)[0]!;
+      marks.push({ at: e.start, date: up(e.start), label: c ? `${first} ${c}` : withoutCode(e.title), ongoing: false });
+    } else marks.push({ at: e.start, date: up(e.start), label: head(e.org), ongoing: !end });
+  }
+  return marks.sort((a, b) => a.at.localeCompare(b.at)).map(({ at: _, ...m }) => m);
+}
