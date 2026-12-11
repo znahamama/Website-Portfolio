@@ -26,7 +26,7 @@ import type { SharedCity } from '../city/shared';
 import { withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
 import { createFigures, STEP } from './figures';
-import { createNight, type NightLight } from './george-night';
+import { createNight } from './george-night';
 import { projectBox } from './tags';
 import type { Landmark, LandmarkContext } from './types';
 
@@ -89,6 +89,26 @@ const LAND_WIRE_NIGHT = 0.4;
 const SWAY = { side: 0.035, up: 0.02, look: 0.05, bob: 0.018 } as const;
 
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
+
+/** The stretch of the timeline the snow is paced on (an entry's start, dwell and end, vh). */
+type Span = { start: number; dwellStart: number; end: number };
+/**
+ * How much snow is falling (0..1) along the stop: a few flakes as the approach leaves George Street, thickening to all
+ * of it by the sign; from the University Centre's door it thins out as the view lifts to the sky (clear for the night
+ * sky), gone by the end move's first key (route.ts END, 34 vh in).
+ */
+function snowAmount(u: number, e: Span) {
+  const into = 0.04 * smooth(e.start, e.start + 12, u) + 0.96 * smooth(e.start + 12, e.dwellStart, u) ** 1.6;
+  return into * (1 - smooth(e.dwellStart + 262, e.end + 34, u));
+}
+/**
+ * Step 2's hook: the seasons while the clock spins (snow in the winter terms, none in the others). It multiplies
+ * snowAmount; any value between 0 and 1 thins the snow a flake at a time, so the seasons come and go gradually. Step 1:
+ * winter throughout.
+ */
+function snowSeason(_u: number, _e: Span) {
+  return 1;
+}
 /** A stable 0..1 hash. */
 const h01 = (n: number, salt = 0) => ((((Math.round(n) + salt * 7919) * 2654435761) >>> 0) % 100000) / 100000;
 /** A seeded PRNG (mulberry32): a stream of independent 0..1 values, for scattering many things at once. */
@@ -115,13 +135,24 @@ class Geo {
   bary: number[] = [];
   shade: number[] = [];
   mat: number[] = [];
+  nrm: number[] = [];
+  private static e1 = new Vector3();
+  private static e2 = new Vector3();
   tri(a: Vector3, b: Vector3, c: Vector3, k: number, ua: V2, ub: V2, uc: V2, w: number, shade: number, eAB = true, eBC = true, eCA = true) {
+    // The face's own normal, exact (the shader's from screen derivatives of the world position was 0 where the
+    // campus's ~3.9 km coordinates round a pixel's step away: normalize(0) is NaN, and bloom spread that one pixel into
+    // a black box). A sliver with no area has no normal and covers nothing: dropped.
+    const n = Geo.e1.subVectors(b, a).cross(Geo.e2.subVectors(c, a));
+    const area2 = n.length();
+    if (area2 < 1e-6) return;
+    n.divideScalar(area2);
     const hA = eBC ? 0 : 1;
     const hB = eCA ? 0 : 1;
     const hC = eAB ? 0 : 1;
     this.pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
     this.bary.push(1, hB, hC, hA, 1, hC, hA, hB, 1);
     this.shade.push(shade, shade, shade);
+    this.nrm.push(n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z);
     for (const u of [ua, ub, uc]) this.mat.push(k, u[0], u[1], w);
   }
   /** Quad a-b-c-d (around its edge), its corners' surface coordinates; the a–c diagonal never draws. */
@@ -176,6 +207,7 @@ class Geo {
     g.setAttribute('bary', new BufferAttribute(new Float32Array(this.bary), 3));
     g.setAttribute('shade', new BufferAttribute(new Float32Array(this.shade), 1));
     g.setAttribute('aMat', new BufferAttribute(new Float32Array(this.mat), 4));
+    g.setAttribute('aNrm', new BufferAttribute(new Float32Array(this.nrm), 3));
     g.computeBoundingSphere();
     return g;
   }
@@ -185,9 +217,16 @@ class Geo {
 function withCampus(m: ShaderMaterial, warm: Color) {
   const vmain = 'void main() {';
   const out = '// Unbuilt faces take the sky colour';
-  if (!m.vertexShader.includes(vmain) || !m.fragmentShader.includes(out)) throw new Error('memorial: unexpected structure shader');
-  m.vertexShader = m.vertexShader.replace(vmain, `attribute vec4 aMat;\nvarying vec4 vMat;\n${vmain}\n  vMat = aMat;`);
+  const dn = 'vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));';
+  if (!m.vertexShader.includes(vmain) || !m.fragmentShader.includes(out) || !m.fragmentShader.includes(dn)) throw new Error('memorial: unexpected structure shader');
+  m.vertexShader = m.vertexShader.replace(vmain, `attribute vec4 aMat;\nattribute vec3 aNrm;\nvarying vec4 vMat;\nvarying vec3 vNrm;\n${vmain}\n  vMat = aMat;\n  vNrm = mat3(modelMatrix) * aNrm;`);
   m.fragmentShader = m.fragmentShader
+    // The face normal from the geometry (Geo.tri), not from derivatives (see there).
+    .replace(dn, 'vec3 N = normalize(vNrm);')
+    // The silhouette terms raise 1 − N·V to a power; where the view meets a face head-on N·V rounds to just over 1,
+    // and pow() of a negative base is NaN: one pixel, on the wall straight ahead, which bloom's mip chain spread into
+    // a black box that came and went with the sway (at the sign, along the library, on the steps).
+    .replaceAll('max(dot(N, V), 0.0)', 'clamp(dot(N, V), 0.0, 1.0)')
     .replace(
       'void main()',
       `uniform vec3 uWarm;
@@ -196,11 +235,15 @@ uniform float uRowLit[${TERRACE.rows}];
 uniform vec4 uPool[${POOLS}];
 uniform int uPoolN;
 varying vec4 vMat;
+varying vec3 vNrm;
 // A pane's mullions and transoms: 1 inside the glass, 0 on the frame (anti-aliased).
 float paneOf(vec2 f, vec2 aw, vec2 lo, vec2 hi) {
   vec2 a = smoothstep(lo - aw, lo + aw, f) * (1.0 - smoothstep(hi - aw, hi + aw, f));
   return a.x * a.y;
 }
+// A pattern's detail fades to its average as its cells shrink towards a pixel (else, sampled once every few pixels,
+// it shimmered with every sub-pixel sway: the glass and windows "flickered far, settled near").
+float farOf(vec2 aw) { return smoothstep(0.25, 0.6, max(aw.x, aw.y)); }
 // A seated student seen through a window (head and shoulders): 1 inside the shape.
 float student(vec2 p) {
   float head = length(p - vec2(0.0, 0.2)) - 0.1;
@@ -253,8 +296,9 @@ void main()`,
       if (band >= 0.0) {
         vec2 cell = vec2(q.x / 1.4, (q.y - 2.6 - band * 4.6) / 1.1);
         vec2 aw = max(fwidth(cell), vec2(1e-4));
-        float pane = paneOf(fract(cell), aw, vec2(0.05, 0.08), vec2(0.95, 0.92));
-        float on = step(hash13(vec3(floor(cell.x), band, w + 4.0)), 0.45);
+        float fa = farOf(aw);
+        float pane = mix(paneOf(fract(cell), aw, vec2(0.05, 0.08), vec2(0.95, 0.92)), 0.76, fa);
+        float on = mix(step(hash13(vec3(floor(cell.x), band, w + 4.0)), 0.45), 0.45, fa);
         lit = mix(lit, lit * 0.3, pane);
         lit += uWarm * 0.26 * on * pane * night * solid;
       }
@@ -273,7 +317,7 @@ void main()`,
       // Glass lit from inside (a lobby): mullions every 1.6 m, a transom at 2.6 m; w its brightness.
       vec2 cell = vec2(q.x / 1.6, q.y / 2.6);
       vec2 aw = max(fwidth(cell), vec2(1e-4));
-      float pane = paneOf(fract(cell), aw, vec2(0.03, 0.03), vec2(0.97, 0.97));
+      float pane = mix(paneOf(fract(cell), aw, vec2(0.03, 0.03), vec2(0.97, 0.97)), 0.88, farOf(aw));
       lit = mix(lit, lit * 0.35, pane);
       lit += uWarm * w * 0.55 * (0.75 + 0.25 * (1.0 - fract(cell.y))) * pane * night * solid;
       alb = vec3(0.0);
@@ -282,15 +326,18 @@ void main()`,
       if (q.y > 1.4 && q.y < 3.0) {
         vec2 cell = vec2(q.x / 3.05, (q.y - 1.4) / 1.6);
         vec2 aw = max(fwidth(cell), vec2(1e-4));
-        float pane = paneOf(fract(cell), aw, vec2(0.04, 0.06), vec2(0.96, 0.94));
-        float on = step(hash13(vec3(floor(cell.x), w, 11.0)), 0.4);
+        float fa = farOf(aw);
+        float pane = mix(paneOf(fract(cell), aw, vec2(0.04, 0.06), vec2(0.96, 0.94)), 0.81, fa);
+        float on = mix(step(hash13(vec3(floor(cell.x), w, 11.0)), 0.4), 0.4, fa);
         lit = mix(lit, lit * 0.3, pane);
         lit += uWarm * 0.22 * on * pane * night * solid;
       }
     } else if (kind == ${K.canopy}) {
       // The canopy's underside: lit, a grid of downlights.
       vec2 c = fract(q / 2.2) - 0.5;
-      lit = lit * 0.4 + uWarm * (0.16 + 0.6 * exp(-dot(c, c) * 40.0)) * w * night * solid;
+      // (Each downlight a spot a few cm across: far off, its cell's average, 0.0785.)
+      float spot = mix(exp(-dot(c, c) * 40.0), 0.0785, farOf(max(fwidth(q / 2.2), vec2(1e-4)) * 2.5));
+      lit = lit * 0.4 + uWarm * (0.16 + 0.6 * spot) * w * night * solid;
       alb = vec3(0.6, 0.55, 0.5);
     } else if (kind == ${K.concrete}) {
       lit *= 0.75;
@@ -424,10 +471,13 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const RISERS = Math.max(8, Math.round((PY - footY) / 0.155));
   const tread = stairRun / RISERS;
   const stairAt = (along: number) => sFoot.clone().addScaledVector(stairDir, along);
+  // (Each step a box its own rise tall, the first one down into the ground: a deeper box put its back and sides on
+  // the next step's front and sides, coplanar faces the depth test can't order.)
+  const rise = (PY - footY) / RISERS;
   for (let k = 0; k < RISERS; k++) {
     const c = stairAt((k + 0.5) * tread);
-    const y1 = footY + ((k + 1) * (PY - footY)) / RISERS;
-    geo.box(c, stairSide, stairDir, STAIR_W, tread, y1 - 0.6, y1, K.paving, tread, 0.66, true);
+    const y1 = footY + (k + 1) * rise;
+    geo.box(c, stairSide, stairDir, STAIR_W, tread, k ? y1 - rise : y1 - 0.6, y1, K.paving, tread, 0.66, true);
   }
   // The east flight (reference photo 05: up the grass bank from the east side's road to the plaza under the tower; the
   // walk doesn't take it): treads only, the bank either side.
@@ -441,8 +491,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     const side = new Vector3(-d.z, 0, d.x);
     const n = Math.max(6, Math.round((PY - eFootY) / 0.155));
     for (let k = 0; k < n; k++) {
-      const y1 = eFootY + ((k + 1) * (PY - eFootY)) / n;
-      geo.box(eFoot.clone().addScaledVector(d, ((k + 0.5) * run) / n), side, d, 2.6, run / n, y1 - 0.6, y1, K.paving, run / n, 0.66, true);
+      const r = (PY - eFootY) / n;
+      const y1 = eFootY + (k + 1) * r;
+      geo.box(eFoot.clone().addScaledVector(d, ((k + 0.5) * run) / n), side, d, 2.6, run / n, k ? y1 - r : y1 - 0.6, y1, K.paving, run / n, 0.66, true);
     }
   }
   // Its cheek walls and handrails (dark metal), lamps at its head (MEMORIAL.lamps).
@@ -454,8 +505,16 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     geo.quad(A3, B3, b.clone().setY(PY + 0.25), a.clone().setY(footY + 0.4), K.concrete, [[0, 0], [stairRun, 0], [stairRun, 1], [0, 1]], 0, 0.6);
     const ra = a.clone().addScaledVector(stairSide, -side * 0.25).setY(footY + 0.95);
     const rb = b.clone().addScaledVector(stairSide, -side * 0.25).setY(PY + 0.95);
+    // A square tube, 5 cm (a flat ribbon went edge-on to the view and broke into dashes).
     const up = new Vector3(0, 0.05, 0);
-    geo.quad(ra, rb, rb.clone().add(up), ra.clone().add(up), K.metal, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    const sd = stairSide.clone().multiplyScalar(0.05);
+    const c4 = (p: Vector3) => [p, p.clone().add(sd), p.clone().add(sd).add(up), p.clone().add(up)];
+    const A4 = c4(ra);
+    const B4 = c4(rb);
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      geo.quad(A4[i]!, B4[i]!, B4[j]!, A4[j]!, K.metal, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    }
   }
 
   // ── The plaza: its deck (OSM way 1158839929) at PY, retaining walls down to the ground round it. ──
@@ -558,8 +617,12 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         const p = a.clone().addScaledVector(dir, Math.min(len - 0.35, Math.max(0.35, (c * len) / nCol))).addScaledVector(n, 0.35);
         geo.box(p, dir, n, 0.6, 0.6, libGround, G0 + LIB_BASE.ground, K.concrete, 0, 0.6, false);
       }
-      // A plinth step under the colonnade.
-      geo.wall([a2.x, a2.z], [b2.x, b2.z], libGround, G0 + 0.02, K.concrete, 0, 0.5);
+      // A plinth step under the colonnade, just proud of the glass (on the glass's own line it shared its plane: the
+      // lowest row flickered where it meets the ground), and its top.
+      const a3 = a2.clone().addScaledVector(n, -0.12);
+      const b3 = b2.clone().addScaledVector(n, -0.12);
+      geo.wall([a3.x, a3.z], [b3.x, b3.z], libGround, G0 + 0.02, K.concrete, 0, 0.5);
+      geo.quad(a3.clone().setY(G0 + 0.02), a2.clone().setY(G0 + 0.02), b2.clone().setY(G0 + 0.02), b3.clone().setY(G0 + 0.02), K.concrete, [[0, 0], [0, 1], [1, 1], [1, 0]], 0, 0.5, [false, false, false, false]);
     }
     // The base's roof: the strip in front of the first terrace (the rest is under the terraces and the roof).
     // Terraces: per row, glass at the set-back on both stepped sides, and the sloping band up to the next row. The two
@@ -664,9 +727,11 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       geo.quad(TP(b0, -S.d / 2, y0), TP(b1, -S.d / 2, y1), TP(b1, S.d / 2, y1), TP(b0, S.d / 2, y0), K.tower, [[0, i * l], [0, (i + 1) * l], [S.d, (i + 1) * l], [S.d, i * l]], 0, 0.5, [false, true, false, true]);
     }
     // Plinths beside the arch (the walk passes between them at the plaza's level).
+    // (Their inner faces 4 cm into the opening: flush, they lay on the arch's jambs, and the tower's foot flickered.)
     for (const side of [-1, 1]) {
-      const c = TC.clone().addScaledVector(bx, side * (R + (S.w / 2 + 0.6 - R) / 2));
-      geo.box(c.setY(0), bx, ax, S.w / 2 + 0.6 - R, S.d + 1.2, PY - 0.3, PY + 0.45, K.concrete, 0, 0.6);
+      const r0 = R - 0.04;
+      const c = TC.clone().addScaledVector(bx, side * (r0 + (S.w / 2 + 0.6 - r0) / 2));
+      geo.box(c.setY(0), bx, ax, S.w / 2 + 0.6 - r0, S.d + 1.2, PY - 0.3, PY + 0.45, K.concrete, 0, 0.6);
     }
   }
 
@@ -747,7 +812,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const heads: Vector3[] = [];
   lampPts.forEach((c, i) => {
     const hgt = onPlaza(c.x, c.z) ? 6.2 : 5.4;
-    geo.box(c.clone(), ax, bx, 0.16, 0.16, c.y - 0.3, c.y + hgt, K.metal, 0, 0.5);
+    // (The post's top inside the crossbar, not on its top face.)
+    geo.box(c.clone(), ax, bx, 0.16, 0.16, c.y - 0.3, c.y + hgt - 0.04, K.metal, 0, 0.5);
     const yaw = h01(i, 5) * Math.PI;
     const ux = new Vector3(Math.cos(yaw), 0, Math.sin(yaw));
     const uz = new Vector3(-ux.z, 0, ux.x);
@@ -772,6 +838,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       if (pts.some((p) => near(p.x, p.z))) pathLines.push(pts);
     }
     const libRing = [P(0, 0, 0), P(La, 0, 0), P(La, Lb, 0), P(0, Lb, 0)].map((p): V2 => [p.x, p.z]);
+    // The pieces laid so far (their centre lines): a piece whose ends both lie on one of them is already paved. (The
+    // walk follows OSM's footways: laid twice, two strips a few cm apart, each on its own terrain samples, fought.)
+    const laid: [V2, V2][] = [];
+    const covered = (p: Vector3, q: Vector3) => laid.some(([a, b]) => segDist(p.x, p.z, a, b) < 0.9 && segDist(q.x, q.z, a, b) < 0.9);
     for (const line of pathLines) {
       for (let i = 0; i + 1 < line.length; i++) {
         const a = line[i]!;
@@ -785,6 +855,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const p1 = a.clone().lerp(b, (k + 1) / n);
           const mid = p0.clone().lerp(p1, 0.5);
           if (onPlaza(mid.x, mid.z) || inside(ucRing, mid.x, mid.z) || inside(libRing, mid.x, mid.z) || segDist(mid.x, mid.z, [sFoot.x, sFoot.z], [sTop.x, sTop.z]) < STAIR_W / 2) continue;
+          if (covered(p0, p1)) continue;
+          laid.push([[p0.x, p0.z], [p1.x, p1.z]]);
           const q = [p0.clone().sub(sd), p1.clone().sub(sd), p1.clone().add(sd), p0.clone().add(sd)];
           for (const v of q) v.y = g(v.x, v.z) + 0.07;
           geo.quad(q[0]!, q[1]!, q[2]!, q[3]!, K.paving, q.map((v): V2 => [v.x, v.z]), 0, 0.6, [false, false, false, false]);
@@ -1032,7 +1104,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   pools.slice(0, POOLS).forEach(([p, r], i) => poolU[i]!.set(p.x, p.y, p.z, r));
   mainMat.uniforms.uPoolN!.value = Math.min(POOLS, pools.length);
 
-  // ── The wet road (George Street's, george-night.ts): the service road by the sign, the lamps in it. ──
+  // ── The wet road (George Street's, george-night.ts): the service road by the sign (its sheen; no reflections). ──
   const night = createNight({ shared, root, g, street: ROAD_PTS, walls: [], doors: [], centre: wv(MEMORIAL.walk[0]![0], 0, MEMORIAL.walk[0]![1]), reach: 70, warm, half: 3.8 });
 
   // ── Glow: lamp heads (a hot core and a halo), the canopy's downlights, the sign's ground light. Late layer. ──
@@ -1122,10 +1194,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     snowGeo.setAttribute('aSeed', new BufferAttribute(seed, 1));
   }
   const snowMat = new ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uCam: { value: new Vector3() }, uPx: { value: 1 }, uH: { value: 800 }, uOn: { value: 0 }, uWire: shared.uWire },
+    uniforms: { uTime: { value: 0 }, uCam: { value: new Vector3() }, uPx: { value: 1 }, uH: { value: 800 }, uOn: { value: 0 }, uAmount: { value: 0 }, uWire: shared.uWire },
     vertexShader: /* glsl */ `
       attribute float aSeed;
-      uniform float uTime, uPx, uH;
+      uniform float uTime, uPx, uH, uAmount;
       uniform vec3 uCam;
       varying float vA;
       void main() {
@@ -1137,6 +1209,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         gl_Position = projectionMatrix * mv;
         float d = max(0.5, -mv.z);
         vA = smoothstep(0.6, 2.5, d) * (1.0 - smoothstep(10.0, 18.0, d));
+        // How much is falling (uAmount, 0..1): each flake has its own threshold, so the snow thickens and thins a few
+        // flakes at a time rather than all of it brightening at once.
+        float key = fract(aSeed * 7.31 + 0.13);
+        vA *= clamp((uAmount * 1.06 - key) / 0.06, 0.0, 1.0);
         gl_PointSize = clamp(0.045 * projectionMatrix[1][1] * uH * 0.5 / d, 1.0 * uPx, 4.0 * uPx);
       }`,
     fragmentShader: /* glsl */ `
@@ -1420,7 +1496,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       (snowMat.uniforms.uCam!.value as Vector3).copy(cam.position);
       snowMat.uniforms.uPx!.value = f.pixelRatio;
       snowMat.uniforms.uH!.value = res.y;
-      snowMat.uniforms.uOn!.value = st.on;
+      snowMat.uniforms.uOn!.value = near ? 1 : 0;
+      snowMat.uniforms.uAmount!.value = snowAmount(f.u, e) * snowSeason(f.u, e);
       // A few of the campus's windows switch on and off now and then: one building's lit fraction steps a little
       // round its own (a few panes; the window shader lights panes by threshold), its brightness its own. (Not the whole
       // building at once: a facade flipping between lit and dark read as a black box appearing.)
@@ -1467,13 +1544,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       }
       figs.commit(FIGS, true);
 
-      // ── The wet road's reflections: the road's lamps, the sign's light. ──
-      const refl: NightLight[] = [];
-      heads.forEach((h) => {
-        if (Math.hypot(h.x - T0.x - 90, h.z - T0.z - 45) < 60) refl.push({ p: h, r: warm.r * 0.6, g: warm.g * 0.6, b: warm.b * 0.6 });
-      });
-      refl.push({ p: signC.clone().addScaledVector(sN, 0.3).setY(signC.y + SIGN.y + SIGN.h / 2), r: 0.22, g: 0.04, b: 0.06 });
-      night.update({ camera: cam, res, pixelRatio: f.pixelRatio, visible: near }, { time, motion, on: st.on, breath: 0.5, phase: 0, sender: { level: 0, pulse: 0 }, receiver: { level: 0, pulse: 0 } }, refl, []);
+      // ── The wet road: no reflections. (George Street's streaks, fed the lamps here, ran down the ground as amber
+      // "rain" where the walk turns off the road; the campus is snowy, not wet: the road keeps only its dark sheen.) ──
+      night.update({ camera: cam, res, pixelRatio: f.pixelRatio, visible: near }, { time, motion, on: st.on, breath: 0.5, phase: 0, sender: { level: 0, pulse: 0 }, receiver: { level: 0, pulse: 0 } }, [], []);
 
       for (const pk of picks) pk.layers.set(f.active && f.u >= e.dwellStart - 5 ? 0 : pickOff);
 

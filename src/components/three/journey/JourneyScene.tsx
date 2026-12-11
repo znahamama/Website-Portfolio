@@ -230,6 +230,14 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     const lights = createLights();
     const land = withLights(structureMaterial(shared, tokens.land, { vertical: false, shade: false }), lights);
     land.uniforms.uOrigin!.value.copy(origin);
+    {
+      // A wire thinner than a pixel (Memorial's night ground, LAND_WIRE_NIGHT) drew as dashes that crawled with every
+      // sub-pixel move of the camera: below 1 px it is drawn 1 px wide at that fraction of its strength instead (the
+      // same weight, steady). From 1 px up, unchanged. (On this copy of the lab's source, not the lab's file.)
+      const thin = 'float line = 1.0 - smoothstep(0.0, fwidth(m) * uLineWidth, m);';
+      if (!land.fragmentShader.includes(thin)) throw new Error('journey: unexpected terrain shader');
+      land.fragmentShader = land.fragmentShader.replace(thin, 'float line = (1.0 - smoothstep(0.0, fwidth(m) * max(uLineWidth, 1.0), m)) * min(uLineWidth, 1.0);');
+    }
     const water = waterMaterial(shared, tokens.water);
     water.uniforms.uOrigin!.value.copy(origin);
     const points = pointsMaterial(shared);
