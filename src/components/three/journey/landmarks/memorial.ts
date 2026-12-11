@@ -3,130 +3,368 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
-  DoubleSide,
+  CanvasTexture,
+  Color,
   Group,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
   Points,
   ShaderMaterial,
+  ShapeUtils,
+  SRGBColorSpace,
+  Vector2,
   Vector3,
   Vector4,
   type PerspectiveCamera,
 } from 'three';
-import { MEM_CLEAR, MEMORIAL, memorialAt, type Vec3 } from '../../../../journey/route';
+import { MEM_CLEAR, MEM_WALK_LENGTH, MEMORIAL, memWalkAt, memWalkS } from '../../../../journey/route';
 import { journey } from '../../../journey/state';
-import { baseLights, loadCity } from '../city/city';
+import { structureMaterial } from '../../signal/materials';
+import { baseLights, loadCity, PAINT_MAX, type CityData } from '../city/city';
 import type { SharedCity } from '../city/shared';
+import { withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
-import { createBeats } from './beats';
-import { projectBox, TagLayer, type TagState } from './tags';
+import { createFigures, STEP } from './figures';
+import { createNight, type NightLight } from './george-night';
+import { projectBox } from './tags';
 import type { Landmark, LandmarkContext } from './types';
 
 /**
- * Stop 5: Memorial University (the St. John's campus, OSM way 843545518) → the CAIR internship, the BSc and the AWS
- * certification (src/content/experience/*.yaml).
+ * Stop 5: Memorial University (the St. John's campus) → the BSc, the AWS certification and the CAIR internship. Step 1
+ * of 2: the place and the walk. A first-person walk at night, at eye level, forward only (route.ts MEMORIAL.walk,
+ * MEM_PACE): from the service road by the entrance sign, along the Queen Elizabeth II Library's stepped north-east side
+ * (the terraces on the left), round its north corner, up the steps onto the tower plaza, through the arch at Memorial
+ * Tower's base, to the University Centre's lit entrance.
  *
- * One timeline line drawn across the campus, south-west to north-east through its core (route.ts MEMORIAL), 20 m or
- * more over every roof near it, so no building hides it. Four markers, equally spaced (the dates on the labels carry
- * the real timing), each with a thin drop-line to open ground and a soft pool of light where it lands: on no building
- * (every drop point is more than MEMORIAL.open metres from any footprint), so nothing claims where anything happened.
- * The campus is the Signal city (charcoal, fine edges), its windows dark while the stop is on screen and the rest of it
- * sinking into the haze: the timeline is the only light.
+ * The landmarks, modelled from the reference photographs on their OSM footprints (route.ts MEMORIAL):
+ *  - the Queen Elizabeth II Library (OSM relation 9072451; the city's box for it hidden): a two-storey concrete base (a
+ *    glazed ground floor behind columns on the terrace sides, a band with a window strip), then nine stepped terraces
+ *    on the north-west and north-east sides, each a band of glass over a sloping brown band, stepping back as they rise
+ *    and meeting in a hip at the north corner; the south-east and south-west sides brick over the concrete, with strip
+ *    windows, the name on the south-east fascia. Warm-lit at night, row by row (uRowLit: step 2 lights them one per
+ *    semester), students' silhouettes in some windows, a few switching on and off;
+ *  - Memorial Tower (OSM node 2048250898): a plain concrete slab, board-formed panel lines, a round clock with working
+ *    hour and minute hands (St. John's time) glowing at night, a shield below it (a plain shape in muted maroon and
+ *    gold: not the university's crest), the walk-through arch at its base, on the raised plaza (OSM way 1158839929:
+ *    its deck, retaining walls and grass banks) with double-headed lamp posts, planters, picnic tables and bike stands;
+ *  - the University Centre (OSM way 649770927): its plaza entrance (OSM node 6097155588) under a lit overhanging canopy;
+ *  - the entrance sign: maroon, "MEMORIAL UNIVERSITY" in plain type (no logo, no wordmark). Illustrative placement.
  *
- * The markers' dates and labels come from the yaml only, through index.astro and the stage's `data-memorial`
- * attribute (lib/content.ts experienceMarks): no date is written here. The last one has no end date (CAIR, ongoing): its
- * marker keeps pulsing, and past it the line runs on, fading, to the line's end.
+ * The Signal look at night, as George Street: charcoal, fine edges, warm light, colour only where light lands (the
+ * lamps' pools reveal the brick, the grass, the wood, the sign's maroon: uPool). The service road is George Street's
+ * wet street (george-night.ts). Life, dim, in the background the whole time: students walking both ways on the paths
+ * and the steps (some with backpacks), groups talking on the plaza and at the University Centre's door, people at the
+ * picnic tables, light snow falling, snowbanks along the road and the paths. Capped on phones.
  *
- * The beats (route.ts cues bsc → done, beats.ts: real-time minimums, catch-up, the parked loop; the camera waits for
- * each): the line draws on to the next marker; the marker lights; its drop-line falls to the ground and the pool comes
- * up; its labels appear (date over the brackets, the title under them). The camera tracks side-on along the line
- * (route.ts `track`): once the teaser has gone, the active marker is centred. From `rise` it widens to the whole line.
- * Reduced motion: the whole line, every marker, drop-line, pool and label.
+ * Reduced motion: the camera follows scroll exactly (no sway), nobody walking, the snow still, the clock still.
+ * Step 2 (not yet): the story's beats on this geometry (the terrace rows, the clock, the shield, the beam from the
+ * tower's top, the threads at the University Centre, the tilt to the sky).
  */
 
-const CUES = ['bsc', 'complete', 'aws', 'cair', 'done'] as const;
-const BEATS = CUES.length - 1;
-/** Seconds each beat takes at least. */
-const MIN_S = [2.2, 2.4, 2.4, 2.6];
-/** Within a beat (fractions): the line reaches the marker by DRAW; the marker lights, the drop-line falls, the pool. */
-const DRAW = 0.5;
-const LIGHT = [0.42, 0.58] as const;
-const DROP = [0.5, 0.78] as const;
-const POOL = [0.62, 0.95] as const;
-/** Tag levels (the port's): a beat done, every label in the end view. */
-const DONE = 0.5;
-const DIAGRAM = 0.82;
-/** The pools: radius on the ground (m). */
-const POOL_R = 9;
-/** The line's samples (its head moves along them). */
-const LINE_N = 96;
-/** Seconds between the ongoing marker's pulses. */
-const PULSE_S = 1.7;
-/** The campus around the line sinks this far into the haze (uRecede) while the stop is on screen. */
-const RECEDE = 0.62;
+/** The terraces: rows, each row's rise (m) and set-back (m), its glass band's height (m). */
+const TERRACE = { rows: 9, rise: 1.9, back: 1.7, glass: 0.85, first: 0.6 } as const;
+/** The library's base: ground-floor height, the band above it, the colonnade's set-back and column spacing (m). */
+const LIB_BASE = { ground: 3.8, band: 4.6, recess: 1.3, bay: 6.1 } as const;
+/** The library's ground floor (m above the sea): between the north corner's ground and the east corner's. */
+const LIB_FLOOR = 62.6;
+/** Night: how much of each terrace row's glass is lit at the start (step 2 drives uRowLit row by row). */
+const ROW_LIT = 0.72;
+/** Life (desktop, phones): walkers, standing in groups, seated at the tables. */
+const LIFE = { walkers: [22, 10], standing: [16, 8], seated: [8, 4] } as const;
+/** Snowflakes (desktop, phones), in a box round the camera (m). */
+const SNOW = { n: [1600, 700], box: [36, 18, 36] } as const;
+/** Light pools: at most this many (the material's array). */
+const POOLS = 24;
+/** The campus within this of the tower stays out of the city's recede (m). */
+const KEEP = 260;
+const RECEDE = 0.6;
+const KEEP_DIM = 0.66;
+/** The terrain's wire width (px): the lab's, and the campus at night's. */
+const LAND_WIRE = 1.15;
+const LAND_WIRE_NIGHT = 0.4;
+/** The camera's sway at eye level (m, radians per second), and its step bob (m). */
+const SWAY = { side: 0.035, up: 0.02, look: 0.05, bob: 0.018 } as const;
 
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
-const ease = (x: number) => {
-  const t = MathUtils.clamp(x, 0, 1);
-  return t * t * (3 - 2 * t);
-};
+/** A stable 0..1 hash. */
+const h01 = (n: number, salt = 0) => ((((Math.round(n) + salt * 7919) * 2654435761) >>> 0) % 100000) / 100000;
 
-interface Mark {
-  date: string;
-  label: string;
-  ongoing: boolean;
+/** Surface kinds (the shader's vMat.x). */
+const K = { concrete: 0, glass: 1, band: 2, brick: 3, tower: 4, lobby: 5, baseband: 6, canopy: 7, trim: 8, grass: 9, paving: 10, metal: 13, wood: 14, snow: 15 } as const;
+
+type V2 = readonly [number, number];
+
+/**
+ * A small mesh builder: triangles with barycentrics for the structure shader's wire (outline edges only), a shade, and
+ * per vertex the surface kind and its own coordinates (metres along, up, and a parameter: a terrace row, a gain).
+ */
+class Geo {
+  pos: number[] = [];
+  bary: number[] = [];
+  shade: number[] = [];
+  mat: number[] = [];
+  tri(a: Vector3, b: Vector3, c: Vector3, k: number, ua: V2, ub: V2, uc: V2, w: number, shade: number, eAB = true, eBC = true, eCA = true) {
+    const hA = eBC ? 0 : 1;
+    const hB = eCA ? 0 : 1;
+    const hC = eAB ? 0 : 1;
+    this.pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    this.bary.push(1, hB, hC, hA, 1, hC, hA, hB, 1);
+    this.shade.push(shade, shade, shade);
+    for (const u of [ua, ub, uc]) this.mat.push(k, u[0], u[1], w);
+  }
+  /** Quad a-b-c-d (around its edge), its corners' surface coordinates; the a–c diagonal never draws. */
+  quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, k: number, uv: readonly V2[], w = 0, shade = 0.62, e: readonly boolean[] = [true, true, true, true]) {
+    this.tri(a, b, c, k, uv[0]!, uv[1]!, uv[2]!, w, shade, e[0], e[1], false);
+    this.tri(a, c, d, k, uv[0]!, uv[2]!, uv[3]!, w, shade, false, e[2], e[3]);
+  }
+  /** A wall from a to b (horizontal ends), y0 → y1: u along from a, v up from `base`. */
+  wall(a: V2, b: V2, y0: number, y1: number, k: number, w = 0, shade = 0.62, base = y0, edges?: readonly boolean[]) {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    this.quad(new Vector3(a[0], y0, a[1]), new Vector3(b[0], y0, b[1]), new Vector3(b[0], y1, b[1]), new Vector3(a[0], y1, a[1]), k, [[0, y0 - base], [L, y0 - base], [L, y1 - base], [0, y1 - base]], w, shade, edges);
+  }
+  /** A flat polygon in a plane: its corners in 3D and in the plane's 2D coordinates (u, v), triangulated (holes allowed). */
+  poly(pts3: Vector3[], pts2: V2[], k: number, w = 0, shade = 0.62, holes: { p3: Vector3[]; p2: V2[] }[] = []) {
+    const tris = ShapeUtils.triangulateShape(
+      pts2.map(([x, y]) => new Vector2(x, y)),
+      holes.map((h) => h.p2.map(([x, y]) => new Vector2(x, y))),
+    );
+    const all3 = [...pts3, ...holes.flatMap((h) => h.p3)];
+    const all2 = [...pts2, ...holes.flatMap((h) => h.p2)];
+    // Outline edges: consecutive points of the outer ring or of one hole.
+    const ringOf: number[] = [];
+    const idx: number[] = [];
+    pts3.forEach((_, i) => (ringOf.push(0), idx.push(i)));
+    holes.forEach((h, r) => h.p3.forEach((_, i) => (ringOf.push(r + 1), idx.push(i))));
+    const sizes = [pts3.length, ...holes.map((h) => h.p3.length)];
+    const edge = (i: number, j: number) => ringOf[i] === ringOf[j] && (Math.abs(idx[i]! - idx[j]!) === 1 || Math.abs(idx[i]! - idx[j]!) === sizes[ringOf[i]!]! - 1);
+    for (const [a, b, c] of tris) this.tri(all3[a!]!, all3[b!]!, all3[c!]!, k, all2[a!]!, all2[b!]!, all2[c!]!, w, shade, edge(a!, b!), edge(b!, c!), edge(c!, a!));
+  }
+  /** A box on axes (unit, horizontal) ax and az round a centre at its foot, sizes along them, y0 → y1. */
+  box(c: Vector3, ax: Vector3, az: Vector3, sx: number, sz: number, y0: number, y1: number, k: number, w = 0, shade = 0.62, top = true) {
+    const P = (i: number, j: number, y: number) => c.clone().addScaledVector(ax, (i * sx) / 2).addScaledVector(az, (j * sz) / 2).setY(y);
+    const ring: [number, number][] = [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ];
+    let u = 0;
+    for (let q = 0; q < 4; q++) {
+      const [i0, j0] = ring[q]!;
+      const [i1, j1] = ring[(q + 1) % 4]!;
+      const L = q % 2 === 0 ? sx : sz;
+      this.quad(P(i0, j0, y0), P(i1, j1, y0), P(i1, j1, y1), P(i0, j0, y1), k, [[u, 0], [u + L, 0], [u + L, y1 - y0], [u, y1 - y0]], w, shade);
+      u += L;
+    }
+    if (top) this.quad(P(-1, -1, y1), P(-1, 1, y1), P(1, 1, y1), P(1, -1, y1), k, [[0, 0], [0, sz], [sx, sz], [sx, 0]], w, shade);
+  }
+  geometry() {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
+    g.setAttribute('bary', new BufferAttribute(new Float32Array(this.bary), 3));
+    g.setAttribute('shade', new BufferAttribute(new Float32Array(this.shade), 1));
+    g.setAttribute('aMat', new BufferAttribute(new Float32Array(this.mat), 4));
+    g.computeBoundingSphere();
+    return g;
+  }
 }
 
-/** The markers' dates and labels, from the stage's data attribute (index.astro, from the experience yaml). */
-function readMarks(): Mark[] {
-  const raw = document.querySelector<HTMLElement>('.stage')?.dataset.memorial;
-  if (!raw) throw new Error('memorial: the stage has no data-memorial (index.astro)');
-  const marks = JSON.parse(raw) as Mark[];
-  if (marks.length !== MEMORIAL.markers) throw new Error(`memorial: ${marks.length} timeline marks for ${MEMORIAL.markers} markers (route.ts MEMORIAL)`);
-  return marks;
+/** The campus's surfaces on the structure shader (the Signal look): their patterns, lit windows, and light pools that reveal colour. */
+function withCampus(m: ShaderMaterial, warm: Color) {
+  const vmain = 'void main() {';
+  const out = '// Unbuilt faces take the sky colour';
+  if (!m.vertexShader.includes(vmain) || !m.fragmentShader.includes(out)) throw new Error('memorial: unexpected structure shader');
+  m.vertexShader = m.vertexShader.replace(vmain, `attribute vec4 aMat;\nvarying vec4 vMat;\n${vmain}\n  vMat = aMat;`);
+  m.fragmentShader = m.fragmentShader
+    .replace(
+      'void main()',
+      `uniform vec3 uWarm;
+uniform float uCTime, uNight;
+uniform float uRowLit[${TERRACE.rows}];
+uniform vec4 uPool[${POOLS}];
+uniform int uPoolN;
+varying vec4 vMat;
+// A pane's mullions and transoms: 1 inside the glass, 0 on the frame (anti-aliased).
+float paneOf(vec2 f, vec2 aw, vec2 lo, vec2 hi) {
+  vec2 a = smoothstep(lo - aw, lo + aw, f) * (1.0 - smoothstep(hi - aw, hi + aw, f));
+  return a.x * a.y;
+}
+// A seated student seen through a window (head and shoulders): 1 inside the shape.
+float student(vec2 p) {
+  float head = length(p - vec2(0.0, 0.2)) - 0.1;
+  vec2 b = abs(p - vec2(0.0, -0.02)) - vec2(0.2, 0.12);
+  float body = length(max(b, 0.0)) + min(max(b.x, b.y), 0.0) - 0.06;
+  return 1.0 - step(0.0, min(head, body));
+}
+void main()`,
+    )
+    .replace(
+      out,
+      `{
+    int kind = int(vMat.x + 0.5);
+    vec2 q = vMat.yz;
+    float w = vMat.w;
+    vec3 alb = vec3(0.42, 0.41, 0.4);
+    float night = uNight;
+    if (kind == ${K.glass}) {
+      // A terrace's glass band: panes 1.52 m wide, warm-lit at night (row w's fraction), a student in some.
+      vec2 cell = vec2(q.x / 1.52, q.y / ${TERRACE.glass.toFixed(2)});
+      vec2 id = vec2(floor(cell.x), w);
+      vec2 f = vec2(fract(cell.x), cell.y);
+      vec2 aw = max(fwidth(cell), vec2(1e-4));
+      float pane = paneOf(f, aw, vec2(0.04, 0.1), vec2(0.96, 0.9));
+      float h = hash13(vec3(id, 3.1));
+      float frac = uRowLit[int(w + 0.5)];
+      // A few switch on and off now and then.
+      float sw = step(hash13(vec3(id, 9.7)), 0.05) * step(0.55, fract(uCTime * (0.015 + 0.03 * hash13(vec3(id, 5.3))) + h));
+      float on = abs(step(h, frac) - sw);
+      float sx = (f.x - 0.25 - 0.5 * hash13(vec3(id, 2.2))) * 1.52;
+      float sil = step(hash13(vec3(id, 1.7)), 0.14) * student(vec2(sx, (f.y - 0.42) * ${TERRACE.glass.toFixed(2)}));
+      float seen = 1.0 - smoothstep(0.25, 0.6, aw.x);
+      lit = mix(lit, lit * 0.25, pane * seen);
+      lit += uWarm * (0.2 + 0.16 * hash13(vec3(id, 7.7))) * on * pane * mix(0.6, 1.0, seen) * (1.0 - 0.8 * sil * seen) * night * solid;
+      alb = vec3(0.0);
+    } else if (kind == ${K.band}) {
+      // The sloping band over each row: dark brown, warm where the lit glass under it spills on its lower edge.
+      alb = vec3(0.4, 0.24, 0.16);
+      lit *= 0.75;
+      lit += alb * uWarm * exp(-q.y * 2.4) * uRowLit[int(w + 0.5)] * 0.3 * night * solid;
+    } else if (kind == ${K.brick}) {
+      // Brick, coursed; strip windows (three, as on the library's brick sides), some lit.
+      alb = vec3(0.46, 0.19, 0.12);
+      float cy = q.y / 0.2;
+      float cw = max(fwidth(cy), 1e-4);
+      float course = (1.0 - smoothstep(0.0, cw * 1.2, abs(fract(cy) - 0.5) * 2.0 - 0.8)) * (1.0 - smoothstep(0.3, 0.7, cw));
+      lit *= 1.0 - 0.15 * course;
+      float band = -1.0;
+      for (int b = 0; b < 3; b++) { float y0 = 2.6 + float(b) * 4.6; if (q.y > y0 && q.y < y0 + 1.1) band = float(b); }
+      if (band >= 0.0) {
+        vec2 cell = vec2(q.x / 1.4, (q.y - 2.6 - band * 4.6) / 1.1);
+        vec2 aw = max(fwidth(cell), vec2(1e-4));
+        float pane = paneOf(fract(cell), aw, vec2(0.05, 0.08), vec2(0.95, 0.92));
+        float on = step(hash13(vec3(floor(cell.x), band, w + 4.0)), 0.45);
+        lit = mix(lit, lit * 0.3, pane);
+        lit += uWarm * 0.26 * on * pane * night * solid;
+      }
+    } else if (kind == ${K.tower}) {
+      // The tower: board-formed concrete, vertical panel lines every 0.75 m, lift joints every 2.9 m.
+      alb = vec3(0.52, 0.5, 0.47);
+      vec2 cell = vec2(q.x / 0.75, q.y / 2.9);
+      vec2 aw = max(fwidth(cell), vec2(1e-4));
+      vec2 d = abs(fract(cell) - 0.5) * 2.0;
+      float lines = max(1.0 - smoothstep(0.92 - aw.x * 2.0, 0.97, d.x), 0.0);
+      float joint = 1.0 - smoothstep(0.95 - aw.y * 2.0, 0.985, d.y);
+      float fade = 1.0 - smoothstep(0.25, 0.6, max(aw.x, aw.y * 4.0));
+      lit *= 1.0 - fade * (0.16 * (1.0 - lines) + 0.12 * (1.0 - joint));
+      lit *= 1.12;
+    } else if (kind == ${K.lobby}) {
+      // Glass lit from inside (a lobby): mullions every 1.6 m, a transom at 2.6 m; w its brightness.
+      vec2 cell = vec2(q.x / 1.6, q.y / 2.6);
+      vec2 aw = max(fwidth(cell), vec2(1e-4));
+      float pane = paneOf(fract(cell), aw, vec2(0.03, 0.03), vec2(0.97, 0.97));
+      lit = mix(lit, lit * 0.35, pane);
+      lit += uWarm * w * 0.55 * (0.75 + 0.25 * (1.0 - fract(cell.y))) * pane * night * solid;
+      alb = vec3(0.0);
+    } else if (kind == ${K.baseband}) {
+      // The library's concrete band: one window strip (dark, a few lit).
+      if (q.y > 1.4 && q.y < 3.0) {
+        vec2 cell = vec2(q.x / 3.05, (q.y - 1.4) / 1.6);
+        vec2 aw = max(fwidth(cell), vec2(1e-4));
+        float pane = paneOf(fract(cell), aw, vec2(0.04, 0.06), vec2(0.96, 0.94));
+        float on = step(hash13(vec3(floor(cell.x), w, 11.0)), 0.4);
+        lit = mix(lit, lit * 0.3, pane);
+        lit += uWarm * 0.22 * on * pane * night * solid;
+      }
+    } else if (kind == ${K.canopy}) {
+      // The canopy's underside: lit, a grid of downlights.
+      vec2 c = fract(q / 2.2) - 0.5;
+      lit = lit * 0.4 + uWarm * (0.16 + 0.6 * exp(-dot(c, c) * 40.0)) * w * night * solid;
+      alb = vec3(0.6, 0.55, 0.5);
+    } else if (kind == ${K.concrete}) {
+      lit *= 0.75;
+    } else if (kind == ${K.trim}) {
+      alb = vec3(0.62, 0.6, 0.56);
+      lit *= 1.35;
+    } else if (kind == ${K.grass}) {
+      alb = vec3(0.09, 0.17, 0.07);
+      lit *= 0.4;
+    } else if (kind == ${K.paving}) {
+      alb = vec3(0.24, 0.24, 0.24);
+      lit *= 0.3;
+      // Steps: a lighter nosing on each tread's edge (w: the flight's step length, 0 elsewhere).
+      if (w > 0.0) { float s = fract(q.y / w); lit *= 1.0 + 0.35 * (1.0 - smoothstep(0.0, 0.12, s)); }
+    } else if (kind == ${K.metal}) {
+      alb = vec3(0.18, 0.18, 0.2);
+      lit *= 0.5;
+    } else if (kind == ${K.wood}) {
+      alb = vec3(0.36, 0.21, 0.11);
+      lit *= 0.6;
+    } else if (kind == ${K.snow}) {
+      alb = vec3(0.7, 0.72, 0.76);
+      lit *= 0.5;
+    }
+    // Snow lying on the ground's upward faces, in patches.
+    if ((kind == ${K.grass} || kind == ${K.paving} || kind == ${K.concrete}) && N.y > 0.75) {
+      float sn = smoothstep(0.52, 0.66, vnoise(wp * 0.35) * 0.7 + vnoise(wp * 1.7) * 0.3) * (kind == ${K.paving} ? 0.3 : 1.0);
+      lit = mix(lit, lit * 1.25, sn * 0.5);
+      alb = mix(alb, vec3(0.7, 0.72, 0.76), sn);
+    }
+    // Colour comes with light: warm pools (lamps, the canopy, lobbies) reveal each surface's own colour.
+    float pl = 0.0;
+    for (int i = 0; i < ${POOLS}; i++) {
+      if (i >= uPoolN) break;
+      vec4 L = uPool[i];
+      vec3 d = wp - L.xyz;
+      pl += exp(-dot(d, d) / (L.w * L.w));
+    }
+    pl = 1.0 - exp(-pl);
+    lit += alb * mix(vec3(1.0), uWarm, 0.45) * pl * 0.5 * night * solid;
+  }
+  ${out}`,
+    );
+  Object.assign(m.uniforms, {
+    uWarm: { value: warm },
+    uCTime: { value: 0 },
+    uNight: { value: 0 },
+    uRowLit: { value: Array.from({ length: TERRACE.rows }, () => ROW_LIT) },
+    uPool: { value: Array.from({ length: POOLS }, () => new Vector4()) },
+    uPoolN: { value: 0 },
+  });
+  m.needsUpdate = true;
+  return m;
+}
+
+/** A canvas texture with plain type (the sign; the library's name). */
+function textTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const c = cv.getContext('2d')!;
+  draw(c);
+  const t = new CanvasTexture(cv);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
 }
 
 export async function createMemorial(ctx: LandmarkContext, city: SharedCity): Promise<Landmark> {
   return build(ctx, city, await loadCity('campus'));
 }
 
-function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<typeof loadCity>>): Landmark {
-  const { shared } = ctx;
+function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark {
+  const { shared, tokens } = ctx;
   const root = new Group();
   const layer = city.layer;
-  const marks = readMarks();
-  const M = MEMORIAL.markers;
-  const a = ctx.anchor;
+  const phone = Math.min(innerWidth, innerHeight) < 700;
   const g = (x: number, z: number) => ctx.groundAt(x, z);
-  const world = (v: Vec3, out = new Vector3()) => out.set(a.x + v[0], typeof v[1] === 'number' ? a.y + v[1] : v[1].sea, a.z + v[2]);
-  const axis = new Vector3(MEMORIAL.axis[0], 0, MEMORIAL.axis[1]).normalize();
-  const centre = world([MEMORIAL.centre[0], 0, MEMORIAL.centre[1]]);
-  /** Along the line from its centre (m), of a world point. */
-  const alongOf = (p: Vector3) => (p.x - centre.x) * axis.x + (p.z - centre.z) * axis.z;
-  /** Marker k's distance along the line from its centre (m); any fraction of a spacing. */
-  const dAt = (k: number) => (k - (M - 1) / 2) * MEMORIAL.spacing;
-  /** The line's ends, in marker units, and t (0..1 along it) of marker k. */
-  const K0 = (M - 1) / 2 - MEMORIAL.ends;
-  const K1 = (M - 1) / 2 + MEMORIAL.ends;
-  const tOf = (k: number) => (k - K0) / (K1 - K0);
-
-  // ── The buildings (the campus OSM data): for the checks below and the debug occlusion test. ──
-  const blds = data.buildings.map((r) => {
-    const ring: [number, number][] = [];
-    for (let i = 3; i + 1 < r.length; i += 2) ring.push([r[i]! / 10, r[i + 1]! / 10]);
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const [x, z] of ring) {
-      const h = Math.max(0, g(x, z));
-      lo = Math.min(lo, h);
-      hi = Math.max(hi, h);
-    }
-    const xs = ring.map((p) => p[0]);
-    const zs = ring.map((p) => p[1]);
-    return { id: r[0]!, ring, lo, top: hi + r[1]! / 10, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] as const };
-  });
-  const inside = (ring: [number, number][], x: number, z: number) => {
+  const PY = MEMORIAL.plazaY;
+  // The tower frame (route.ts MEMORIAL): metres from the tower node, x east, z south.
+  const T0 = { x: ctx.anchor.x + MEMORIAL.tower[0], z: ctx.anchor.z + MEMORIAL.tower[1] };
+  const W = (p: readonly number[]): [number, number] => [T0.x + p[0]!, T0.z + p[1]!];
+  const wv = (x: number, y: number, z: number) => new Vector3(T0.x + x, y, T0.z + z);
+  const warm = new Color(getComputedStyle(document.documentElement).getPropertyValue('--signal-fire').trim() || '#ff7a3d').lerp(new Color(1, 0.8, 0.5), 0.55);
+  const inside = (ring: readonly V2[], x: number, z: number) => {
     let c = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
       const [xi, zi] = ring[i]!;
@@ -135,369 +373,926 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
     }
     return c;
   };
-  const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
-    const ex = bx - ax;
-    const ez = bz - az;
-    const t = MathUtils.clamp(((px - ax) * ex + (pz - az) * ez) / (ex * ex + ez * ez || 1), 0, 1);
-    return Math.hypot(px - ax - ex * t, pz - az - ez * t);
+  const segDist = (px: number, pz: number, a: V2, b: V2) => {
+    const ex = b[0] - a[0];
+    const ez = b[1] - a[1];
+    const t = MathUtils.clamp(((px - a[0]) * ex + (pz - a[1]) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+    return Math.hypot(px - a[0] - ex * t, pz - a[1] - ez * t);
   };
-  const distToBuilding = (b: (typeof blds)[number], x: number, z: number) => {
-    if (inside(b.ring, x, z)) return -1;
+  const ringDist = (ring: readonly V2[], x: number, z: number) => {
     let d = Infinity;
-    for (let i = 0; i < b.ring.length; i++) {
-      const [ax, az] = b.ring[i]!;
-      const [bx, bz] = b.ring[(i + 1) % b.ring.length]!;
-      d = Math.min(d, segDist(x, z, ax, az, bx, bz));
-    }
+    for (let i = 0; i < ring.length; i++) d = Math.min(d, segDist(x, z, ring[i]!, ring[(i + 1) % ring.length]!));
     return d;
   };
+  const plaza = MEMORIAL.plaza.map((p) => W(p));
+  const onPlaza = (x: number, z: number) => inside(plaza, x, z);
+  const recOf = (id: number) => data.buildings.find((r) => r[0] === id);
+  const ringOf = (r: number[]) => {
+    const o: [number, number][] = [];
+    for (let i = 3; i + 1 < r.length; i += 2) o.push([r[i]! / 10, r[i + 1]! / 10]);
+    return o;
+  };
+  const ucRec = recOf(MEMORIAL.osm.universityCentre);
+  if (!ucRec) throw new Error('memorial: the University Centre (OSM way 649770927) is not in the campus data');
+  const ucRing = ringOf(ucRec);
+  if (!recOf(MEMORIAL.libraryCity)) throw new Error('memorial: the library (OSM relation 9072451) is not in the campus data');
 
-  // ── The line and the markers (world). ──
-  const lineY = a.y + MEMORIAL.y;
-  const markerAt = (k: number, out = new Vector3()) => world(memorialAt(k), out);
-  const markers = Array.from({ length: M }, (_, k) => markerAt(k));
-  const feet = markers.map((m) => new Vector3(m.x, g(m.x, m.z), m.z));
-  const P0 = markerAt(K0);
-  const P1 = markerAt(K1);
+  const geo = new Geo();
 
-  // The checks route.ts promises: the line 20 m or more over every roof within its corridor (and over the ground), every
-  // drop point in open ground. A failure throws (the scene falls back to its still: never a hidden line).
-  let need = -Infinity;
-  let worstId = 0;
-  for (const b of blds) {
-    if (b.box[2] < Math.min(P0.x, P1.x) - 60 || b.box[0] > Math.max(P0.x, P1.x) + 60 || b.box[3] < Math.min(P0.z, P1.z) - 60 || b.box[1] > Math.max(P0.z, P1.z) + 60) continue;
-    let near = inside(b.ring, P0.x, P0.z);
-    for (const [x, z] of b.ring) if (segDist(x, z, P0.x, P0.z, P1.x, P1.z) <= MEMORIAL.corridor) near = true;
-    // (An edge crossing the line with both corners outside the corridor.)
-    for (let i = 0; !near && i <= 80; i++) {
-      const p = P0.clone().lerp(P1, i / 80);
-      if (inside(b.ring, p.x, p.z)) near = true;
-    }
-    if (near && b.top > need) {
-      need = b.top;
-      worstId = b.id;
-    }
+  // ── The steps (OSM way 1158839932, as one straight flight from the footway up to the plaza's south edge). ──
+  const foot = MEMORIAL.walk[MEMORIAL.at.foot]!;
+  const top = MEMORIAL.walk[MEMORIAL.at.top]!;
+  const sFoot = wv(foot[0], 0, foot[1]);
+  const sTop = wv(top[0], 0, top[1]);
+  const footY = g(sFoot.x, sFoot.z);
+  const stairDir = sTop.clone().sub(sFoot).setY(0);
+  const stairRun = stairDir.length();
+  stairDir.normalize();
+  const stairSide = new Vector3(-stairDir.z, 0, stairDir.x);
+  const STAIR_W = 3.4;
+  const RISERS = Math.max(8, Math.round((PY - footY) / 0.155));
+  const tread = stairRun / RISERS;
+  const stairAt = (along: number) => sFoot.clone().addScaledVector(stairDir, along);
+  for (let k = 0; k < RISERS; k++) {
+    const c = stairAt((k + 0.5) * tread);
+    const y1 = footY + ((k + 1) * (PY - footY)) / RISERS;
+    geo.box(c, stairSide, stairDir, STAIR_W, tread, y1 - 0.6, y1, K.paving, tread, 0.66, true);
   }
-  let ground = -Infinity;
-  for (let i = 0; i <= 120; i++) {
-    const p = P0.clone().lerp(P1, i / 120);
-    ground = Math.max(ground, g(p.x, p.z));
-  }
-  const clearRoof = lineY - need;
-  const clearGround = lineY - ground;
-  if (clearRoof < 20 || clearGround < 20)
-    throw new Error(
-      `memorial: the line (${lineY.toFixed(1)} m) is ${clearRoof.toFixed(1)} m over the highest roof near it (OSM way ${worstId}, ${need.toFixed(1)} m) and ${clearGround.toFixed(1)} m over the ground; route.ts MEMORIAL.y needs at least ${(Math.max(need, ground) + 20 - a.y).toFixed(1)}`,
-    );
-  const open = feet.map((f) => Math.min(...blds.map((b) => (Math.abs(b.box[0] - f.x) > 200 || Math.abs(b.box[1] - f.z) > 200 ? Infinity : distToBuilding(b, f.x, f.z)))));
-  open.forEach((d, k) => {
-    if (d < MEMORIAL.open) throw new Error(`memorial: marker ${k}'s drop point is ${d.toFixed(1)} m from a building (route.ts MEMORIAL.open: ${MEMORIAL.open})`);
-  });
-
-  // ── Ribbons: the line (strip 0) and the drop-lines (1..M), screen-space, per-strip state in uniforms. ──
-  const strips: Vector3[][] = [Array.from({ length: LINE_N }, (_, i) => P0.clone().lerp(P1, i / (LINE_N - 1))), ...markers.map((m, k) => [m.clone(), feet[k]!.clone()])];
-  const S = strips.length;
-  const ribGeo = new BufferGeometry();
+  // The east flight (reference photo 05: up the grass bank from the east side's road to the plaza under the tower; the
+  // walk doesn't take it): treads only, the bank either side.
+  const eFoot = wv(42.5, 0, -1.2);
+  const eTop = wv(34.4, 0, -1.2);
+  const eFootY = g(eFoot.x, eFoot.z);
   {
-    const pos: number[] = [];
-    const next: number[] = [];
-    const aT: number[] = [];
-    const side: number[] = [];
-    const strip: number[] = [];
-    const index: number[] = [];
-    strips.forEach((pts, s) => {
-      const base = pos.length / 3;
-      pts.forEach((p, k) => {
-        const q = k < pts.length - 1 ? pts[k + 1]! : p.clone().multiplyScalar(2).sub(pts[k - 1]!);
-        for (const sd of [-1, 1]) {
-          pos.push(p.x, p.y, p.z);
-          next.push(q.x, q.y, q.z);
-          aT.push(k / (pts.length - 1));
-          side.push(sd);
-          strip.push(s);
-        }
-        if (k < pts.length - 1) {
-          const i = base + k * 2;
-          index.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
-        }
-      });
-    });
-    ribGeo.setIndex(index);
-    ribGeo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-    ribGeo.setAttribute('aNext', new BufferAttribute(new Float32Array(next), 3));
-    ribGeo.setAttribute('aT', new BufferAttribute(new Float32Array(aT), 1));
-    ribGeo.setAttribute('aSide', new BufferAttribute(new Float32Array(side), 1));
-    ribGeo.setAttribute('aStrip', new BufferAttribute(new Float32Array(strip), 1));
+    const d = eTop.clone().sub(eFoot).setY(0);
+    const run = d.length();
+    d.normalize();
+    const side = new Vector3(-d.z, 0, d.x);
+    const n = Math.max(6, Math.round((PY - eFootY) / 0.155));
+    for (let k = 0; k < n; k++) {
+      const y1 = eFootY + ((k + 1) * (PY - eFootY)) / n;
+      geo.box(eFoot.clone().addScaledVector(d, ((k + 0.5) * run) / n), side, d, 2.6, run / n, y1 - 0.6, y1, K.paving, run / n, 0.66, true);
+    }
   }
-  const ribMat = new ShaderMaterial({
-    uniforms: {
-      uRes: shared.uResolution,
-      uAccent: shared.uAccent,
-      uWire: shared.uWire,
-      uPx: { value: 1 },
-      uTime: { value: 0 },
-      // Per strip: head (0..1 along it), gain, width (CSS px), ghost (the undrawn part's level).
-      uStrip: { value: Array.from({ length: S }, () => new Vector4()) },
-      // The line's ongoing tail: from t = x on, drawn up to y, its flow on (z); w: where its ghost starts (the first
-      // marker: the line's start runs under the teaser at the arrival).
-      uTail: { value: new Vector4(1, 1, 0, 0) },
-    },
-    vertexShader: /* glsl */ `
-      attribute vec3 aNext;
-      attribute float aT, aSide, aStrip;
-      uniform vec2 uRes;
-      uniform float uPx;
-      uniform vec4 uStrip[${S}];
-      varying float vT, vSide;
-      varying vec4 vS;
-      varying float vLine;
-      void main() {
-        vT = aT;
-        vSide = aSide;
-        vS = uStrip[int(aStrip + 0.5)];
-        vLine = 1.0 - step(0.5, aStrip);
-        vec4 c = projectionMatrix * viewMatrix * vec4(position, 1.0);
-        vec4 m = projectionMatrix * viewMatrix * vec4(aNext, 1.0);
-        if (vS.y <= 0.001 || c.w <= 0.05 || m.w <= 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-        vec2 cs = c.xy / c.w * uRes * 0.5;
-        vec2 ms = m.xy / m.w * uRes * 0.5;
-        vec2 d = ms - cs;
-        float L = length(d);
-        vec2 dir = L > 1e-4 ? d / L : vec2(1.0, 0.0);
-        vec2 nrm = vec2(-dir.y, dir.x);
-        vec2 p = cs + nrm * aSide * uPx * vS.z * 0.5;
-        gl_Position = vec4(p / (uRes * 0.5) * c.w, c.z, c.w);
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uAccent, uWire;
-      uniform float uTime;
-      uniform vec4 uTail;
-      varying float vT, vSide;
-      varying vec4 vS;
-      varying float vLine;
-      void main() {
-        float across = exp(-vSide * vSide * 2.2) * (1.0 - vSide * vSide * 0.6);
-        float head = vS.x;
-        float drawn = step(vT, head);
-        // The head hot as it travels; behind it the steady line; ahead of it (the line only) a faint ghost of its path.
-        float hot = exp(-(head - vT) / 0.03) * step(head, 0.999) * drawn;
-        float a = (0.9 * drawn + 1.4 * hot) * across;
-        a += vS.w * (1.0 - drawn) * across * (vLine > 0.5 ? step(uTail.w, vT) : 1.0);
-        // The ongoing tail (past the last marker): dashes flowing outward, fading towards the line's end.
-        if (vLine > 0.5 && vT > uTail.x) {
-          float k = (vT - uTail.x) / max(1e-3, 1.0 - uTail.x);
-          float on = step(vT, uTail.x + (1.0 - uTail.x) * uTail.y);
-          float dash = mix(1.0, 0.45 + 0.55 * step(0.5, fract(k * 7.0 - uTime * 0.6)), uTail.z);
-          a = (0.75 * (1.0 - k) + 0.12) * dash * on * across + vS.w * (1.0 - on) * across;
-        }
-        a *= vS.y;
-        if (a <= 0.003) discard;
-        vec3 col = mix(uAccent * 1.3, uWire * 1.5 + uAccent * 0.6, hot);
-        gl_FragColor = vec4(col * a, 1.0);
-      }`,
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    side: DoubleSide,
-    toneMapped: false,
-  });
-  const ribbons = late(new Mesh(ribGeo, ribMat));
-  ribbons.frustumCulled = false;
-  ribbons.renderOrder = 10;
-  root.add(ribbons);
-  const stripSt = ribMat.uniforms.uStrip!.value as Vector4[];
-  const tail = ribMat.uniforms.uTail!.value as Vector4;
+  // Its cheek walls and handrails (dark metal), lamps at its head (MEMORIAL.lamps).
+  for (const side of [-1, 1]) {
+    const a = sFoot.clone().addScaledVector(stairSide, (side * (STAIR_W + 0.3)) / 2);
+    const b = sTop.clone().addScaledVector(stairSide, (side * (STAIR_W + 0.3)) / 2);
+    const A3 = a.clone().setY(footY - 0.5);
+    const B3 = b.clone().setY(PY - 0.5);
+    geo.quad(A3, B3, b.clone().setY(PY + 0.25), a.clone().setY(footY + 0.4), K.concrete, [[0, 0], [stairRun, 0], [stairRun, 1], [0, 1]], 0, 0.6);
+    const ra = a.clone().addScaledVector(stairSide, -side * 0.25).setY(footY + 0.95);
+    const rb = b.clone().addScaledVector(stairSide, -side * 0.25).setY(PY + 0.95);
+    const up = new Vector3(0, 0.05, 0);
+    geo.quad(ra, rb, rb.clone().add(up), ra.clone().add(up), K.metal, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  }
 
-  // ── The markers: point sprites (a ring round a bright core; the ongoing one sends out pulses). ──
-  const mGeo = new BufferGeometry();
-  const mPos = new Float32Array(M * 3);
-  markers.forEach((m, k) => m.toArray(mPos, k * 3));
-  const mOn = new Float32Array(M);
-  const mAct = new Float32Array(M);
-  const mOngoing = new Float32Array(marks.map((m) => (m.ongoing ? 1 : 0)));
-  mGeo.setAttribute('position', new BufferAttribute(mPos, 3));
-  mGeo.setAttribute('aOn', new BufferAttribute(mOn, 1));
-  mGeo.setAttribute('aAct', new BufferAttribute(mAct, 1));
-  mGeo.setAttribute('aOngoing', new BufferAttribute(mOngoing, 1));
-  const mMat = new ShaderMaterial({
-    uniforms: { uAccent: shared.uAccent, uWire: shared.uWire, uPx: { value: 1 }, uTime: { value: 0 }, uMotion: { value: 1 } },
-    vertexShader: /* glsl */ `
-      attribute float aOn, aAct, aOngoing;
-      uniform float uPx;
-      varying float vOn, vAct, vOngoing;
-      void main() {
-        vOn = aOn;
-        vAct = aAct;
-        vOngoing = aOngoing;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        // Room for the pulse's ring (the ongoing marker).
-        gl_PointSize = aOn > 0.0 ? uPx * mix(30.0, 64.0, aOngoing) : 0.0;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uAccent, uWire;
-      uniform float uTime, uMotion;
-      varying float vOn, vAct, vOngoing;
-      void main() {
-        // In units of the 30 px marker (the ongoing sprite is larger: the same marker, room round it).
-        vec2 q = (gl_PointCoord * 2.0 - 1.0) * mix(1.0, 64.0 / 30.0, vOngoing);
-        float r = length(q);
-        float core = exp(-r * r * 40.0);
-        float w = fwidth(r) * 1.2;
-        float ring = 1.0 - smoothstep(0.0, w * 1.5, abs(r - 0.42));
-        float halo = exp(-r * r * 6.0) * 0.35;
-        float a = (core * 1.6 + ring * 0.85 + halo) * vOn * (1.0 + 0.5 * vAct);
-        // Ongoing (no end date): a ring runs out from it again and again (still under reduced motion: a second ring).
-        if (vOngoing > 0.5) {
-          float ph = uMotion > 0.5 ? fract(uTime / ${PULSE_S.toFixed(2)}) : 0.55;
-          float rr = 0.42 + ph * 1.6;
-          float pulse = (1.0 - smoothstep(0.0, w * 2.0, abs(r - rr))) * (1.0 - ph) * (uMotion > 0.5 ? 1.0 : 0.6);
-          a += pulse * 0.9 * vOn;
-        }
-        if (a <= 0.003) discard;
-        vec3 col = mix(uAccent * 1.5, uWire * 1.4 + uAccent * 0.5, core);
-        gl_FragColor = vec4(col * a, 1.0);
-      }`,
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    toneMapped: false,
-  });
-  const markerPts = late(new Points(mGeo, mMat));
-  markerPts.frustumCulled = false;
-  markerPts.renderOrder = 12;
-  root.add(markerPts);
+  // ── The plaza: its deck (OSM way 1158839929) at PY, retaining walls down to the ground round it. ──
+  {
+    const p3 = plaza.map(([x, z]) => new Vector3(x, PY, z));
+    const p2 = plaza.map(([x, z]): V2 => [x, z]);
+    geo.poly(p3, p2, K.paving, 0, 0.66);
+    for (let i = 0; i < plaza.length; i++) {
+      const a = plaza[i]!;
+      const b = plaza[(i + 1) % plaza.length]!;
+      const mx = (a[0] + b[0]) / 2;
+      const mz = (a[1] + b[1]) / 2;
+      if (inside(ucRing, mx, mz)) continue;
+      const lo = Math.min(g(a[0], a[1]), g(b[0], b[1])) - 0.6;
+      if (lo > PY - 0.2) continue;
+      geo.wall(a, b, lo, PY + 0.05, K.concrete, 0, 0.58);
+    }
+  }
 
-  // ── The pools: a soft disc of light on the ground under each marker, and a fine ring round it. ──
-  const pGeo = new BufferGeometry();
+  // ── Grass banks round the plaza (and either side of the steps), sloping from its edge to the ground (reference 05). ──
+  {
+    const C = 1;
+    const xs = plaza.map((p) => p[0]);
+    const zs = plaza.map((p) => p[1]);
+    const x0 = Math.floor(Math.min(...xs) - 9);
+    const z0 = Math.floor(Math.min(...zs) - 9);
+    const x1 = Math.max(...xs) + 9;
+    const z1 = Math.max(...zs) + 9;
+    // (Round the stairs' foot the bank stands back so the flight reads, cheeks on both sides.)
+    const stairD = (x: number, z: number) => segDist(x, z, [sFoot.x, sFoot.z], [sTop.x, sTop.z]);
+    const eStairD = (x: number, z: number) => segDist(x, z, [eFoot.x, eFoot.z], [eTop.x, eTop.z]);
+    const bankY = (x: number, z: number) => {
+      if (onPlaza(x, z)) return PY;
+      const d = ringDist(plaza, x, z);
+      return PY - 0.42 * d;
+    };
+    for (let x = x0; x < x1; x += C)
+      for (let z = z0; z < z1; z += C) {
+        const cx = x + C / 2;
+        const cz = z + C / 2;
+        if (onPlaza(cx, cz) || inside(ucRing, cx, cz) || stairD(cx, cz) < STAIR_W / 2 + 0.35 || eStairD(cx, cz) < 1.5) continue;
+        const corners: [number, number][] = [
+          [x, z],
+          [x, z + C],
+          [x + C, z + C],
+          [x + C, z],
+        ];
+        const ys = corners.map(([px, pz]) => Math.max(bankY(px, pz), g(px, pz) + 0.03));
+        if (corners.every(([px, pz], i) => ys[i]! <= g(px, pz) + 0.04)) continue;
+        const v = corners.map(([px, pz], i) => new Vector3(px, ys[i]!, pz));
+        geo.quad(v[0]!, v[1]!, v[2]!, v[3]!, K.grass, corners.map(([px, pz]): V2 => [px, pz]), 0, 0.5, [false, false, false, false]);
+      }
+  }
+
+  // ── The library (OSM relation 9072451): base, terraces on the north-west and north-east sides, brick on the others. ──
+  const L = MEMORIAL.library;
+  const N0 = wv(L.n[0], 0, L.n[1]);
+  const aAx = wv(L.e[0], 0, L.e[1]).sub(N0).setY(0);
+  const La = aAx.length();
+  aAx.normalize();
+  const bAx = wv(L.w[0], 0, L.w[1]).sub(N0).setY(0);
+  const Lb = bAx.length();
+  bAx.normalize();
+  /** The library's own frame: u along its north-east side (from the north corner), v along its north-west side, y. */
+  const P = (u: number, v: number, y: number) => N0.clone().addScaledVector(aAx, u).addScaledVector(bAx, v).setY(y);
+  const libGround = Math.min(...[0, La].flatMap((u) => [0, Lb].map((v) => P(u, v, 0))).map((p) => g(p.x, p.z))) - 1;
+  const G0 = LIB_FLOOR;
+  const B = G0 + LIB_BASE.ground + LIB_BASE.band;
+  const rowH = (k: number) => B + k * TERRACE.rise;
+  const rowS = (k: number) => TERRACE.first + k * TERRACE.back;
+  const TOP = rowH(TERRACE.rows);
+  const SB = rowS(TERRACE.rows);
+  {
+    // The base: the band (concrete, a window strip) round all four sides at the face line; under it, on the terrace
+    // sides, a glazed ground floor set back behind columns; on the brick sides, concrete down to the ground.
+    const corners = [P(0, 0, 0), P(La, 0, 0), P(La, Lb, 0), P(0, Lb, 0)];
+    const terraceSide = [true, false, false, true]; // N→E (north-east), E→S, S→W, W→N (north-west)
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i]!;
+      const b = corners[(i + 1) % 4]!;
+      const A: V2 = [a.x, a.z];
+      const Bv: V2 = [b.x, b.z];
+      geo.wall(A, Bv, G0 + LIB_BASE.ground, B, K.baseband, i, 0.62, G0 + LIB_BASE.ground);
+      if (!terraceSide[i]) {
+        geo.wall(A, Bv, libGround, G0 + LIB_BASE.ground, K.concrete, 0, 0.58);
+        continue;
+      }
+      // The colonnade: glass set back, its soffit, columns on the face line.
+      const dir = b.clone().sub(a).normalize();
+      const inward = corners[(i + 2) % 4]!.clone().sub(a).setY(0);
+      const n = inward.clone().addScaledVector(dir, -inward.dot(dir)).normalize();
+      const r = LIB_BASE.recess;
+      const a2 = a.clone().addScaledVector(n, r).addScaledVector(dir, r);
+      const b2 = b.clone().addScaledVector(n, r).addScaledVector(dir, -r);
+      geo.wall([a2.x, a2.z], [b2.x, b2.z], libGround, G0 + LIB_BASE.ground, K.lobby, 0.16, 0.5, G0);
+      geo.quad(a.clone().setY(G0 + LIB_BASE.ground), b.clone().setY(G0 + LIB_BASE.ground), b2.clone().setY(G0 + LIB_BASE.ground), a2.clone().setY(G0 + LIB_BASE.ground), K.concrete, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.4);
+      const len = a.distanceTo(b);
+      const nCol = Math.floor(len / LIB_BASE.bay);
+      for (let c = 0; c <= nCol; c++) {
+        const p = a.clone().addScaledVector(dir, Math.min(len - 0.35, Math.max(0.35, (c * len) / nCol))).addScaledVector(n, 0.35);
+        geo.box(p, dir, n, 0.6, 0.6, libGround, G0 + LIB_BASE.ground, K.concrete, 0, 0.6, false);
+      }
+      // A plinth step under the colonnade.
+      geo.wall([a2.x, a2.z], [b2.x, b2.z], libGround, G0 + 0.02, K.concrete, 0, 0.5);
+    }
+    // The base's roof: the strip in front of the first terrace (the rest is under the terraces and the roof).
+    // Terraces: per row, glass at the set-back on both stepped sides, and the sloping band up to the next row. The two
+    // sides meet on the diagonal u = v (the hip at the north corner); at their far ends they run into the brick sides.
+    const sides = [
+      // The north-east side: v = set-back, u from the hip to La.
+      { at: (s: number, t: number, y: number) => P(t, s, y), len: La },
+      // The north-west side: u = set-back, v from the hip to Lb.
+      { at: (s: number, t: number, y: number) => P(s, t, y), len: Lb },
+    ];
+    for (const sd of sides) {
+      // The ledge in front of the first row (on the base).
+      geo.quad(sd.at(0, 0, B), sd.at(0, sd.len, B), sd.at(rowS(0), sd.len, B), sd.at(rowS(0), rowS(0), B), K.concrete, [[0, 0], [sd.len, 0], [sd.len, 1], [0, 1]], 0, 0.55);
+      for (let k = 0; k < TERRACE.rows; k++) {
+        const s0 = rowS(k);
+        const s1 = rowS(k + 1);
+        const y0 = rowH(k);
+        const yg = y0 + TERRACE.glass;
+        const y1 = rowH(k + 1);
+        geo.quad(sd.at(s0, s0, y0), sd.at(s0, sd.len, y0), sd.at(s0, sd.len, yg), sd.at(s0, s0, yg), K.glass, [[0, 0], [sd.len - s0, 0], [sd.len - s0, TERRACE.glass], [0, TERRACE.glass]], k, 0.6);
+        geo.quad(sd.at(s0, s0, yg), sd.at(s0, sd.len, yg), sd.at(s1, sd.len, y1), sd.at(s1, s1, y1), K.band, [[0, 0], [sd.len - s0, 0], [sd.len - s1, 1], [0, 1]], k, 0.6);
+      }
+      // The hip's trim: a light edge up the diagonal (both sides share it).
+      for (let k = 0; k < TERRACE.rows; k++) {
+        const s0 = rowS(k);
+        const s1 = rowS(k + 1);
+        const y0 = rowH(k);
+        const yg = y0 + TERRACE.glass;
+        const y1 = rowH(k + 1);
+        const tw = 0.35;
+        geo.quad(sd.at(s0, s0, yg), sd.at(s0, s0 + tw, yg + 0.04), sd.at(s1, s1 + tw, y1 + 0.04), sd.at(s1, s1, y1), K.trim, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.7);
+      }
+    }
+    // The roof over the top row, and a light parapet band round it.
+    geo.quad(P(SB, SB, TOP), P(La, SB, TOP), P(La, Lb, TOP), P(SB, Lb, TOP), K.concrete, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.45);
+    geo.wall([P(SB, SB, 0).x, P(SB, SB, 0).z], [P(La, SB, 0).x, P(La, SB, 0).z], TOP, TOP + 0.6, K.trim, 0, 0.7);
+    geo.wall([P(SB, Lb, 0).x, P(SB, Lb, 0).z], [P(SB, SB, 0).x, P(SB, SB, 0).z], TOP, TOP + 0.6, K.trim, 0, 0.7);
+    // The brick sides (south-east: u = La; south-west: v = Lb): from the base up to the roof, their outline stepped where
+    // the terraces cut them.
+    const profile: V2[] = [];
+    for (let k = 0; k < TERRACE.rows; k++) profile.push([rowS(k), rowH(k)], [rowS(k), rowH(k) + TERRACE.glass]);
+    profile.push([SB, TOP]);
+    for (const se of [true, false]) {
+      const far = se ? Lb : La;
+      // Outline in (t, y): t along the wall from the stepped side's edge.
+      const o2: V2[] = [[0, B], [far, B], [far, TOP], ...[...profile].reverse().map(([s, y]): V2 => [s, y])];
+      const o3 = o2.map(([t, y]) => (se ? P(La, t, y) : P(t, Lb, y)));
+      // (The stepped profile ends at (first set-back, B): drop the duplicate base corner it meets.)
+      geo.poly(o3, o2.map(([t, y]): V2 => [t, y - B]), K.brick, se ? 1 : 2, 0.6);
+    }
+    // The main entrance (OSM node 2179708631) on the south-east side: a lit lobby in the concrete, the name over it.
+    const ent = wv(44.1, 0, 98.4);
+    const tSE = ent.clone().sub(P(La, 0, 0)).dot(bAx);
+    const e0 = P(La + 0.05, tSE - 6, 0);
+    const e1 = P(La + 0.05, tSE + 6, 0);
+    geo.wall([e0.x, e0.z], [e1.x, e1.z], G0, G0 + 3.2, K.lobby, 0.7, 0.6, G0);
+  }
+
+  // ── Memorial Tower (OSM node 2048250898): the slab, the arch through it on the walk's axis, the plinths beside it. ──
+  const S = MEMORIAL.slab;
+  const ax = new Vector3(MEMORIAL.arch[0], 0, MEMORIAL.arch[1]).normalize();
+  const bx = new Vector3(-ax.z, 0, ax.x);
+  const TC = wv(0, PY, 0);
+  const TP = (b: number, a: number, y: number) => TC.clone().addScaledVector(bx, b).addScaledVector(ax, a).setY(PY + y);
+  const R = S.archW / 2;
+  const spring = S.archH - R;
+  const archPts: V2[] = [];
+  archPts.push([-R, 0]);
+  const AN = 14;
+  for (let i = 0; i <= AN; i++) {
+    const t = Math.PI - (i / AN) * Math.PI;
+    archPts.push([R * Math.cos(t), spring + R * Math.sin(t)]);
+  }
+  archPts.push([R, 0]);
+  {
+    // The two broad faces, each with the arch cut through (the outline runs round the opening).
+    for (const side of [-1, 1]) {
+      const a = (side * S.d) / 2;
+      const outline: V2[] = [[-S.w / 2, 0], ...archPts, [S.w / 2, 0], [S.w / 2, S.h], [-S.w / 2, S.h]];
+      const flip = side < 0 ? 1 : -1;
+      geo.poly(
+        outline.map(([b, y]) => TP(b, a, y)),
+        outline.map(([b, y]): V2 => [flip * b + S.w / 2, y]),
+        K.tower,
+        0,
+        0.64,
+      );
+    }
+    // The narrow sides and the top.
+    for (const side of [-1, 1]) {
+      const b = (side * S.w) / 2;
+      geo.quad(TP(b, -S.d / 2, 0), TP(b, S.d / 2, 0), TP(b, S.d / 2, S.h), TP(b, -S.d / 2, S.h), K.tower, [[0, 0], [S.d, 0], [S.d, S.h], [0, S.h]], 0, 0.64);
+    }
+    geo.quad(TP(-S.w / 2, -S.d / 2, S.h), TP(-S.w / 2, S.d / 2, S.h), TP(S.w / 2, S.d / 2, S.h), TP(S.w / 2, -S.d / 2, S.h), K.tower, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.6);
+    // A shallow cap band at the top.
+    geo.box(TC.clone().setY(0), bx, ax, S.w + 0.24, S.d + 0.24, PY + S.h - 0.5, PY + S.h + 0.15, K.tower, 0, 0.66);
+    // The arch's soffit: its outline swept through the depth.
+    for (let i = 0; i + 1 < archPts.length; i++) {
+      const [b0, y0] = archPts[i]!;
+      const [b1, y1] = archPts[i + 1]!;
+      const l = Math.hypot(b1 - b0, y1 - y0);
+      geo.quad(TP(b0, -S.d / 2, y0), TP(b1, -S.d / 2, y1), TP(b1, S.d / 2, y1), TP(b0, S.d / 2, y0), K.tower, [[0, i * l], [0, (i + 1) * l], [S.d, (i + 1) * l], [S.d, i * l]], 0, 0.5, [false, true, false, true]);
+    }
+    // Plinths beside the arch (the walk passes between them at the plaza's level).
+    for (const side of [-1, 1]) {
+      const c = TC.clone().addScaledVector(bx, side * (R + (S.w / 2 + 0.6 - R) / 2));
+      geo.box(c.setY(0), bx, ax, S.w / 2 + 0.6 - R, S.d + 1.2, PY - 0.3, PY + 0.45, K.concrete, 0, 0.6);
+    }
+  }
+
+  // ── The University Centre's plaza entrance (OSM node 6097155588): the overhanging canopy, lit, and its lobby. ──
+  const fA = W(MEMORIAL.ucFacade[0]);
+  const fB = W(MEMORIAL.ucFacade[1]);
+  const fDir = new Vector3(fB[0] - fA[0], 0, fB[1] - fA[1]).normalize();
+  const fN = new Vector3(fDir.z, 0, -fDir.x);
+  // (Outward: towards the plaza.)
+  if (fN.dot(new Vector3(T0.x - fA[0], 0, T0.z - fA[1])) < 0) fN.negate();
+  const door = wv(MEMORIAL.ucDoor[0], PY, MEMORIAL.ucDoor[1]);
+  const CAN = { half: 7.5, out: 5.2, y: 4.4, t: 0.9 } as const;
+  {
+    const c0 = door.clone().addScaledVector(fDir, -CAN.half);
+    const c1 = door.clone().addScaledVector(fDir, CAN.half);
+    const o0 = c0.clone().addScaledVector(fN, CAN.out);
+    const o1 = c1.clone().addScaledVector(fN, CAN.out);
+    const y0 = PY + CAN.y;
+    const y1 = y0 + CAN.t;
+    const at = (p: Vector3, y: number) => p.clone().setY(y);
+    // Underside (lit), top, the fascia (chamfered: its lower edge set in), the ends.
+    const inset = 0.45;
+    const oi0 = o0.clone().addScaledVector(fN, -inset);
+    const oi1 = o1.clone().addScaledVector(fN, -inset);
+    geo.quad(at(c0, y0), at(oi0, y0), at(oi1, y0), at(c1, y0), K.canopy, [[0, 0], [0, CAN.out], [CAN.half * 2, CAN.out], [CAN.half * 2, 0]], 0.95, 0.6);
+    geo.quad(at(c0, y1), at(c1, y1), at(o1, y1), at(o0, y1), K.concrete, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.6);
+    geo.quad(at(oi0, y0), at(o0, y1), at(o1, y1), at(oi1, y0), K.trim, [[0, 0], [0, 1], [CAN.half * 2, 1], [CAN.half * 2, 0]], 0, 0.62);
+    for (const [c, o, oi] of [
+      [c0, o0, oi0],
+      [c1, o1, oi1],
+    ] as const)
+      geo.quad(at(c, y0), at(oi, y0), at(o, y1), at(c, y1), K.concrete, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.55);
+    // Two round columns (octagonal) at its outer corners.
+    for (const o of [oi0, oi1]) {
+      const p = o.clone().addScaledVector(fN, -0.6).addScaledVector(fDir, o === oi0 ? 0.8 : -0.8);
+      geo.box(p.setY(0), fDir, fN, 0.5, 0.5, PY, y0, K.concrete, 0, 0.66, false);
+    }
+    // The lobby's glass, lit, on the facade under the canopy.
+    const l0 = door.clone().addScaledVector(fDir, -CAN.half + 0.8).addScaledVector(fN, 0.05);
+    const l1 = door.clone().addScaledVector(fDir, CAN.half - 0.8).addScaledVector(fN, 0.05);
+    geo.wall([l0.x, l0.z], [l1.x, l1.z], PY, y0 - 0.05, K.lobby, 0.8, 0.6, PY);
+  }
+
+  // ── Plaza furniture: picnic tables (OSM benches), planters, bike stands, lamp posts. ──
+  const tables = MEMORIAL.benches.map((p) => wv(p[0], PY, p[1]));
+  tables.forEach((c, i) => {
+    const yaw = h01(i, 3) * Math.PI;
+    const ux = new Vector3(Math.cos(yaw), 0, Math.sin(yaw));
+    const uz = new Vector3(-ux.z, 0, ux.x);
+    geo.box(c.clone(), ux, uz, 1.8, 0.75, PY + 0.7, PY + 0.76, K.wood, 0, 0.6);
+    for (const s of [-1, 1]) geo.box(c.clone().addScaledVector(uz, s * 0.72), ux, uz, 1.8, 0.3, PY + 0.4, PY + 0.45, K.wood, 0, 0.6);
+    geo.box(c.clone(), ux, uz, 0.12, 1.6, PY, PY + 0.7, K.metal, 0, 0.5, false);
+  });
+  // Planters (reference 08): square concrete boxes along the walk's line across the plaza, shrubs dark in them.
+  const planters = [
+    [6.5, -4.6],
+    [-4.8, -2.2],
+    [12.5, -9.5],
+    [3, -12],
+    [18.5, -12.5],
+    [24.5, -17],
+  ].map(([x, z]) => wv(x!, PY, z!));
+  for (const c of planters) {
+    geo.box(c.clone(), ax, bx, 1.3, 1.3, PY, PY + 0.75, K.concrete, 0, 0.62);
+    geo.box(c.clone(), ax, bx, 1.0, 1.0, PY + 0.75, PY + 1.25, K.grass, 0, 0.45);
+  }
+  const bikes = MEMORIAL.bikes.map((p) => wv(p[0], PY, p[1]));
+  for (const c of bikes)
+    for (let k = 0; k < 4; k++) {
+      const p = c.clone().addScaledVector(bx, (k - 1.5) * 0.8);
+      geo.box(p, bx, ax, 0.06, 0.7, PY, PY + 0.8, K.metal, 0, 0.5);
+    }
+  // Lamp posts: double-headed (reference 08) on the plaza and along the walk; single on the road.
+  const lampPts = MEMORIAL.lamps.map((p) => {
+    const [x, z] = W(p);
+    return new Vector3(x, onPlaza(x, z) ? PY : g(x, z), z);
+  });
+  const heads: Vector3[] = [];
+  lampPts.forEach((c, i) => {
+    const hgt = onPlaza(c.x, c.z) ? 6.2 : 5.4;
+    geo.box(c.clone(), ax, bx, 0.16, 0.16, c.y - 0.3, c.y + hgt, K.metal, 0, 0.5);
+    const yaw = h01(i, 5) * Math.PI;
+    const ux = new Vector3(Math.cos(yaw), 0, Math.sin(yaw));
+    const uz = new Vector3(-ux.z, 0, ux.x);
+    geo.box(c.clone(), ux, uz, 1.3, 0.1, c.y + hgt - 0.08, c.y + hgt, K.metal, 0, 0.5);
+    for (const s of [-1, 1]) {
+      const h = c.clone().addScaledVector(ux, s * 0.62).setY(c.y + hgt - 0.22);
+      geo.box(h.clone().setY(0), ux, uz, 0.32, 0.32, c.y + hgt - 0.3, c.y + hgt - 0.08, K.metal, 0, 0.5);
+      heads.push(h);
+    }
+  });
+
+  // ── Paths: the walk and the campus footways near it, a pale strip on the ground (not on the deck or the steps). ──
+  const pathLines: Vector3[][] = [];
+  {
+    const near = (x: number, z: number) => Math.hypot(x - T0.x - 30, z - T0.z - 20) < 150;
+    const walkLine = MEMORIAL.walk.slice(1, MEMORIAL.at.foot + 1).map((p) => wv(p[0], 0, p[1]));
+    pathLines.push(walkLine);
+    for (const r of data.paths ?? []) {
+      if (r[1] === 3) continue;
+      const pts: Vector3[] = [];
+      for (let i = 2; i + 1 < r.length; i += 2) pts.push(new Vector3(r[i]! / 10, 0, r[i + 1]! / 10));
+      if (pts.some((p) => near(p.x, p.z))) pathLines.push(pts);
+    }
+    const libRing = [P(0, 0, 0), P(La, 0, 0), P(La, Lb, 0), P(0, Lb, 0)].map((p): V2 => [p.x, p.z]);
+    for (const line of pathLines) {
+      for (let i = 0; i + 1 < line.length; i++) {
+        const a = line[i]!;
+        const b = line[i + 1]!;
+        const len = a.distanceTo(b);
+        const n = Math.max(1, Math.ceil(len / 1.5));
+        const d = b.clone().sub(a).normalize();
+        const sd = new Vector3(-d.z, 0, d.x).multiplyScalar(1.1);
+        for (let k = 0; k < n; k++) {
+          const p0 = a.clone().lerp(b, k / n);
+          const p1 = a.clone().lerp(b, (k + 1) / n);
+          const mid = p0.clone().lerp(p1, 0.5);
+          if (onPlaza(mid.x, mid.z) || inside(ucRing, mid.x, mid.z) || inside(libRing, mid.x, mid.z) || segDist(mid.x, mid.z, [sFoot.x, sFoot.z], [sTop.x, sTop.z]) < STAIR_W / 2) continue;
+          const q = [p0.clone().sub(sd), p1.clone().sub(sd), p1.clone().add(sd), p0.clone().add(sd)];
+          for (const v of q) v.y = g(v.x, v.z) + 0.07;
+          geo.quad(q[0]!, q[1]!, q[2]!, q[3]!, K.paving, q.map((v): V2 => [v.x, v.z]), 0, 0.6, [false, false, false, false]);
+        }
+      }
+    }
+  }
+
+  // ── Snowbanks: along the road's edges, by the sign, and in stretches along the walk's paths. ──
+  const ROAD_PTS: V2[] = [
+    [111.9, 7.8],
+    [111.6, 10],
+    [101.5, 32],
+    [95.1, 45.9],
+    [92.3, 49],
+    [83.4, 54.3],
+    [78, 57.4],
+  ].map((p) => W(p));
+  {
+    const bank = (line: Vector3[], off: number, wid: number, hgt: number, salt: number, every = 0) => {
+      for (let i = 0; i + 1 < line.length; i++) {
+        const a = line[i]!;
+        const b = line[i + 1]!;
+        const len = a.distanceTo(b);
+        const d = b.clone().sub(a).normalize();
+        const sd = new Vector3(-d.z, 0, d.x);
+        const n = Math.max(1, Math.ceil(len / 1.2));
+        for (let k = 0; k < n; k++) {
+          const t0 = k / n;
+          const t1 = (k + 1) / n;
+          const seed = i * 100 + k + salt;
+          if (every && Math.floor((i * 37 + k) / 6) % every !== 0) continue;
+          const prof = (t: number) => {
+            const p = a.clone().lerp(b, t).addScaledVector(sd, off);
+            const hh = hgt * (0.85 + 0.3 * h01(Math.round(seed / 4), 9));
+            return [-1, -0.5, 0, 0.5, 1].map((s) => {
+              const q = p.clone().addScaledVector(sd, (s * wid) / 2);
+              q.y = g(q.x, q.z) + hh * Math.sqrt(Math.max(0, 1 - s * s)) - 0.05;
+              if (onPlaza(q.x, q.z)) q.y = PY + 0.02;
+              return q;
+            });
+          };
+          const A = prof(t0);
+          const Bq = prof(t1);
+          for (let j = 0; j < 4; j++) geo.quad(A[j]!, Bq[j]!, Bq[j + 1]!, A[j + 1]!, K.snow, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.75, [false, false, false, false]);
+        }
+      }
+    };
+    const road = ROAD_PTS.map(([x, z]) => new Vector3(x, 0, z));
+    bank(road, 4.8, 1.6, 0.6, 1);
+    bank(road, -4.8, 1.6, 0.55, 2);
+    const walkLine = MEMORIAL.walk.slice(4, MEMORIAL.at.foot - 1).map((p) => wv(p[0], 0, p[1]));
+    bank(walkLine, 2.0, 0.9, 0.35, 3, 2);
+    bank(walkLine, -2.0, 0.9, 0.3, 4, 3);
+  }
+
+  // ── The entrance sign (illustrative placement): maroon, "MEMORIAL UNIVERSITY" in plain type, on two posts. ──
+  const signC = wv(MEMORIAL.sign.at[0], 0, MEMORIAL.sign.at[1]);
+  signC.y = g(signC.x, signC.z);
+  const sN = new Vector3(MEMORIAL.sign.face[0], 0, MEMORIAL.sign.face[1]).normalize();
+  const sA = new Vector3(sN.z, 0, -sN.x);
+  const SIGN = { w: 4.4, h: 2.5, y: 1.15, t: 0.16 } as const;
+  for (const s of [-1, 1]) geo.box(signC.clone().addScaledVector(sA, s * (SIGN.w / 2 - 0.35)), sA, sN, 0.18, 0.18, signC.y - 0.3, signC.y + SIGN.y + SIGN.h + 0.1, K.trim, 0, 0.6);
+  geo.box(signC.clone().addScaledVector(sN, -SIGN.t), sA, sN, SIGN.w, SIGN.t, signC.y + SIGN.y, signC.y + SIGN.y + SIGN.h, K.metal, 0, 0.5);
+  const signTex = textTexture(1024, 580, (c) => {
+    c.fillStyle = '#6b1d2a';
+    c.fillRect(0, 0, 1024, 580);
+    c.fillStyle = '#f2ece4';
+    c.textAlign = 'center';
+    c.font = '600 142px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    c.fillText('MEMORIAL', 512, 230);
+    c.font = '400 118px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    c.fillText('UNIVERSITY', 512, 380);
+    c.fillStyle = 'rgba(242,236,228,0.55)';
+    c.fillRect(312, 440, 400, 6);
+  });
+  const libTex = textTexture(2048, 160, (c) => {
+    c.fillStyle = 'rgba(0,0,0,0)';
+    c.clearRect(0, 0, 2048, 160);
+    c.fillStyle = '#d8d2c8';
+    c.textAlign = 'center';
+    c.font = '500 104px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    c.fillText('QUEEN ELIZABETH II LIBRARY', 1024, 115);
+  });
+  const textMat = (tex: CanvasTexture, transparent: boolean) =>
+    new ShaderMaterial({
+      uniforms: { uTex: { value: tex }, uLight: { value: 0 }, uInk: shared.uInk },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uTex;
+        uniform float uLight;
+        uniform vec3 uInk;
+        varying vec2 vUv;
+        void main() {
+          vec4 t = texture2D(uTex, vUv);
+          ${transparent ? 'if (t.a < 0.4) discard;' : ''}
+          // Lit by a ground light from below (brighter low down), dark otherwise.
+          float l = uLight * mix(1.0, 0.7, vUv.y);
+          gl_FragColor = vec4(mix(uInk, t.rgb, l), 1.0);
+          #include <colorspace_fragment>
+        }`,
+      transparent: false,
+      toneMapped: false,
+    });
+  const signMat = textMat(signTex, false);
+  const libTextMat = textMat(libTex, true);
+  const quadMesh = (c: Vector3, across: Vector3, w: number, h: number, mat: ShaderMaterial) => {
+    const gq = new BufferGeometry();
+    const a = c.clone().addScaledVector(across, -w / 2);
+    const b = c.clone().addScaledVector(across, w / 2);
+    const p = [a, b, b.clone().setY(b.y + h), a, b.clone().setY(b.y + h), a.clone().setY(a.y + h)];
+    gq.setAttribute('position', new BufferAttribute(new Float32Array(p.flatMap((v) => [v.x, v.y, v.z])), 3));
+    gq.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), 2));
+    const m = new Mesh(gq, mat);
+    m.frustumCulled = false;
+    root.add(m);
+    return m;
+  };
+  const signMesh = quadMesh(signC.clone().addScaledVector(sN, 0.01).setY(signC.y + SIGN.y), sA, SIGN.w, SIGN.h, signMat);
+  // The library's name on the south-east fascia, over the main entrance (reference 07).
+  const entP = P(La, 0, 0);
+  const tName = wv(44.1, 0, 98.4).sub(entP).dot(bAx);
+  const libName = quadMesh(P(La + 0.06, tName, G0 + 3.5), bAx, 13, 1.0, libTextMat);
+  libName.renderOrder = 2;
+
+  // ── The clock and the shield: glowing face, working hands (St. John's time), on both broad faces. ──
+  const CLOCK = { r: 1.55, y: S.h - 4.6 } as const;
+  const SHIELD = { w: 2.1, h: 2.5, y: S.h - 9.6 } as const;
+  const faceGeo = new BufferGeometry();
   {
     const pos: number[] = [];
     const uv: number[] = [];
-    const id: number[] = [];
-    const index: number[] = [];
-    feet.forEach((f, k) => {
-      // A grid draped on the terrain (it is not flat at 9 m).
-      const N = 8;
-      const base = pos.length / 3;
-      for (let j = 0; j <= N; j++)
-        for (let i = 0; i <= N; i++) {
-          const x = f.x + (i / N - 0.5) * 2 * POOL_R;
-          const z = f.z + (j / N - 0.5) * 2 * POOL_R;
-          pos.push(x, g(x, z) + 0.25, z);
-          uv.push(i / N, j / N);
-          id.push(k);
+    const kind: number[] = [];
+    for (const side of [-1, 1]) {
+      const n = ax.clone().multiplyScalar(side);
+      // The viewer's right on this face (facing it, looking along −n).
+      const r = new Vector3(n.z, 0, -n.x);
+      const quad = (cy: number, hw: number, hh: number, k: number) => {
+        const c = TC.clone().addScaledVector(n, S.d / 2 + 0.04).setY(PY + cy);
+        const corners = [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, -1],
+          [1, 1],
+          [-1, 1],
+        ] as const;
+        for (const [i, j] of corners) {
+          const p = c.clone().addScaledVector(r, i * hw).setY(c.y + j * hh);
+          pos.push(p.x, p.y, p.z);
+          uv.push(i * hw, j * hh);
+          kind.push(k);
         }
-      for (let j = 0; j < N; j++)
-        for (let i = 0; i < N; i++) {
-          const c = base + j * (N + 1) + i;
-          index.push(c, c + N + 1, c + 1, c + 1, c + N + 1, c + N + 2);
-        }
-    });
-    pGeo.setIndex(index);
-    pGeo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-    pGeo.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-    pGeo.setAttribute('aId', new BufferAttribute(new Float32Array(id), 1));
+      };
+      quad(CLOCK.y, CLOCK.r + 0.12, CLOCK.r + 0.12, 0);
+      quad(SHIELD.y, SHIELD.w / 2 + 0.1, SHIELD.h / 2 + 0.1, 1);
+    }
+    faceGeo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    faceGeo.setAttribute('aUv', new BufferAttribute(new Float32Array(uv), 2));
+    faceGeo.setAttribute('aKind', new BufferAttribute(new Float32Array(kind), 1));
   }
-  const pMat = new ShaderMaterial({
-    uniforms: { uAccent: shared.uAccent, uPool: { value: Array.from({ length: M }, () => 0) } },
+  const faceMat = new ShaderMaterial({
+    uniforms: { uHour: { value: 0 }, uMin: { value: 0 }, uOn: { value: 0 }, uWarm: { value: warm }, uInk: shared.uInk, uGlow: { value: 0.9 }, uShield: { value: 0 } },
     vertexShader: /* glsl */ `
-      attribute float aId;
-      uniform float uPool[${M}];
-      varying vec2 vUv;
-      varying float vOn;
+      attribute vec2 aUv;
+      attribute float aKind;
+      varying vec2 vP;
+      varying float vKind;
+      void main() { vP = aUv; vKind = aKind; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uHour, uMin, uOn, uGlow, uShield;
+      uniform vec3 uWarm, uInk;
+      varying vec2 vP;
+      varying float vKind;
+      float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
       void main() {
-        vUv = uv;
-        vOn = uPool[int(aId + 0.5)];
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec2 p = vP;
+        float aa = fwidth(p.x) * 1.2;
+        vec3 col;
+        if (vKind < 0.5) {
+          // The clock: a dark ring, a glowing face, twelve ticks, the hour and minute hands.
+          float r = length(p);
+          if (r > ${(CLOCK.r + 0.1).toFixed(2)}) discard;
+          float face = 1.0 - smoothstep(${(CLOCK.r - 0.2).toFixed(2)} - aa, ${(CLOCK.r - 0.2).toFixed(2)} + aa, r);
+          vec3 glow = mix(vec3(0.95, 0.92, 0.84), uWarm, 0.3) * uGlow * uOn;
+          col = mix(uInk * 1.3, glow + uInk, face);
+          float ang = atan(p.x, p.y);
+          float tick = abs(fract(ang / 6.2831853 * 12.0 + 0.5) - 0.5) * 2.0;
+          float ticks = (1.0 - smoothstep(0.06, 0.1, tick)) * smoothstep(${(CLOCK.r - 0.55).toFixed(2)}, ${(CLOCK.r - 0.45).toFixed(2)}, r) * face;
+          vec2 hd = vec2(sin(uHour), cos(uHour));
+          vec2 md = vec2(sin(uMin), cos(uMin));
+          float hands = min(seg(p, -hd * 0.15, hd * 0.78) - 0.075, seg(p, -md * 0.2, md * 1.12) - 0.05);
+          float ink = max(ticks, 1.0 - smoothstep(-aa, aa, hands));
+          ink = max(ink, 1.0 - smoothstep(0.1 - aa, 0.1 + aa, r));
+          col = mix(col, uInk * 0.6, ink * face);
+        } else {
+          // The shield: a plain heater shape, muted maroon with a gold border and one gold band (not the crest).
+          vec2 q = p / vec2(${(SHIELD.w / 2).toFixed(2)}, ${(SHIELD.h / 2).toFixed(2)});
+          float top = q.y - 1.0;
+          float sides = abs(q.x) - 1.0;
+          float bottom = length(vec2(q.x, max(0.0 - q.y, 0.0) * 0.9 + (q.y < 0.0 ? 0.0 : 0.0))) - 1.0;
+          float lower = q.y < 0.0 ? length(vec2(q.x * 1.0, q.y)) - 1.0 + 0.0 : -1.0;
+          float d = max(max(top, sides), lower);
+          if (d > 0.02) discard;
+          float edge = smoothstep(-0.14, -0.1, d);
+          float band = 1.0 - smoothstep(0.07, 0.1, abs(q.y - 0.32));
+          vec3 maroon = vec3(0.34, 0.06, 0.1);
+          vec3 gold = vec3(0.62, 0.47, 0.18);
+          col = mix(maroon, gold, max(edge, band));
+          col = mix(uInk * 1.4, col, 0.25 + 0.75 * uShield) * (0.45 + 0.55 * uOn);
+        }
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const faces = new Mesh(faceGeo, faceMat);
+  faces.frustumCulled = false;
+  root.add(faces);
+
+  // ── The structures' mesh. ──
+  const mainGeo = geo.geometry();
+  const mainMat = withCampus(withEdges(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }), { fill: 0.22, rim: 0.55, wire: 0.4 }), warm);
+  mainMat.uniforms.uDraw!.value = mainMat.uniforms.uScan!.value = mainMat.uniforms.uBuild!.value = 1e5;
+  mainMat.uniforms.uSoft!.value = 3;
+  mainMat.uniforms.uNoiseAmp!.value = 3;
+  const mainMesh = new Mesh(mainGeo, mainMat);
+  mainMesh.frustumCulled = false;
+  root.add(mainMesh);
+  const rowLit = mainMat.uniforms.uRowLit!.value as number[];
+
+  // ── Light pools (lamps, the canopy, the lobbies, the sign's ground light): the material's uPool and the city's paint. ──
+  const pools: [Vector3, number][] = [];
+  lampPts.forEach((c) => pools.push([c.clone().setY(c.y + 1.2), 5.2]));
+  pools.push([door.clone().addScaledVector(fN, 3).setY(PY + 1.5), 7]);
+  pools.push([door.clone().addScaledVector(fN, 6).setY(PY + 0.5), 5]);
+  pools.push([signC.clone().addScaledVector(sN, 1.4).setY(signC.y + 1.6), 3.2]);
+  pools.push([P(La + 3, tName, G0 + 1.5), 6]);
+  const poolU = mainMat.uniforms.uPool!.value as Vector4[];
+  pools.slice(0, POOLS).forEach(([p, r], i) => poolU[i]!.set(p.x, p.y, p.z, r));
+  mainMat.uniforms.uPoolN!.value = Math.min(POOLS, pools.length);
+
+  // ── The wet road (George Street's, george-night.ts): the service road by the sign, the lamps in it. ──
+  const night = createNight({ shared, root, g, street: ROAD_PTS, walls: [], doors: [], centre: wv(MEMORIAL.walk[0]![0], 0, MEMORIAL.walk[0]![1]), reach: 70, warm, half: 3.8 });
+
+  // ── Glow: lamp heads (a hot core and a halo), the canopy's downlights, the sign's ground light. Late layer. ──
+  const glowPts: { p: Vector3; c: number; size: number; core: number }[] = [
+    ...heads.map((p) => ({ p, c: 0.5, size: 0.5, core: 1 })),
+    ...heads.map((p) => ({ p: p.clone().setY(p.y - 0.3), c: 0.06, size: 4.5, core: 0 })),
+    ...[-4, 0, 4].map((s) => ({ p: door.clone().addScaledVector(fDir, s).addScaledVector(fN, 3.2).setY(PY + CAN.y - 0.1), c: 0.45, size: 0.4, core: 1 })),
+    { p: door.clone().addScaledVector(fN, 4).setY(PY + 2.4), c: 0.07, size: 9, core: 0 },
+    { p: signC.clone().addScaledVector(sN, 1.2).setY(signC.y + 0.25), c: 0.3, size: 0.3, core: 1 },
+  ];
+  const glowGeo = new BufferGeometry();
+  glowGeo.setAttribute('position', new BufferAttribute(new Float32Array(glowPts.flatMap((q) => [q.p.x, q.p.y, q.p.z])), 3));
+  glowGeo.setAttribute('aCol', new BufferAttribute(new Float32Array(glowPts.flatMap((q) => [warm.r * q.c, warm.g * q.c, warm.b * q.c])), 3));
+  glowGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(glowPts.map((q) => q.size)), 1));
+  glowGeo.setAttribute('aCore', new BufferAttribute(new Float32Array(glowPts.map((q) => q.core)), 1));
+  const glowMat = new ShaderMaterial({
+    uniforms: { uPx: { value: 1 }, uH: { value: 800 }, uOn: { value: 0 } },
+    vertexShader: /* glsl */ `
+      attribute vec3 aCol;
+      attribute float aSize, aCore;
+      uniform float uPx, uH, uOn;
+      varying vec3 vCol;
+      varying float vCore;
+      void main() {
+        vCol = aCol * uOn;
+        vCore = aCore;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float px = aSize * projectionMatrix[1][1] * uH * 0.5 / max(1.0, -mv.z);
+        gl_PointSize = clamp(px, (aCore > 0.5 ? 3.0 : 1.0) * uPx, 0.45 * uH);
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uAccent;
-      varying vec2 vUv;
-      varying float vOn;
+      varying vec3 vCol;
+      varying float vCore;
       void main() {
-        float r = length(vUv * 2.0 - 1.0);
-        float w = fwidth(r) * 1.2;
-        float glow = exp(-r * r * 5.0) * 0.55;
-        float ring = (1.0 - smoothstep(0.0, w * 1.5, abs(r - 0.55))) * 0.6;
-        float a = (glow + ring) * vOn * step(r, 1.0);
-        if (a <= 0.003) discard;
-        gl_FragColor = vec4(uAccent * a, 1.0);
+        vec2 q = gl_PointCoord * 2.0 - 1.0;
+        float r = dot(q, q);
+        if (r > 1.0) discard;
+        float a = vCore > 0.5 ? exp(-r * 26.0) * 1.3 + exp(-r * 4.5) * 0.22 : exp(-r * 3.2) * (1.0 - r);
+        gl_FragColor = vec4(vCol * a, 1.0);
       }`,
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    side: DoubleSide,
     toneMapped: false,
   });
-  const pools = late(new Mesh(pGeo, pMat));
-  pools.frustumCulled = false;
-  pools.renderOrder = 9;
-  root.add(pools);
-  const poolOn = pMat.uniforms.uPool!.value as number[];
+  const glow = late(new Points(glowGeo, glowMat));
+  glow.frustumCulled = false;
+  glow.renderOrder = 11;
+  root.add(glow);
 
-  // ── Tags: per marker, the date (over its brackets) and the title (under them). ──
-  const LABELS = [...marks.map((m) => m.date), ...marks.map((m) => m.label)];
-  const tags = new TagLayer(shared, 2 * M, LABELS);
-  for (const m of tags.meshes) root.add(m);
-
-  // ── Picks: the markers and the line open the chapter. ──
-  const PICK_OFF = 31;
-  const pickMat = new MeshBasicMaterial({ visible: false });
-  const pickGeo = new BoxGeometry(1, 1, 1);
-  const picks = markers.map((m, k) => {
-    const p = new Mesh(pickGeo, pickMat);
-    p.position.copy(m).setY((m.y + feet[k]!.y) / 2);
-    p.scale.set(14, m.y - feet[k]!.y + 10, 14);
-    root.add(p);
-    return p;
+  // ── Snow falling: flakes in a box round the camera, wrapped (late layer, additive, tiny). ──
+  const NS = SNOW.n[phone ? 1 : 0];
+  const snowGeo = new BufferGeometry();
+  {
+    const p = new Float32Array(NS * 3);
+    const seed = new Float32Array(NS);
+    for (let i = 0; i < NS; i++) {
+      p[i * 3] = h01(i, 1) * SNOW.box[0];
+      p[i * 3 + 1] = h01(i, 2) * SNOW.box[1];
+      p[i * 3 + 2] = h01(i, 3) * SNOW.box[2];
+      seed[i] = h01(i, 4);
+    }
+    snowGeo.setAttribute('position', new BufferAttribute(p, 3));
+    snowGeo.setAttribute('aSeed', new BufferAttribute(seed, 1));
+  }
+  const snowMat = new ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uCam: { value: new Vector3() }, uPx: { value: 1 }, uH: { value: 800 }, uOn: { value: 0 }, uWire: shared.uWire },
+    vertexShader: /* glsl */ `
+      attribute float aSeed;
+      uniform float uTime, uPx, uH;
+      uniform vec3 uCam;
+      varying float vA;
+      void main() {
+        vec3 box = vec3(${SNOW.box.map((x) => x.toFixed(1)).join(', ')});
+        float fall = 0.7 + 0.5 * aSeed;
+        vec3 p = position + vec3(sin(uTime * 0.4 + aSeed * 30.0) * 0.6 + uTime * 0.25, -uTime * fall, cos(uTime * 0.33 + aSeed * 17.0) * 0.5);
+        p = mod(p - uCam + box * 0.5, box) - box * 0.5 + uCam;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float d = max(0.5, -mv.z);
+        vA = smoothstep(0.6, 2.5, d) * (1.0 - smoothstep(10.0, 18.0, d));
+        gl_PointSize = clamp(0.045 * projectionMatrix[1][1] * uH * 0.5 / d, 1.0 * uPx, 4.0 * uPx);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOn;
+      uniform vec3 uWire;
+      varying float vA;
+      void main() {
+        vec2 q = gl_PointCoord * 2.0 - 1.0;
+        float r = dot(q, q);
+        if (r > 1.0) discard;
+        gl_FragColor = vec4(mix(uWire, vec3(0.9), 0.5) * 0.32 * vA * uOn * (1.0 - r), 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    toneMapped: false,
   });
+  const snow = late(new Points(snowGeo, snowMat));
+  snow.frustumCulled = false;
+  snow.renderOrder = 13;
+  root.add(snow);
+
+  // ── Life: students walking both ways on the walk and the paths (some with backpacks), groups talking on the plaza and
+  // at the University Centre's door, people at the picnic tables. Dim, unlit; capped on phones. ──
+  const nW = LIFE.walkers[phone ? 1 : 0];
+  const nS = LIFE.standing[phone ? 1 : 0];
+  const nT = LIFE.seated[phone ? 1 : 0];
+  const FIGS = nW + nS + nT;
+  const figs = createFigures(shared, FIGS, { edge: 0.32, rim: 0.3 });
+  root.add(figs.fill, figs.edges);
+  /** The ground a figure stands on: the deck, the steps, or the terrain. */
+  const stand = (x: number, z: number) => {
+    if (onPlaza(x, z)) return PY;
+    const along = (x - sFoot.x) * stairDir.x + (z - sFoot.z) * stairDir.z;
+    const across = Math.abs((x - sFoot.x) * stairSide.x + (z - sFoot.z) * stairSide.z);
+    if (across < STAIR_W / 2 && along > 0 && along < stairRun) return footY + Math.ceil((along / stairRun) * RISERS) * ((PY - footY) / RISERS);
+    return g(x, z);
+  };
+  interface Route {
+    pts: Vector3[];
+    cum: number[];
+    L: number;
+  }
+  const routeOf = (pts: Vector3[]): Route => {
+    const cum = [0];
+    for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1]! + pts[k]!.distanceTo(pts[k - 1]!));
+    return { pts, cum, L: cum.at(-1)! };
+  };
+  const at = (r: Route, d: number, out: Vector3, dir: Vector3) => {
+    const x = MathUtils.clamp(d, 0, r.L);
+    let k = 1;
+    while (k < r.cum.length - 1 && r.cum[k]! < x) k++;
+    const a = r.pts[k - 1]!;
+    const b = r.pts[k]!;
+    out.copy(a).lerp(b, (x - r.cum[k - 1]!) / Math.max(1e-6, r.cum[k]! - r.cum[k - 1]!));
+    dir.copy(b).sub(a).setY(0).normalize();
+  };
+  // Routes: the walk itself (people pass the camera both ways), across the plaza, round the library's corner.
+  const walkRoute = routeOf(MEMORIAL.walk.map((p) => wv(p[0], 0, p[1])));
+  const plazaRoutes = [
+    [
+      [-6, 5],
+      [6, -8],
+      [16, -19],
+      [26, -26],
+    ],
+    [
+      [36, 4],
+      [22, -5],
+      [8, -14],
+      [-3, -22],
+    ],
+    [
+      [42, -40],
+      [30, -30],
+      [12, -4],
+      [8, 2],
+    ],
+  ].map((r) => routeOf(r.map(([x, z]) => wv(x!, 0, z!))));
+  const pathRoutes = pathLines.slice(1).filter((l) => l.length >= 2).slice(0, 6).map(routeOf);
+  const routes = [walkRoute, walkRoute, ...plazaRoutes, ...pathRoutes];
+  const walkers = Array.from({ length: nW }, (_, i) => ({
+    r: routes[i % routes.length]!,
+    s0: h01(i, 11),
+    speed: 1.15 + 0.4 * h01(i, 12),
+    dir: h01(i, 13) < 0.5 ? 1 : -1,
+    lane: (h01(i, 14) - 0.5) * 1.4,
+    pack: h01(i, 15) < 0.55 ? 1 : 0,
+    size: 0.92 + 0.14 * h01(i, 16),
+  }));
+  // Groups standing: on the plaza (near the tables and the tower), at the University Centre's door.
+  const groupAt = [wv(12, 0, -2), wv(28, 0, -20), wv(-2, 0, -12), door.clone().addScaledVector(fN, 4.2).addScaledVector(fDir, -4), door.clone().addScaledVector(fN, 3.6).addScaledVector(fDir, 4.5)];
+  const standing: { p: Vector3; yaw: number; phase: number; pack: number }[] = [];
+  for (let i = 0; standing.length < nS; i++) {
+    const c = groupAt[i % groupAt.length]!;
+    const k = standing.length;
+    const a = h01(k, 21) * Math.PI * 2;
+    const p = c.clone().add(new Vector3(Math.cos(a) * 0.85, 0, Math.sin(a) * 0.85));
+    p.y = stand(p.x, p.z);
+    standing.push({ p, yaw: Math.atan2(c.x - p.x, c.z - p.z) + (h01(k, 22) - 0.5) * 0.6, phase: h01(k, 23) * 6, pack: h01(k, 24) < 0.4 ? 1 : 0 });
+  }
+  const seated: { p: Vector3; yaw: number }[] = [];
+  for (let i = 0; seated.length < nT && i < tables.length * 2; i++) {
+    const c = tables[(i * 3) % tables.length]!;
+    const yaw = h01((i * 3) % tables.length, 3) * Math.PI;
+    const ux = new Vector3(Math.cos(yaw), 0, Math.sin(yaw));
+    const uz = new Vector3(-ux.z, 0, ux.x);
+    const s = i % 2 ? 1 : -1;
+    const p = c.clone().addScaledVector(uz, s * 0.72).addScaledVector(ux, (h01(i, 31) - 0.5) * 1.0).setY(PY - 0.42);
+    seated.push({ p, yaw: Math.atan2(-uz.x * s, -uz.z * s) });
+  }
 
   // ── State. ──
-  const beats = createBeats({ name: 'memorial', cues: CUES, minS: MIN_S, rush: 'rise', finale: 0.9 });
-  const st = { staged: false, recede: 0 };
+  const keep = new Set<number>();
+  for (const r of data.buildings) {
+    const x = r[3]! / 10;
+    const z = r[4]! / 10;
+    if (Math.hypot(x - T0.x, z - T0.z) < KEEP) keep.add(r[0]!);
+  }
+  const hidden = new Set<number>([MEMORIAL.libraryCity]);
+  const st = { staged: false, on: 0, switchAt: 0 };
+  const look = new Vector3();
   const v = new Vector3();
-  const phone = () => Math.min(innerWidth, innerHeight) < 700;
+  const dir = new Vector3();
+  const cam3 = new Vector3();
+  const tgt3 = new Vector3();
+  const lit = new Map<number, number>();
+  const nearIds = data.buildings.filter((r) => keep.has(r[0]!) && !hidden.has(r[0]!)).map((r) => r[0]!);
 
-  /** The line's head (0..1 along it) at phase p: on to marker k over the first DRAW of beat k. */
-  const headAt = (p: number) => {
-    if (p <= 0) return 0;
-    const k = Math.min(BEATS - 1, Math.floor(p));
-    const s = p - k;
-    const from = k === 0 ? 0 : tOf(k - 1);
-    return MathUtils.lerp(from, tOf(k), ease(s / DRAW));
-  };
-  /** Where the action is along the line (m from its centre): the head while it travels, then the marker it reached. */
-  const actionAlong = (p: number) => {
-    if (p >= BEATS) return dAt(M - 1);
-    const k = Math.floor(p);
-    const s = p - k;
-    if (k === 0) return dAt(0);
-    return MathUtils.lerp(dAt(k - 1), dAt(k), ease(s / DRAW));
-  };
-  /** Each marker's state at phase p (0..BEATS); reduced motion: all on. */
-  const markAt = (k: number, p: number, reduced: boolean) => {
-    if (reduced) return { on: 1, drop: 1, pool: 1, tag: true };
-    const s = p - k;
-    return { on: ease(smooth(LIGHT[0], LIGHT[1], s)), drop: ease(smooth(DROP[0], DROP[1], s)), pool: ease(smooth(POOL[0], POOL[1], s)), tag: s >= LIGHT[0] };
-  };
-
-  // On screen, the campus's state is asserted every frame (dark windows); off, it is undone once.
+  // On screen, the campus's state is asserted every frame (whatever another stop or a jump left in the shared layer);
+  // off, it is undone once.
   const stage = (on: boolean) => {
     if (!on && !st.staged) return;
     st.staged = on;
-    if (on) layer.setWindows(() => true, { lit: 0, gain: 0 });
-    else layer.setWindows(() => true, baseLights);
+    if (on) {
+      layer.setFlags((id) => keep.has(id), { recede: false });
+      layer.setFlags((id) => hidden.has(id), { hidden: true });
+      layer.setWindows((id) => id === MEMORIAL.osm.universityCentre, { lit: 0.55, gain: 0.55 });
+      for (const [id, l] of lit) layer.setWindows((x) => x === id, { lit: l, gain: 0.42 });
+    } else {
+      layer.setFlags(() => true, { recede: true });
+      layer.setFlags((id) => hidden.has(id), { hidden: false });
+      layer.setWindows(() => true, baseLights);
+    }
   };
 
-  /** The camera's offset along the line from the action, as the fitted centred keys put it. */
-  let offset: { aspect: number; d: number } | null = null;
-  const offsetFor = (f: Parameters<Landmark['update']>[0]) => {
-    const aspect = (f.camera as PerspectiveCamera).aspect;
-    if (!offset || offset.aspect !== aspect) {
-      const s = ctx.shotAt(f.entry.dwellStart + MEM_CLEAR, aspect < 0.9);
-      offset = { aspect, d: alongOf(s.pos) - dAt(0) };
-    }
-    return offset.d;
+  // ── The walk (first person): route.ts MEM_PACE, eye level over the ground, the steps and the deck. ──
+  const sTopM = (() => {
+    let c = 0;
+    for (let k = 1; k <= MEMORIAL.at.top; k++) c += Math.hypot(MEMORIAL.walk[k]![0] - MEMORIAL.walk[k - 1]![0], MEMORIAL.walk[k]![1] - MEMORIAL.walk[k - 1]![1]);
+    return c;
+  })();
+  const sFootM = sTopM - Math.hypot(top[0] - foot[0], top[1] - foot[1]) - Math.hypot(MEMORIAL.walk[MEMORIAL.at.top - 1]![0] - foot[0], MEMORIAL.walk[MEMORIAL.at.top - 1]![1] - foot[1]) + Math.hypot(top[0] - MEMORIAL.walk[MEMORIAL.at.top - 1]![0], top[1] - MEMORIAL.walk[MEMORIAL.at.top - 1]![1]);
+  /** The walk's ground (m above the sea) at arc length s: the terrain, then up the steps, then the deck. */
+  const groundAtS = (s: number, x: number, z: number) => {
+    if (s >= sTopM) return PY;
+    if (s > sFootM) return MathUtils.lerp(footY, PY, (s - sFootM) / (sTopM - sFootM));
+    return g(x, z);
   };
+  /** The walk's eye at s (corners rounded: an average along it). */
+  const eyeAt = (s: number, out: Vector3) => {
+    out.set(0, 0, 0);
+    const n = 5;
+    for (let i = 0; i < n; i++) {
+      const [x, z] = memWalkAt(s + (i - 2) * 0.9);
+      out.x += x;
+      out.z += z;
+    }
+    out.x = T0.x + out.x / n;
+    out.z = T0.z + out.z / n;
+    out.y = groundAtS(s, out.x, out.z) + MEMORIAL.eye;
+    return out;
+  };
+  const towerAim = wv(0, PY + 19, 0);
+  const doorAim = door.clone().setY(PY + 3.4);
+  let arrive: { aspect: number; pos: Vector3; target: Vector3 } | null = null;
+  const pickOff = 31;
+  const pickMat = new MeshBasicMaterial({ visible: false });
+  const pickGeo = new BoxGeometry(1, 1, 1);
+  const picks = [
+    { c: TC.clone().setY(PY + S.h / 2), w: S.w, h: S.h, d: S.d },
+    { c: P(La / 2, Lb / 2, (G0 + TOP) / 2), w: La * 0.8, h: TOP - G0, d: Lb * 0.8 },
+  ].map(({ c, w, h, d }) => {
+    const m = new Mesh(pickGeo, pickMat);
+    m.position.copy(c);
+    m.scale.set(w, h, d);
+    root.add(m);
+    return m;
+  });
 
   return {
     root,
@@ -505,179 +1300,175 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
     camera(f, cam) {
       const e = f.entry;
       if (f.u < e.dwellStart || f.u > e.end) return;
-      // The camera waits for what shows (beats.ts): while a beat is still playing behind scroll, the route's camera where
-      // scroll would show it; the rise (from `rise`) only once the last beat has played.
-      const u = beats.cameraU(f);
-      if (u < f.u - 1e-3) {
-        const held = ctx.shotAt(u, (f.camera as PerspectiveCamera).aspect < 0.9);
-        cam.pos.copy(held.pos);
-        cam.target.copy(held.target);
-        cam.fov = held.fov;
-      }
-      // Reduced motion: once the teaser has gone, the whole line at once (the wide view the end rises to).
-      if (f.reduced) {
-        if (f.u >= e.dwellStart + MEM_CLEAR) {
-          const wide = ctx.shotAt(e.end - 0.01, (f.camera as PerspectiveCamera).aspect < 0.9);
-          cam.pos.copy(wide.pos);
-          cam.target.copy(wide.target);
-          cam.fov = wide.fov;
+      const vh = f.u - e.dwellStart;
+      const pc = f.camera as PerspectiveCamera;
+      // Held on the sign under the teaser: the route's spline (a slow drift on). Then the walk, blending in from there.
+      if (vh >= MEM_CLEAR) {
+        if (!arrive || arrive.aspect !== pc.aspect) {
+          const A = ctx.shotAt(e.dwellStart + MEM_CLEAR, pc.aspect < 0.9);
+          arrive = { aspect: pc.aspect, pos: A.pos.clone(), target: A.target.clone() };
         }
-        return;
+        const s = memWalkS(vh);
+        const s0 = memWalkS(MEM_CLEAR);
+        eyeAt(s, cam3);
+        // The fitted arrival's offset from the walk fades over its first 14 m.
+        eyeAt(s0, v);
+        const off = arrive.pos.clone().sub(v);
+        cam3.addScaledVector(off, 1 - smooth(s0, s0 + 14, s));
+        // Looking on along the walk, 9 m ahead; up at the tower from the foot of the steps; at the door at the end.
+        eyeAt(Math.min(s + 9, MEM_WALK_LENGTH), tgt3);
+        if (s + 9 > MEM_WALK_LENGTH) tgt3.lerp(doorAim, 1);
+        const up = smooth(152, 168, vh) * (1 - smooth(182, 198, vh));
+        tgt3.lerp(towerAim, up * 0.32);
+        tgt3.lerp(doorAim, smooth(240, 262, vh));
+        const k = smooth(MEM_CLEAR, MEM_CLEAR + 22, vh);
+        const from = arrive.target.clone().sub(arrive.pos).add(cam3);
+        tgt3.lerp(from, 1 - k);
+        // Into the end move's first key over the last few vh (the spline takes over after the dwell).
+        const out = smooth(262, 270, vh);
+        cam.pos.copy(cam3).lerp(cam.pos, out);
+        cam.target.copy(tgt3).lerp(cam.target, out);
+        look.copy(cam.target);
+        // A slight natural sway and a step's bob while walking (never along the view).
+        if (!f.reduced) {
+          const fwd = cam.target.clone().sub(cam.pos).setY(0).normalize();
+          const right = new Vector3(-fwd.z, 0, fwd.x);
+          const t = f.time;
+          const walking = smooth(MEM_CLEAR, MEM_CLEAR + 8, vh) * (1 - out);
+          cam.pos.addScaledVector(right, SWAY.side * Math.sin(t * 0.6) * walking);
+          cam.pos.y += (SWAY.up * Math.sin(t * 0.45 + 1) + SWAY.bob * Math.sin((s / (STEP * 2)) * Math.PI * 2)) * walking;
+          cam.target.addScaledVector(right, SWAY.look * Math.sin(t * 0.5 + 0.5) * walking);
+        }
       }
-      // Side-on tracking (as the port's lane): from MEM_CLEAR the fitted keys centre each marker at its beat; between
-      // them the camera follows the action itself along the line (the head, then the marker it lit), so the active marker
-      // stays centred. The action never goes back, so neither does the camera. Eases out from `rise` into the wide view.
-      const from = e.dwellStart + MEM_CLEAR;
-      if (u < from) return;
-      const w = 1 - smooth(beats.cue(f, 'rise'), e.end, u);
-      const want = actionAlong(beats.scrollPhase(f, u)) + offsetFor(f);
-      const d = (want - alongOf(cam.pos)) * w;
-      cam.pos.addScaledVector(axis, d);
-      cam.target.addScaledVector(axis, d);
     },
     update(f) {
       const e = f.entry;
-      city.frame(f, centre, 3);
+      city.frame(f, TC, 3);
       const span = e.dwellStart - e.start;
-      // On screen from the approach's second half (the campus comes up ahead) until the end has carried the camera off.
-      const near = f.u >= e.start + span * 0.4 && f.u < e.end + 140;
+      // On screen from the approach's second half (the campus comes up ahead) through the end marker.
+      const near = f.u >= e.start + span * 0.4 && f.u < e.end + 400;
       stage(near);
-      st.recede = smooth(e.start + span * 0.4, e.dwellStart - 10, f.u) * (1 - smooth(e.end + 60, e.end + 140, f.u));
+      st.on = smooth(e.start + span * 0.4, e.dwellStart - 20, f.u);
       const rc = layer.material.uniforms.uRecede as { value: number };
-      rc.value = Math.max(rc.value, RECEDE * st.recede);
+      rc.value = Math.max(rc.value, RECEDE * st.on);
+      (layer.material.uniforms.uKeepDim as { value: number }).value = KEEP_DIM * st.on;
       if (f.u >= e.start && f.u < e.end) layer.material.uniforms.uNear!.value = 0;
+      // The ground at night: the terrain's wire thins to a fine trace round the campus.
+      ctx.terrain.land.uniforms.uLineWidth!.value = MathUtils.lerp(LAND_WIRE, LAND_WIRE_NIGHT, st.on * (1 - smooth(e.end + 120, e.end + 220, f.u)));
       root.visible = near;
-
-      const bs = beats.update(f);
+      if (!near) return;
       const motion = !f.reduced;
-      const arrived = f.u >= e.dwellStart - 1;
-      const p = !motion ? (arrived ? BEATS : 0) : f.u < e.dwellStart ? 0 : bs.p;
-      const fade = bs.fade;
-      // With its chapter open, the scene shows the whole timeline the panel lists (as reduced motion does).
-      const panel = journey.dialog?.kind === 'chapter' && journey.dialog.entry === e.entry.id;
-      const reducedAll = (!motion && arrived) || panel;
-
-      // The line: drawn to its head; a faint ghost of its path from the arrival on (the teaser's frame reads).
-      const ghost = 0.08 * smooth(e.dwellStart - 40, e.dwellStart, f.u);
-      const head = reducedAll ? tOf(M - 1) : headAt(p);
-      const s0 = stripSt[0]!;
-      s0.set(head, near ? fade : 0, phone() ? 2.2 : 2.6, ghost);
-      // Past the last marker (ongoing): the line runs on to its end, fading, its dashes flowing outward.
-      const last = marks[M - 1]!.ongoing;
-      tail.x = tOf(M - 1);
-      tail.w = tOf(0);
-      tail.y = last ? (reducedAll ? 1 : ease(smooth(BEATS - 1 + POOL[0], BEATS, p))) : 0;
-      tail.z = motion ? 1 : 0;
-      for (let k = 0; k < M; k++) {
-        const s = markAt(k, p, reducedAll);
-        stripSt[k + 1]!.set(s.drop, near ? fade * (s.drop > 0 ? 0.7 : 0) : 0, 1.2, 0);
-        mOn[k] = near ? s.on * fade : 0;
-        // The active beat's marker a little brighter.
-        mAct[k] = motion && p < BEATS && Math.floor(p) === k ? 1 : 0;
-        poolOn[k] = near ? s.pool * fade : 0;
-      }
-      mGeo.attributes.aOn!.needsUpdate = true;
-      mGeo.attributes.aAct!.needsUpdate = true;
-      ribMat.uniforms.uPx!.value = mMat.uniforms.uPx!.value = f.pixelRatio;
-      ribMat.uniforms.uTime!.value = mMat.uniforms.uTime!.value = f.time;
-      mMat.uniforms.uMotion!.value = motion ? 1 : 0;
-
-      // ── Tags: the active beat's labels full accent; a beat done at DONE; in the wide end view (and reduced motion)
-      // every label at DIAGRAM, the ongoing one (the present) accent at full strength. ──
+      const time = f.time;
       const cam = f.camera as PerspectiveCamera;
-      cam.updateMatrixWorld();
       const res = shared.uResolution.value;
-      const frozen = !motion;
-      // The final state's labels: reduced motion, or the chapter open.
-      const final = frozen || panel;
-      const show = near && fade > 0.5 && f.u >= e.dwellStart - 5;
-      const sc = phone() ? 0.8 : 1;
-      const end = final ? 1 : smooth(BEATS - 0.1, BEATS, p);
-      for (let k = 0; k < M; k++) {
-        const s = markAt(k, p, reducedAll);
-        if (!show || !s.tag) {
-          tags.set(k, null);
-          tags.set(M + k, null);
+      mainMat.uniforms.uNight!.value = st.on;
+      mainMat.uniforms.uCTime!.value = motion ? time : 0;
+      for (let k = 0; k < TERRACE.rows; k++) rowLit[k] = ROW_LIT;
+      signMat.uniforms.uLight!.value = 0.25 + 0.75 * st.on;
+      libTextMat.uniforms.uLight!.value = 0.2 + 0.6 * st.on;
+      glowMat.uniforms.uOn!.value = st.on;
+      glowMat.uniforms.uPx!.value = f.pixelRatio;
+      glowMat.uniforms.uH!.value = res.y;
+      // The clock: St. John's time (the hands still under reduced motion: set once a minute).
+      const now = new Date(Date.now());
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/St_Johns', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(now);
+      const hh = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 12;
+      const mm = Number(parts.find((p) => p.type === 'minute')?.value ?? 0) + (motion ? now.getSeconds() / 60 : 0);
+      faceMat.uniforms.uMin!.value = (mm / 60) * Math.PI * 2;
+      faceMat.uniforms.uHour!.value = ((hh + mm / 60) / 12) * Math.PI * 2;
+      faceMat.uniforms.uOn!.value = 0.35 + 0.65 * st.on;
+      faceMat.uniforms.uShield!.value = 0.5;
+      // Snow.
+      snowMat.uniforms.uTime!.value = motion ? time : 0;
+      (snowMat.uniforms.uCam!.value as Vector3).copy(cam.position);
+      snowMat.uniforms.uPx!.value = f.pixelRatio;
+      snowMat.uniforms.uH!.value = res.y;
+      snowMat.uniforms.uOn!.value = st.on;
+      // A few of the campus's windows switch on and off now and then.
+      if (motion && time > st.switchAt && nearIds.length) {
+        st.switchAt = time + 2.5 + 4 * Math.random();
+        const id = nearIds[Math.floor(Math.random() * nearIds.length)]!;
+        lit.set(id, lit.has(id) && lit.get(id)! > 0.2 ? 0.05 : 0.3 + 0.3 * Math.random());
+        if (lit.size > 12) lit.delete(lit.keys().next().value!);
+      }
+      // The city's kept buildings take their colour where the lamps' light lands on them.
+      const pu = layer.material.uniforms;
+      const PL = pu.uPaintL!.value as Vector4[];
+      pools.slice(0, PAINT_MAX).forEach(([p, r], i) => PL[i]!.set(p.x, p.y, p.z, r));
+      pu.uPaintN!.value = Math.min(PAINT_MAX, pools.length);
+      pu.uPaintOn!.value = st.on;
+
+      // ── Life. ──
+      let k = 0;
+      for (let i = 0; i < nW; i++, k++) {
+        const w = walkers[i]!;
+        const d = (((w.s0 * w.r.L + (motion ? time : 7) * w.speed * w.dir) % w.r.L) + w.r.L) % w.r.L;
+        at(w.r, d, v, dir);
+        if (w.dir < 0) dir.negate();
+        v.addScaledVector(new Vector3(-dir.z, 0, dir.x), w.lane);
+        v.y = stand(v.x, v.z);
+        // Nobody walks through or right beside the lens (a figure there fills the frame in black): hidden within 7 m.
+        const dc = Math.hypot(v.x - cam.position.x, v.z - cam.position.z);
+        if (dc < 7) {
+          figs.hide(k);
           continue;
         }
-        const active = !final && p < k + 1;
-        const outcome = marks[k]!.ongoing;
-        const age = final ? 9 : (p - k - LIGHT[0]) * 2;
-        const lit = active || (outcome && end > 0.5);
-        const level = active
-          ? 1 - (1 - DONE) * smooth(k + 0.88, k + 1, p) * (outcome ? 1 - end : 1)
-          : outcome
-            ? MathUtils.lerp(DONE, 1, end)
-            : MathUtils.lerp(DONE, DIAGRAM, end);
-        const m = markers[k]!;
-        const box = projectBox([v.copy(m).add(new Vector3(0, 2.2, 0)), m.clone().add(new Vector3(0, -2.2, 0)), m.clone().addScaledVector(axis, 2.2), m.clone().addScaledVector(axis, -2.2)], cam, res);
-        const date: TagState = { ...box, age, row: k, altRow: k, altAge: lit ? (final ? 9 : age) : -1, level, priority: lit ? 3 : 2, hidden: box.behind, group: k + 1, scale: sc };
-        tags.set(k, date);
-        tags.set(M + k, { ...tags.below(box, f.pixelRatio), age, row: M + k, altRow: M + k, altAge: lit ? (final ? 9 : age) : -1, level, priority: lit ? 3 : 2, hidden: box.behind, bracket: false, group: k + 1, scale: sc });
+        figs.place(k, v, Math.atan2(dir.x, dir.z), motion ? (d / STEP) * Math.PI * w.dir : 0, w.size, 0, 0, w.pack);
       }
-      tags.end(f.dt, f.pixelRatio, frozen);
-      for (const pk of picks) pk.layers.set(f.active && f.u >= e.dwellStart - 5 ? 0 : PICK_OFF);
+      for (let i = 0; i < nS; i++, k++) {
+        const s = standing[i]!;
+        figs.place(k, s.p, s.yaw + (motion ? Math.sin(time * 0.4 + s.phase) * 0.15 : 0), motion ? time * 0.9 + s.phase : 0, 0.95, 0, 0.6, s.pack);
+      }
+      for (let i = 0; i < nT; i++, k++) {
+        const s = seated[i]!;
+        figs.place(k, s.p, s.yaw, 0, 0.95, 0, 0.7, 0);
+      }
+      figs.commit(FIGS, true);
 
-      // ?debug: the active marker on screen and fitCheck's centring rule (from MEM_CLEAR until `rise`); what stands
-      // between the camera and the line (journey.__mem.blocked()).
+      // ── The wet road's reflections: the road's lamps, the sign's light. ──
+      const refl: NightLight[] = [];
+      heads.forEach((h) => {
+        if (Math.hypot(h.x - T0.x - 90, h.z - T0.z - 45) < 60) refl.push({ p: h, r: warm.r * 0.6, g: warm.g * 0.6, b: warm.b * 0.6 });
+      });
+      refl.push({ p: signC.clone().addScaledVector(sN, 0.3).setY(signC.y + SIGN.y + SIGN.h / 2), r: 0.22, g: 0.04, b: 0.06 });
+      night.update({ camera: cam, res, pixelRatio: f.pixelRatio, visible: near }, { time, motion, on: st.on, breath: 0.5, phase: 0, sender: { level: 0, pulse: 0 }, receiver: { level: 0, pulse: 0 } }, refl, []);
+
+      for (const pk of picks) pk.layers.set(f.active && f.u >= e.dwellStart - 5 ? 0 : pickOff);
+
+      // ?debug: what the walk looks at (fitCheck: in frame, clear of the teaser), the eye's height, the life.
       if (journey.traceShot && f.active) {
-        const ph = motion ? p : Math.min(BEATS - 0.01, beats.scrollPhase(f));
-        const act = v.copy(centre).addScaledVector(axis, actionAlong(ph)).setY(lineY);
-        const ap = projectBox([act], cam, res);
-        const at = { x: ap.cx / res.x, y: 1 - ap.cy / res.y };
         const inDwell = f.u >= e.dwellStart && f.u <= e.end;
-        const required = motion && f.u >= e.dwellStart + MEM_CLEAR && f.u < beats.cue(f, 'rise');
+        const vh = f.u - e.dwellStart;
+        const s = memWalkS(vh);
+        const aim = vh < MEM_CLEAR ? signC.clone().setY(signC.y + SIGN.y + SIGN.h / 2) : look;
+        cam.updateMatrixWorld();
+        const pp = projectBox([aim], cam, res);
+        const sx = pp.cx / res.x;
+        const sy = 1 - pp.cy / res.y;
         const av = journey.avoid;
-        const px = at.x * innerWidth;
-        const py = at.y * innerHeight;
+        const px = sx * innerWidth;
+        const py = sy * innerHeight;
         const under = !!av && px > av.x0 && px < av.x1 && py > av.y0 && py < av.y1;
-        const centred = Math.abs(at.x - 0.5) <= 0.06 && Math.abs(at.y - 0.5) <= 0.12;
-        const inFrame = at.x > 0.05 && at.x < 0.95 && at.y > 0.05 && at.y < 0.95;
-        (journey as unknown as { __action: unknown }).__action = () =>
-          inDwell ? { x: +at.x.toFixed(3), y: +at.y.toFixed(3), required, ok: required ? centred : inFrame && !under } : null;
-        const camPos = cam.position.clone();
+        const inFrame = sx > 0.03 && sx < 0.97 && sy > 0.03 && sy < 0.97 && !pp.behind;
+        (journey as unknown as { __action: unknown }).__action = () => (inDwell ? { x: +sx.toFixed(3), y: +sy.toFixed(3), required: false, ok: inFrame && !under } : null);
         (journey as unknown as { __mem: unknown }).__mem = {
-          p,
-          scroll: beats.scrollPhase(f),
-          loop: bs.loop,
-          camU: beats.st.cam,
-          tags: tags.boxes,
-          edge: tags.edgeHidden.map((i) => LABELS[i]),
-          teaser: tags.teaserHidden.map((i) => LABELS[i]),
-          lost: tags.overlapHidden,
-          line: { y: +lineY.toFixed(1), overRoof: +clearRoof.toFixed(1), overGround: +clearGround.toFixed(1), highest: worstId },
-          open: open.map((d) => +d.toFixed(1)),
-          /** Buildings standing between the camera and the line, its markers or their drop points (OSM ids). */
-          blocked: () => {
-            // The line, the markers, their drop-lines and the pools' rims.
-            const rims = feet.flatMap((f) => [0, 1, 2, 3].map((i) => f.clone().add(new Vector3(Math.cos(i * 1.571) * POOL_R * 0.8, 0.3, Math.sin(i * 1.571) * POOL_R * 0.8))));
-            const drops = markers.map((m, k) => m.clone().lerp(feet[k]!, 0.5));
-            const pts = [...markers, ...feet, ...rims, ...drops, ...Array.from({ length: 9 }, (_, i) => P0.clone().lerp(P1, i / 8))];
-            const hit = new Set<number>();
-            // (Only what is in frame.)
-            const seen = (q: Vector3) => {
-              const n = q.clone().project(cam);
-              return n.z < 1 && Math.abs(n.x) <= 1 && Math.abs(n.y) <= 1;
-            };
-            for (const q of pts.filter(seen))
-              for (let i = 1; i < 64; i++) {
-                const s = camPos.clone().lerp(q, i / 64);
-                for (const b of blds) {
-                  if (s.x < b.box[0] || s.x > b.box[2] || s.z < b.box[1] || s.z > b.box[3] || s.y > b.top) continue;
-                  if (inside(b.ring, s.x, s.z)) hit.add(b.id);
-                }
-              }
-            return [...hit];
-          },
+          s: +s.toFixed(2),
+          eye: +(cam.position.y - (vh >= MEM_CLEAR ? groundAtS(s, cam.position.x, cam.position.z) : g(cam.position.x, cam.position.z))).toFixed(2),
+          life: { walkers: nW, standing: nS, seated: nT, snow: NS },
+          triangles: mainGeo.attributes.position!.count / 3,
+          clock: [hh, Math.floor(mm)],
         };
       }
     },
     dispose() {
       stage(false);
-      for (const m of [ribbons, markerPts, pools]) unlate(m);
-      tags.dispose();
-      for (const x of [ribGeo, mGeo, pGeo, pickGeo]) x.dispose();
-      for (const m of [ribMat, mMat, pMat, pickMat]) m.dispose();
+      for (const m of [glow, snow]) unlate(m);
+      night.dispose();
+      figs.dispose();
+      for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, signMesh.geometry, libName.geometry]) x.dispose();
+      for (const m of [mainMat, faceMat, glowMat, snowMat, pickMat, signMat, libTextMat]) m.dispose();
+      signTex.dispose();
+      libTex.dispose();
     },
   };
 }

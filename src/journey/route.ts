@@ -186,6 +186,12 @@ export interface Stop extends EntryBase {
    * for the next stop), and the approach alone for the distance rule.
    */
   track?: readonly [number, number];
+  /**
+   * A dwell walked along a path (Memorial University, first person): its polyline [x, z], metres from the anchor.
+   * journey.traceShot() then checks the dwell's camera only ever moves on along it (its position along the path never
+   * falls), and the approach alone for the distance rule.
+   */
+  walk?: readonly (readonly [number, number])[];
 }
 
 /**
@@ -405,7 +411,8 @@ const HARBOUR_FIT_PHONE: Fit = {
 
 const JELLYBEAN_ROW: Place = { lat: 47.56739, lon: -52.70448, source: 'OSM node 11118258222 (Jelly Bean Row)' };
 const GEORGE_STREET: Place = { lat: 47.561369, lon: -52.711050, source: 'OSM way 154420813 (George Street): the crossing, on its straight stretch' };
-const MEMORIAL_PLACE: Place = { lat: 47.57336, lon: -52.73376, source: 'OSM way 843545518 (Memorial University, St. John’s campus)' };
+/** Memorial University (OSM way 843545518): the walk starts on the service road by its turning circle (OSM way 651855426), 90.5 m east and 50.5 m south of Memorial Tower (OSM node 2048250898). */
+const MEMORIAL_PLACE: Place = { lat: 47.5719388, lon: -52.7335559, source: 'OSM way 651855426 (a service road on Memorial University’s St. John’s campus, OSM way 843545518), by Memorial Tower (OSM node 2048250898)' };
 
 /**
  * Jellybean Row (stop 4, landmarks/jellybean-row.ts). The houses restyled as row houses: OSM buildings within 90 m of
@@ -615,78 +622,177 @@ export const GS_CLEAR = 40;
 const GS_YAW = 14;
 
 /**
- * Memorial University (stop 5, landmarks/memorial.ts): one timeline line drawn across the St. John's campus (OSM way
- * 843545518, the anchor), south-west to north-east through its core, `y` metres above the anchor's ground: 20 m over
- * the highest roof within `corridor` metres of it (memorial.ts checks it against the OSM buildings and the terrain, and
- * throws if any comes nearer), so no building hides it. Four markers, equally spaced (the dates on the labels carry the
- * real timing), each with a drop-line to open ground: every drop point is more than 25 m from any building footprint
- * (memorial.ts checks it), so no marker stands on a building and nothing claims where anything happened.
- * `centre` and the ends are metres from the anchor; `axis` runs from the first marker to the last.
+ * Memorial University (stop 5, landmarks/memorial.ts): a first-person walk through the St. John's campus at night,
+ * from the road by the entrance sign, along the Queen Elizabeth II Library's stepped side, up the steps onto the tower
+ * plaza, through the arch at Memorial Tower's base, to the University Centre's lit entrance.
+ *
+ * The places, from OpenStreetMap and the reference photographs (screenshots/references/memorial/, not in the repo):
+ *  - the Queen Elizabeth II Library, OSM relation 9072451: a near-square footprint about 70 m a side, its corners
+ *    pointing north, east, south and west. Its north-west and north-east sides are the stepped terraces; the
+ *    south-east (the main entrance, OSM entrance node 2179708631) and south-west sides are brick over a concrete base;
+ *  - Memorial Tower, OSM node 2048250898 (tagged "Veteran's Memorial Tower"): the slab on the plaza;
+ *  - the tower plaza, OSM way 1158839929 (Veteran's Memorial Court), raised over the parking lots round it;
+ *  - the University Centre, OSM way 649770927, its plaza entrance OSM node 6097155588.
+ * The walk follows real footways where OSM has them (ways 242268132, 211253735, 209828198, 209828192, the steps
+ * 1158839932) and the line through the arch to the University Centre's door. The entrance sign is illustrative: the
+ * real signs stand at the campus's road entrances, not at this turning circle; it greets the walk where it starts.
+ *
+ * Frame: "tower" metres, x east and z south of the tower node (the route's own frame, shifted), heights in metres
+ * above the sea. memRel() turns them into metres from the anchor (the walk's start).
  */
+/** The walk's start (the anchor), tower metres: on the service road at its turning circle (OSM way 651855426). */
+const MEM_START = [90.5, 50.5] as const;
+/** A tower-frame point as a shot coordinate: metres from the anchor, the height above the sea. */
+const memRel = (x: number, sea: number, z: number): Vec3 => [x - MEM_START[0], { sea }, z - MEM_START[1]];
 export const MEMORIAL = {
-  centre: [-20, -20] as const,
-  axis: [0.642788, -0.766044] as const,
-  /** Between markers (m); the line runs `ends` spacings either side of its centre (the markers at ±0.5 and ±1.5). */
-  spacing: 90,
-  ends: 2,
-  y: 46,
-  corridor: 12,
-  /** Every marker's drop point keeps at least this far from any building (m). */
-  open: 25,
-  markers: 4,
+  osm: { library: 9072451, tower: 2048250898, universityCentre: 649770927, plaza: 1158839929, ucEntrance: 6097155588 },
+  /** The tower node, metres from the anchor (x, z). */
+  tower: [-MEM_START[0], -MEM_START[1]] as const,
+  /** The library in the campus city data (relations are stored with their id negated): hidden, the stop draws it. */
+  libraryCity: -9072451,
+  /** The library's footprint corners (OSM relation 9072451's outer ring), tower metres. */
+  library: { n: [23.2, 25.3], e: [67.9, 78.4], s: [14.1, 124.0], w: [-30.8, 71.3] },
+  /** The plaza (OSM way 1158839929's outline), tower metres, and its deck's height (m above the sea). */
+  plaza: [
+    [26.4, -51.6], [28.5, -53.4], [31.6, -55.0], [33.9, -55.8], [36.4, -55.6], [39.6, -54.2], [42.6, -51.5], [44.4, -48.8], [44.9, -46.8],
+    [45.4, -42.4], [45.7, -38.3], [45.8, -32.6], [44.6, -28.7], [44.7, -22.6], [40.5, -19.0], [41.6, -18.1], [37.4, -13.9], [35.7, -15.1],
+    [29.0, -9.7], [31.1, -7.6], [32.0, -6.1], [33.5, -3.6], [34.2, 0.1], [35.6, 3.1], [37.9, 5.8], [36.8, 6.9], [35.4, 8.3], [34.7, 7.4],
+    [26.3, -2.4], [24.7, -2.7], [23.2, -3.7], [20.3, -6.2], [9.1, 3.3], [8.1, 4.1], [7.1, 3.2], [4.8, 5.1], [2.1, 7.3], [-0.2, 8.1],
+    [-3.0, 7.9], [-5.5, 7.1], [-7.1, 5.5], [-8.3, 4.0], [-9.3, 1.9], [-9.3, -0.8], [-8.7, -3.6], [-6.8, -6.2], [-2.9, -9.6], [-8.9, -17.5],
+    [2.5, -27.8], [4.1, -29.3], [7.9, -25.2], [9.3, -26.4], [10.0, -25.9], [11.3, -25.1], [12.7, -24.7], [14.8, -24.9], [15.7, -25.3],
+    [16.3, -24.7], [17.0, -23.9], [18.5, -23.5], [20.0, -23.3], [21.6, -23.5], [22.8, -24.1], [26.8, -27.9], [31.2, -32.0], [32.9, -33.8],
+    [33.2, -35.3], [32.6, -37.6], [31.3, -39.3], [32.0, -40.3], [32.7, -41.6], [32.7, -42.9], [32.3, -44.4], [31.2, -46.3], [29.7, -47.9],
+    [27.1, -50.8],
+  ] as readonly (readonly [number, number])[],
+  plazaY: 63.2,
+  /** The tower: its slab (m across the arch's axis, along it), its height over the plaza, the arch (width, height). */
+  slab: { w: 7.2, d: 4.2, h: 30, archW: 3.4, archH: 5.6 },
+  /** The arch's axis (unit, tower frame): walked from the south-west to the north-east, the University Centre's door ahead. */
+  arch: [0.644, -0.765] as const,
+  /** The University Centre's plaza entrance (OSM node 6097155588) and the stretch of facade it is on, tower metres. */
+  ucDoor: [23.9, -30.9] as const,
+  ucFacade: [
+    [18.9, -26.2],
+    [28.7, -35.4],
+  ] as const,
+  /** The entrance sign (illustrative), tower metres, and the way its face looks (towards the walk's start). */
+  sign: { at: [82.6, 42.0], face: [0.68, 0.73] } as const,
+  /** Lamp posts, tower metres: OSM street_lamp 8439120711 on the plaza, the rest placed along the walk (as photographed). */
+  lamps: [
+    [8.8, -8.1], [-3.5, -13], [16, -30], [28, -12], [-11.5, 10.5], [-3, 11],
+    [30, 33], [48, 50], [62, 62.5], [76, 70], [88, 59], [96.5, 41], [100, 30],
+    [12, 24.5], [-9, 23],
+  ] as readonly (readonly [number, number])[],
+  /** Picnic tables and benches on the plaza (OSM bench nodes 2199963071, 2199963079, 2481589810, 2481589820, 2481589830,
+   * 2481589835, 2481589824, 2481589839, 2199963094), tower metres. */
+  benches: [[10.4, -3.2], [14.7, -6.7], [16.3, 3.5], [20.6, -0.3], [-3.1, -15.8], [1.0, -19.7], [37.6, -15.8], [40.0, -17.3], [43.5, -24.9]] as readonly (readonly [number, number])[],
+  /** Bicycle stands (OSM nodes 2481589846, 2481589828), tower metres. */
+  bikes: [[22.3, -20.3], [42.7, -22.7]] as readonly (readonly [number, number])[],
+  /**
+   * The walk, tower metres [x, z, the ground's height above the sea (NRCan HRDEM, sampled when it was chosen; the
+   * steps and the plaza are the stop's own)]: the road by the sign; footway 242268132 to the library's east corner;
+   * footway 211253735 along its north-east side (the terraces on the left); round its north corner and west on
+   * footway 209828198; north up the steps (OSM 1158839932, a straight flight here) onto the plaza; north-east through
+   * the arch; across the plaza to the University Centre's door.
+   */
+  walk: [
+    [90.5, 50.5, 63.4], [86.5, 53.6, 63.3], [80.5, 59.2, 63.3], [74.5, 65.2, 63.3], [70.6, 67.6, 63.3], [66, 64.5, 63.1],
+    [57.3, 56.2, 62.8], [46.2, 42.7, 61.4], [34, 30.5, 61.5], [24.5, 20.6, 61.9], [18.5, 18.6, 61.5], [11, 20.3, 60.6],
+    [4, 21.2, 59.7], [-2.5, 20.6, 59.7], [-6.6, 18.8, 59.7], [-7.3, 16.3, 59.8], [-7.0, 12.3, 61.4], [-6.7, 8.2, 63.2],
+    [-5.2, 5.9, 63.2], [-3.2, 3.8, 63.2], [0, 0, 63.2], [3.2, -3.8, 63.2], [7.5, -8.5, 63.2], [12.5, -12, 63.2], [16, -13.4, 63.2],
+    [19, -14, 63.2],
+  ] as readonly (readonly [number, number, number])[],
+  /** Walk vertices: the library's north corner, the foot and top of the steps, the arch, the end. */
+  at: { corner: 9, foot: 15, top: 17, arch: 20, end: 25 },
+  /** Eye level over the ground (m). */
+  eye: 1.7,
 } as const;
-/** Marker k (0..3) on the line, or any fraction of a spacing (k − 1.5 spacings from the centre), at height y. */
-export const memorialAt = (k: number, y: number = MEMORIAL.y): Vec3 => {
-  const d = (k - (MEMORIAL.markers - 1) / 2) * MEMORIAL.spacing;
-  return [MEMORIAL.centre[0] + MEMORIAL.axis[0] * d, y, MEMORIAL.centre[1] + MEMORIAL.axis[1] * d];
+/** The walk's arc length (m, horizontal) at each vertex. */
+const MEM_CUM = MEMORIAL.walk.reduce<number[]>((c, p, i, w) => (c.push(i ? c[i - 1]! + Math.hypot(p[0] - w[i - 1]![0], p[1] - w[i - 1]![1]) : 0), c), []);
+export const MEM_WALK_LENGTH = MEM_CUM.at(-1)!;
+const memS = (k: keyof typeof MEMORIAL.at) => MEM_CUM[MEMORIAL.at[k]]!;
+/** The walk at arc length s (m): tower metres [x, z, ground height above the sea]. */
+export function memWalkAt(s: number): [number, number, number] {
+  const d = Math.min(MEM_WALK_LENGTH, Math.max(0, s));
+  let k = 1;
+  while (k < MEM_CUM.length - 1 && MEM_CUM[k]! < d) k++;
+  const a = MEMORIAL.walk[k - 1]!;
+  const b = MEMORIAL.walk[k]!;
+  const t = (d - MEM_CUM[k - 1]!) / Math.max(1e-6, MEM_CUM[k]! - MEM_CUM[k - 1]!);
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+/** Where the walk is (m along it) at each dwell vh: a slow start under the teaser, a pause at the foot of the steps, slow up them. */
+export const MEM_PACE: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [40, 1.2],
+  [128, memS('corner')],
+  [168, memS('foot') - 1],
+  [180, memS('foot') + 0.3],
+  [206, memS('top') + 0.4],
+  [230, memS('arch')],
+  [262, memS('end') - 0.2],
+  [270, memS('end')],
+];
+/** The walk's arc length at a dwell vh: a monotone cubic through MEM_PACE (never back, no stop between keys). */
+export function memWalkS(vh: number): number {
+  const P = MEM_PACE;
+  if (vh <= P[0]![0]) return P[0]![1];
+  if (vh >= P.at(-1)![0]) return P.at(-1)![1];
+  const n = P.length;
+  const d = P.slice(1).map((p, i) => (p[1] - P[i]![1]) / (p[0] - P[i]![0]));
+  const m = P.map((_, i) => (i === 0 ? d[0]! : i === n - 1 ? d[n - 2]! : d[i - 1]! * d[i]! <= 0 ? 0 : (2 * d[i - 1]! * d[i]!) / (d[i - 1]! + d[i]!)));
+  let i = 0;
+  while (P[i + 1]![0] < vh) i++;
+  const [x0, y0] = P[i]!;
+  const [x1, y1] = P[i + 1]!;
+  const h = x1 - x0;
+  const t = (vh - x0) / h;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * m[i]! + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * m[i + 1]!;
+}
+/** The dwell's key at vh (the landmark's rig walks it exactly; these keep the route's spline close): eye level, looking on. */
+const memWalkKey = (vh: number): Shot => {
+  const s = memWalkS(vh);
+  const [x, z, y] = memWalkAt(s);
+  const [tx, tz, ty] = memWalkAt(s + 9);
+  const end = s + 9 > MEM_WALK_LENGTH;
+  const [ex, ez] = MEMORIAL.ucDoor;
+  return { at: vh, pos: memRel(x, y + MEMORIAL.eye, z), target: end ? memRel(ex, MEMORIAL.plazaY + 3, ez) : memRel(tx, ty + MEMORIAL.eye, tz), fov: 50, mobile: { fov: 56 } };
 };
-/** Square-on to the line from the south-east (the side the approach comes in from): it runs left to right on screen. */
-const MEM_LOOK = [MEMORIAL.axis[1], -MEMORIAL.axis[0]] as const;
-/**
- * A tracking key's subject: the line `half` metres either side of marker k, from its ground (its height below the
- * marker) to as far over it, so the fitted frame's centre is the marker itself.
- */
-const memAround = (k: number, half: number): Vec3[] =>
-  [k - half / MEMORIAL.spacing, k + half / MEMORIAL.spacing].flatMap((kk) => [0, 2 * MEMORIAL.y].map((y) => memorialAt(kk, y)));
-const MEM_PITCH = -24;
-const MEM_PITCH_PHONE = -32;
-export const MEM_FOV = 30;
-/** From this far into the dwell the teaser has gone: the keys centre the active marker, and fitCheck() requires it. */
-export const MEM_CLEAR = 60;
-const MEM_AREA = { clear: [1 / 3, 0.3, 2 / 3, 0.7], right: [0, 0.25, 0.92, 0.75] } as const;
-const MEM_AREA_PHONE = { clear: [0.05, 1 / 3, 0.95, 2 / 3], below: [0.05, 0, 0.95, 1] } as const;
-const memTrack = (k: number, region: Fit['region'], back = 0): Fit => ({
-  subject: memAround(k, 40),
-  look: MEM_LOOK,
-  pitch: MEM_PITCH,
-  region,
-  area: region === 'right' ? MEM_AREA.right : MEM_AREA.clear,
-  back,
+/** From this far into the dwell the teaser has gone (the walk begins). */
+export const MEM_CLEAR = 40;
+/** The arrival: the sign right of the teaser (below it on phones), Memorial Tower over the campus beyond, at eye level. */
+const MEM_SIGN_SUBJECT: Vec3[] = (() => {
+  const [x, z] = MEMORIAL.sign.at;
+  const [fx, fz] = MEMORIAL.sign.face;
+  const ax = -fz;
+  const az = fx;
+  return [-2.3, 2.3].flatMap((s) => [64.2, 67].map((y) => memRel(x + ax * s, y, z + az * s)));
+})();
+const memArrival = (phone: boolean): Fit => ({
+  // (Phones: the sign alone below the teaser, at eye level; the tower stands over it, under the teaser's text.)
+  subject: phone ? MEM_SIGN_SUBJECT : [...MEM_SIGN_SUBJECT, memRel(0, MEMORIAL.plazaY + MEMORIAL.slab.h, 0), memRel(0, MEMORIAL.plazaY, 0)],
+  look: [-MEM_START[0], -MEM_START[1] + 14],
+  pitch: phone ? -7 : 4,
+  region: phone ? 'below' : 'right',
+  pad: [24, 24, 24, 24],
+  prefer: memRel(MEM_START[0], 63.8 + MEMORIAL.eye, MEM_START[1]),
+  reach: { from: memRel(MEMORIAL.sign.at[0], 63.4, MEMORIAL.sign.at[1]), min: 14, max: 24 },
 });
-const memTrackPhone = (k: number, region: Fit['region'], back = 0): Fit => ({
-  subject: memAround(k, 26),
-  look: MEM_LOOK,
-  pitch: MEM_PITCH_PHONE,
-  region,
-  area: region === 'below' ? MEM_AREA_PHONE.below : MEM_AREA_PHONE.clear,
-  back,
+/** The chapter panel: the tower and the library's stepped corner from the plaza's north-east (reference photo 08's view). */
+const MEM_PANEL = (phone: boolean): Fit => ({
+  subject: [
+    ...[-4, 4].flatMap((d) => [MEMORIAL.plazaY, MEMORIAL.plazaY + MEMORIAL.slab.h].map((y) => memRel(d * 0.77, y, d * 0.64))),
+    memRel(MEMORIAL.library.n[0], 87, MEMORIAL.library.n[1]),
+    memRel(MEMORIAL.library.n[0] - 20, 70, MEMORIAL.library.n[1] + 18),
+  ],
+  look: [-0.647, 0.762],
+  pitch: phone ? 12 : 8,
+  region: 'panel',
+  pad: [40, 30, 30, 30],
+  prefer: memRel(34, 66, -40),
 });
-/** The whole line with its four drop points and the room over it for the labels. */
-const MEM_WHOLE: Vec3[] = [-0.5, MEMORIAL.markers - 0.5].flatMap((k) => [0, MEMORIAL.y + 16].map((y) => memorialAt(k, y)));
-/** The look turned `deg` degrees from square-on back along the line (towards its start): the camera stands past its end. */
-const memRiseLook = (deg: number) => {
-  const t = (deg * Math.PI) / 180;
-  const [nx, nz] = MEM_LOOK;
-  return [nx * Math.cos(t) - MEMORIAL.axis[0] * Math.sin(t), nz * Math.cos(t) - MEMORIAL.axis[1] * Math.sin(t)] as const;
-};
-const MEM_RISE: Fit = { subject: MEM_WHOLE, look: memRiseLook(6), pitch: -32, region: 'clear', pad: [56, 30, 40, 30] };
-/**
- * Phones: high over the south-east side, turned back along the line and looking steeply down, so the line runs
- * diagonally up the portrait frame. (Not from its far end: the tallest building it crosses, OSM 649770927, would stand
- * in front of the first marker's pool.)
- */
-const MEM_RISE_PHONE: Fit = { subject: MEM_WHOLE, look: memRiseLook(60), pitch: -56, region: 'clear', pad: [56, 30, 40, 30] };
-const MEM_PANEL = (phone: boolean): Fit => ({ subject: MEM_WHOLE, look: MEM_LOOK, pitch: phone ? -34 : -24, region: 'panel', pad: [40, 24, 24, 24] });
 
 export const ROUTE: Entry[] = [
   {
@@ -1072,52 +1178,55 @@ export const ROUTE: Entry[] = [
     content: { kind: 'experience', ids: ['cair-memorial', 'bsc-memorial', 'aws-solutions-architect'] },
     status: 'built',
     landmark: 'memorial',
-    track: MEMORIAL.axis,
-    detail: 'normal',
-    // From George Street's crossing: up off the street at eye level, turning from south-south-west through the west to
-    // north-west, and on over the city's west end to the campus, coming in from the south-east, square-on to the line
-    // at its first marker. Its distance to the anchor never increases (traceShot).
+    walk: MEMORIAL.walk.map(([x, z]) => [x - MEM_START[0], z - MEM_START[1]] as const),
+    // Eye level on the paths: the finest terrain round the walk.
+    detail: 'close',
+    // From George Street's crossing: up off the street, turning north-west over the city's west end, then down over
+    // the campus's east side onto the service road at eye level, by the entrance sign. Its distance to the anchor never
+    // increases (traceShot).
     approach: {
       length: 180,
       shots: [
         // Rising out of the street (the camera still over it), already turned north-west.
-        { at: 26, pos: [1690, 34, 1268], target: [1500, 20, 1080], fov: 40, mobile: { pos: [1690, 40, 1268], fov: 46 } },
-        { at: 80, pos: [1150, 140, 880], target: [0, 20, 0], fov: 40, mobile: { pos: [1150, 160, 880], fov: 46 } },
-        { at: 140, pos: [430, 120, 420], target: [-60, 30, 40], fov: 36, mobile: { pos: [440, 150, 430], fov: 40 } },
-        // Arrival: square-on to the line at its first marker, right of the teaser (below it on phones).
-        { at: 180, fit: memTrack(0, 'right', 10), fov: MEM_FOV, mobile: { fit: memTrackPhone(-0.16, 'below', 18), fov: MEM_FOV } },
+        { at: 26, pos: [1674, 34, 1110], target: [1484, 20, 922], fov: 40, mobile: { pos: [1674, 40, 1110], fov: 46 } },
+        { at: 80, pos: [1130, 150, 720], target: memRel(0, 70, 0), fov: 40, mobile: { pos: [1130, 170, 720], fov: 46 } },
+        { at: 130, pos: [620, 110, 330], target: memRel(0, 70, 0), fov: 38, mobile: { pos: [620, 130, 330], fov: 44 } },
+        // Down over the open ground south-east of the road, the tower ahead.
+        { at: 158, pos: [210, 40, 120], target: memRel(10, 66, 10), fov: 38, mobile: { pos: [210, 48, 120], fov: 44 } },
+        { at: 171, pos: [48, 6, 30], target: memRel(20, 66, 20), fov: 38, mobile: { pos: [48, 7, 30], fov: 44 } },
+        // Arrival: on the road at eye level, the sign right of the teaser (below it on phones), the tower beyond.
+        { at: 180, fit: memArrival(false), fov: 38, mobile: { fit: memArrival(true), fov: 40 } },
       ],
-      // The fog thickens over the campus a little: the terrain's wire and the outer blocks sink back from the line.
+      // Night over the campus: the fog thins to the distance only.
       fog: [
         [0, 0.0016],
         [50, 0.0003],
-        [180, 0.0009],
+        [180, 0.0006],
       ],
-      clearance: 10,
+      clearance: 1.7,
     },
     dwell: {
-      length: 240,
-      // Side-on tracking along the line, left to right only: one fitted key per beat on its marker (centred once the
-      // teaser has gone), held on CAIR through \`done\` to \`rise\`; then up and wide to the whole line.
+      length: 270,
+      // The walk (landmarks/memorial.ts walks it at eye level, exactly, from MEM_PACE; these keys follow it). Held on
+      // the sign under the teaser, a slow drift forward; then on along the walk.
       shots: [
-        { at: MEM_CLEAR, fit: memTrack(0, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(0, 'clear'), fov: MEM_FOV } },
-        { at: 98, fit: memTrack(1, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(1, 'clear'), fov: MEM_FOV } },
-        { at: 148, fit: memTrack(2, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(2, 'clear'), fov: MEM_FOV } },
-        { at: 190, fit: memTrack(3, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(3, 'clear'), fov: MEM_FOV } },
-        { at: 212, fit: memTrack(3.01, 'clear'), fov: MEM_FOV, mobile: { fit: memTrackPhone(3.01, 'clear'), fov: MEM_FOV } },
-        { at: 240, fit: MEM_RISE, fov: 34, mobile: { fit: MEM_RISE_PHONE, fov: 32 } },
+        { at: MEM_CLEAR, from: { key: 'prev', along: 1.2 }, fov: 38, mobile: { from: { key: 'prev', along: 1.2 }, fov: 40 } },
+        ...[70, 100, 128, 150, 168, 180, 194, 206, 218, 230, 246, 262, 270].map(memWalkKey),
       ],
-      fog: [[240, 0.0009]],
-      marks: { teaser: { at: 0, hold: 50 } },
-      // The timeline's beats (landmarks/memorial.ts): each from its cue to the next (\`done\` closes the last), with a
-      // real-time minimum; \`rise\` starts the end move (held until the last beat has played).
-      cues: { bsc: 20, complete: 72, aws: 122, cair: 170, done: 205, rise: 212 },
-      clearance: 10,
+      fog: [
+        [0, 0.0006],
+        [270, 0.0006],
+      ],
+      marks: { teaser: { at: 0, hold: 26 } },
+      // Named points of the walk (memorial.ts): the walk starts; the library's corner; the foot of the steps (the pause
+      // looking up at the tower); the top; the arch; the University Centre's door. Step 2's beats hang on these.
+      cues: { walk: MEM_CLEAR, corner: 128, foot: 168, top: 206, arch: 230, door: 262 },
+      clearance: 1.2,
     },
     land: 0,
     panel: {
-      desktop: { fit: MEM_PANEL(false), fov: 34 },
-      mobile: { fit: MEM_PANEL(true), fov: 38 },
+      desktop: { fit: MEM_PANEL(false), fov: 44 },
+      mobile: { fit: MEM_PANEL(true), fov: 50 },
     },
   },
   {
@@ -1140,8 +1249,8 @@ export const ROUTE: Entry[] = [
 ];
 
 /**
- * Temporary end (J4b, until the night sky): up off the campus from the line's wide view, turning east and lifting the
- * view to the sky over the city (the night sky is next).
+ * Temporary end (J4b, until the night sky): on from the constellation, up and turning east, the view lifting to the
+ * sky over the city (the night sky is next).
  */
 export const END: End = {
   kind: 'end',
@@ -1151,17 +1260,20 @@ export const END: End = {
   approach: {
     length: 120,
     shots: [
-      { at: 70, pos: [330, 220, -40], target: [1400, 330, 260], fov: 44, mobile: { pos: [330, 240, -40], fov: 52 } },
-      { at: 120, pos: [360, 260, -30], target: [1500, 420, 300], fov: 44, mobile: { pos: [360, 280, -30], fov: 52 } },
+      // From the University Centre's door: the view lifts off the canopy into the sky, rising back over the plaza
+      // (towards the walk's start, so the distance to the anchor only falls), and turns east over the city (the night sky is next).
+      { at: 34, pos: memRel(22, 70, -12), target: memRel(18, 140, -30), fov: 50, mobile: { fov: 56 } },
+      { at: 80, pos: memRel(30, 110, -2), target: [1000, 560, 470], fov: 46, mobile: { fov: 52 } },
+      { at: 120, pos: memRel(38, 140, 6), target: [1300, 700, 420], fov: 44, mobile: { fov: 52 } },
     ],
     fog: [
-      [0, 0.0009],
+      [0, 0.0006],
       [120, 0.00022],
     ],
   },
   hold: {
     length: 100,
-    shots: [{ at: 100, pos: [372, 268, -26], target: [1500, 430, 300], fov: 44, mobile: { pos: [372, 288, -26], fov: 52 } }],
+    shots: [{ at: 100, pos: memRel(40, 144, 8), target: [1300, 712, 420], fov: 44, mobile: { fov: 52 } }],
     marks: { end: { at: 100, hold: 200 } },
   },
 };

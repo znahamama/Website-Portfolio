@@ -30,7 +30,7 @@ const STOPS = {
   port: { d: 330, wait: 16000 },
   'jellybean-row': { d: 300, wait: 16000 },
   'george-street': { d: 64, wait: 15000 },
-  'memorial-university': { d: 236, wait: 16000 },
+  'memorial-university': { d: 250, wait: 16000 },
 };
 const list = only ? only.split(',') : Object.keys(STOPS);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] });

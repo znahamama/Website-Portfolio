@@ -34,6 +34,10 @@ export interface CityData {
   tanks: number[][];
   /** [id, closed 1|0, width dm, x0, z0, …] */
   piers: number[][];
+  /** The campus's outdoor walkways: [id, kind (0 footway, 1 path, 2 pedestrian, 3 steps), x0, z0, …] (dm). */
+  paths?: number[][];
+  /** The campus's building entrances: [id, x, z] (dm). */
+  entrances?: number[][];
 }
 
 const loads = new Map<string, Promise<CityData>>();

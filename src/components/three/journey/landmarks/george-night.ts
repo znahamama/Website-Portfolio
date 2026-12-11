@@ -82,8 +82,13 @@ export function createNight(o: {
   centre: Vector3;
   reach: number;
   warm: Color;
+  /** The road's half-width (m); default George Street's. */
+  half?: number;
 }) {
   const { shared, root, g, street } = o;
+  const HALF = o.half ?? ROAD.half;
+  // (A street without doors, Memorial's service road: two far-away stand-ins keep the shader's arrays full, unlit.)
+  const doorsU = o.doors.length ? o.doors.map((d) => d.p.clone().addScaledVector(d.out, 0.8)) : [new Vector3(0, -1e4, 0), new Vector3(0, -1e4, 0)];
   const red = new Color(0.62, 0.09, 0.12);
   const teal = new Color(0.06, 0.5, 0.48);
   const warm = o.warm;
@@ -125,7 +130,7 @@ export function createNight(o: {
     for (let x = x0; x < x1; x += C)
       for (let z = z0; z < z1; z += C) {
         const n = onStreet(x + C / 2, z + C / 2);
-        if (n.d > ROAD.half + ROAD.edge + C || Math.abs(n.s - sMid) > o.reach + 10) continue;
+        if (n.d > HALF + ROAD.edge + C || Math.abs(n.s - sMid) > o.reach + 10) continue;
         // (Counter-clockwise seen from above: the face looks up.)
         const q = [
           [x, z],
@@ -162,7 +167,7 @@ export function createNight(o: {
       uRefS: { value: refP.map(() => new Vector3()) },
       uRefC: { value: refA },
       uRefN: { value: 0 },
-      uDoors: { value: o.doors.map((d) => d.p.clone().addScaledVector(d.out, 0.8)) },
+      uDoors: { value: doorsU },
       uRing: { value: [0, 0] },
       uRingR: { value: 0 },
     },
@@ -201,7 +206,7 @@ export function createNight(o: {
           if (dd < d) { d = dd; best = acc + t * L; }
           acc += L;
         }
-        float mask = 1.0 - smoothstep(${(ROAD.half - ROAD.edge).toFixed(2)}, ${ROAD.half.toFixed(2)}, d);
+        float mask = 1.0 - smoothstep(${(HALF - ROAD.edge).toFixed(2)}, ${HALF.toFixed(2)}, d);
         mask *= 1.0 - smoothstep(uReach * 0.75, uReach, abs(best - uMid));
         if (mask <= 0.001) discard;
         mask *= uOn;

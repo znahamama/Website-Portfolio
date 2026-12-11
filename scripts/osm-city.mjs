@@ -6,6 +6,10 @@
  *
  *   node scripts/osm-city.mjs [--region downtown|campus] [--from file.json]
  *
+ * The campus also gets its outdoor walkways (footway, path, pedestrian, steps: no tunnels, covered or indoor ways)
+ * and its building entrances (entrance=*): Memorial University's trail, walkers, path lights and the groups at the
+ * doors stand on them (landmarks/memorial.ts).
+ *
  * Writes public/journey/city/<region>.json. One Overpass query; --from reuses a
  * saved Overpass response (`out geom` JSON) instead of querying.
  *
@@ -33,6 +37,10 @@ const REGIONS = {
   campus: [47.5655, -52.7475, 47.5805, -52.7225],
 };
 const bbox = REGIONS[region];
+/** Regions that also carry walkways and entrances. */
+const WALKWAYS = new Set(['campus']);
+/** Walkway kinds, in the order their codes are written. */
+const WALK = ['footway', 'path', 'pedestrian', 'steps'];
 if (!bbox) throw new Error(`osm-city: unknown region ${region} (have ${Object.keys(REGIONS).join(', ')})`);
 
 const { toLocal } = await import('../src/journey/route.ts');
@@ -79,7 +87,13 @@ async function query() {
     way["building"](${b});
     relation["building"](${b});
     way["man_made"~"^(pier|quay|breakwater|storage_tank)$"](${b});
-    relation["man_made"~"^(pier|quay)$"](${b});
+    relation["man_made"~"^(pier|quay)$"](${b});${
+      WALKWAYS.has(region)
+        ? `
+    way["highway"~"^(${WALK.join('|')})$"](${b});
+    node["entrance"](${b});`
+        : ''
+    }
   );out geom;`;
   for (let attempt = 0; attempt < 6; attempt++) {
     const url = ENDPOINTS[attempt % ENDPOINTS.length];
@@ -166,9 +180,31 @@ function heightOf(t) {
 const buildings = [];
 const tanks = [];
 const piers = [];
+const paths = [];
+const entrances = [];
 const count = { height: 0, levels: 0, estimate: 0 };
 for (const e of osm.elements) {
   const t = e.tags ?? {};
+  if (e.type === 'node') {
+    if (!t.entrance || !WALKWAYS.has(region)) continue;
+    const { x, z } = toLocal(e.lat, e.lon);
+    // [osm id, x dm, z dm]
+    entrances.push([e.id, Math.round(x * 10), Math.round(z * 10)]);
+    continue;
+  }
+  if (e.type === 'way' && WALK.includes(t.highway)) {
+    if (!WALKWAYS.has(region)) continue;
+    // Outdoors only: not the tunnels, covered walkways or indoor corridors.
+    if ((t.tunnel && t.tunnel !== 'no') || t.covered === 'yes' || t.indoor || String(t.level ?? '').startsWith('-') || String(t.layer ?? '').startsWith('-')) continue;
+    const pts = [];
+    for (const p of e.geometry) {
+      const { x, z } = toLocal(p.lat, p.lon);
+      pts.push(Math.round(x * 10), Math.round(z * 10));
+    }
+    // [osm id, kind (WALK index), x0, z0, …] (open polylines, every node kept: shared nodes join the network)
+    if (pts.length >= 4) paths.push([e.id, WALK.indexOf(t.highway), ...pts]);
+    continue;
+  }
   if (t.man_made === 'storage_tank' && e.type === 'way') {
     const r = localRing(e.geometry);
     if (r.length < 6) continue;
@@ -220,6 +256,14 @@ const out = {
   tanks,
   /** [id, closed 1|0, width dm, x0, z0, …] */
   piers,
+  ...(WALKWAYS.has(region)
+    ? {
+        /** [id, kind (0 footway, 1 path, 2 pedestrian, 3 steps), x0, z0, …]: outdoor walkways, open polylines. */
+        paths,
+        /** [id, x, z]: building entrances (entrance=*). */
+        entrances,
+      }
+    : {}),
 };
 
 const dir = fileURLToPath(new URL('../public/journey/city/', import.meta.url));
@@ -227,6 +271,8 @@ mkdirSync(dir, { recursive: true });
 const json = JSON.stringify(out);
 writeFileSync(`${dir}${region}.json`, json);
 console.log(
-  `osm-city: ${region}: ${buildings.length} buildings, ${tanks.length} tanks, ${piers.length} piers/quays; ` +
+  `osm-city: ${region}: ${buildings.length} buildings, ${tanks.length} tanks, ${piers.length} piers/quays` +
+    (WALKWAYS.has(region) ? `, ${paths.length} walkways, ${entrances.length} entrances` : '') +
+    '; ' +
     `${(json.length / 1024).toFixed(0)} KB (${(gzipSync(json).length / 1024).toFixed(0)} KB gzipped). ${out.heights}`,
 );

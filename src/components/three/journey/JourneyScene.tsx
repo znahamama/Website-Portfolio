@@ -44,7 +44,7 @@ import { LatePass } from './late-pass';
 import { coreBounds, gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
 import { createCabotTower } from './landmarks/cabot-tower';
 import { ballPx, effectiveFov, flight, flightSpan, progress, rangeAt, SPLASH, trajectory } from './landmarks/shot';
-import { LANDMARKS } from './landmarks/index';
+import { LANDMARK_REGION, LANDMARKS } from './landmarks/index';
 import type { Landmark, LandmarkContext, LandmarkFrame } from './landmarks/types';
 import type { FromWorker, MeshArrays, ToWorker } from './terrain.worker';
 import { TerrainTiles, type Focus } from './tiles';
@@ -334,7 +334,17 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
   const loaded = useRef(new Map<string, Landmark | 'loading'>());
   const group = useRef<Group>(null);
   const loadAround = (index: number) => {
-    for (let i = Math.max(0, index - 1); i <= Math.min(t.entries.length - 1, index + 1); i++) {
+    const near = new Set<number>();
+    for (let i = Math.max(0, index - 1); i <= Math.min(t.entries.length - 1, index + 1); i++) near.add(i);
+    // (With any landmark of a city region, every landmark of that region: their shared layer state is the same however
+    // the reader arrived. landmarks/index.ts LANDMARK_REGION.)
+    const regionOf = (i: number) => {
+      const en = t.entries[i]!.entry;
+      return en.kind !== 'end' && en.landmark ? LANDMARK_REGION[en.landmark as keyof typeof LANDMARK_REGION] : undefined;
+    };
+    const regions = new Set([...near].map(regionOf).filter(Boolean));
+    t.entries.forEach((_, i) => regions.has(regionOf(i)) && near.add(i));
+    for (const i of [...near].sort((a, b) => Math.abs(a - index) - Math.abs(b - index))) {
       const te = t.entries[i]!;
       const id = te.entry.kind !== 'end' ? te.entry.landmark : undefined;
       if (!id || id === 'cabot-tower' || loaded.current.has(te.entry.id)) continue;
@@ -629,6 +639,33 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           // position along the track must never fall.
           const track = te.entry.kind === 'stop' ? te.entry.track : undefined;
           const axis = track && new Vector3(track[0], 0, track[1]).normalize();
+          // A walked dwell (route.ts \`walk\`): the camera's position along the path (its nearest point, searched on
+          // from the last) must never fall.
+          const walk = te.entry.kind === 'stop' ? te.entry.walk?.map(([x, z]) => [a.x + x, a.z + z] as const) : undefined;
+          let walkS = 0;
+          let walkK = 0;
+          const walkAlong = (x: number, z: number) => {
+            if (!walk) return 0;
+            let best = Infinity;
+            let at = walkS;
+            let cum = 0;
+            for (let k = 0; k + 1 < walk.length; k++) {
+              const [ax, az] = walk[k]!;
+              const [bx, bz] = walk[k + 1]!;
+              const L = Math.hypot(bx - ax, bz - az);
+              if (k >= walkK - 1 && k <= walkK + 3) {
+                const tt = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (L * L)));
+                const d = Math.hypot(x - ax - (bx - ax) * tt, z - az - (bz - az) * tt);
+                if (d < best) {
+                  best = d;
+                  at = cum + tt * L;
+                  walkK = k;
+                }
+              }
+              cum += L;
+            }
+            return at;
+          };
           let back = 0;
           let backAt: number | null = null;
           for (let i = 0; i <= n; i++) {
@@ -640,7 +677,13 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
             const clear = p.y - terrain.at(p.x, p.z);
             minClear = Math.min(minClear, clear);
             const last = samples[i - 1];
-            if (last && (!axis || uu <= te.dwellStart) && dist - last.dist > worst) {
+            const onWalk = walk && uu >= te.dwellStart ? walkAlong(p.x, p.z) : 0;
+            if (walk && uu >= te.dwellStart && last && last.u >= te.dwellStart && walkS - onWalk > back) {
+              back = walkS - onWalk;
+              backAt = uu;
+            }
+            if (walk && uu >= te.dwellStart) walkS = Math.max(walkS, onWalk);
+            if (last && (!(axis || walk) || uu <= te.dwellStart) && dist - last.dist > worst) {
               worst = dist - last.dist;
               at = uu;
             }
@@ -651,8 +694,10 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
             samples.push({ u: uu, dist, dist3: Math.hypot(p.x - a.x, p.y - a.ground, p.z - a.z), y: p.y, clear, forward: i > 0 ? p.clone().sub(prev).dot(view) : 0, along });
             prev.copy(p);
           }
-          const lane = axis ? { worstBack: back, at: backAt } : undefined;
-          return { stop, from: te.start, to: te.end, samples, worstIncrease: worst, at, lane, minClear, pass: worst <= 0.01 && back <= 0.01 };
+          const lane = axis || walk ? { worstBack: back, at: backAt } : undefined;
+          // A walk also never steps backwards against the view (the most negative step along it, m).
+          const backStep = walk ? Math.min(0, ...samples.filter((x) => x.u > te.dwellStart).map((x) => x.forward)) : 0;
+          return { stop, from: te.start, to: te.end, samples, worstIncrease: worst, at, lane, backStep, minClear, pass: worst <= 0.01 && back <= 0.01 && backStep >= -0.01 };
         }
         const span = flightSpan(t);
         const arrive = t.entries.find((e) => e.entry.id === 'harbour')!.dwellStart;
@@ -710,6 +755,15 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       desired.pos.lerp(shot.pos, e);
       desired.target.lerp(shot.target, e);
       fov = MathUtils.lerp(fov, shot.fov, e);
+    }
+    // ?debug: a fixed review pose (reference-photo comparisons): journey.__pose = { entry, pos, target, fov }, x and z in
+    // metres from that entry's anchor, y in the scene's (metres above the sea).
+    const pose = debug ? (journey as unknown as { __pose?: { entry: string; pos: number[]; target: number[]; fov: number } }).__pose : undefined;
+    const pa = pose && scene.anchors.get(pose.entry);
+    if (pose && pa) {
+      desired.pos.set(pa.x + pose.pos[0]!, pose.pos[1]!, pa.z + pose.pos[2]!);
+      desired.target.set(pa.x + pose.target[0]!, pose.target[1]!, pa.z + pose.target[2]!);
+      fov = pose.fov;
     }
     const pointer = journey.pointer;
     const pk = 1 - Math.exp(-dt * 2.2);

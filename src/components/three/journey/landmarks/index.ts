@@ -17,8 +17,22 @@ export const LANDMARKS: Record<Exclude<LandmarkId, 'cabot-tower'>, () => Promise
   'jellybean-row': () => import('./jellybean-row').then((m) => inCity(m.createJellybeanRow)),
   // George Street (a passing moment): the song stream between two of its buildings, in the same city layer.
   'george-street': () => import('./george-street').then((m) => inCity(m.createGeorgeStreet)),
-  // Memorial University: the timeline over the campus, in the campus's own city layer.
+  // Memorial University: the walk across the campus at night, in the campus's own city layer.
   memorial: () => import('./memorial').then((m) => inCity(m.createMemorial, 'campus')),
+};
+
+/**
+ * The city layer each landmark stands in. A city stop's state in the shared layer (Jellybean Row's houses hidden from
+ * the port on, a stop's cleared blockers) must not depend on whether the reader passed its stop: whenever one landmark
+ * of a region loads, every landmark of that region loads with it (JourneyScene loadAround), so a ?p= jump, the map or a
+ * scroll from far away leaves the same layer state as scrolling there from the start.
+ */
+export const LANDMARK_REGION: Partial<Record<LandmarkId, string>> = {
+  harbour: 'downtown',
+  port: 'downtown',
+  'jellybean-row': 'downtown',
+  'george-street': 'downtown',
+  memorial: 'campus',
 };
 
 /**

@@ -5,11 +5,7 @@ import {
   BufferGeometry,
   Color,
   DoubleSide,
-  EdgesGeometry,
   Group,
-  InstancedBufferAttribute,
-  InstancedBufferGeometry,
-  LineSegments,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
@@ -25,6 +21,7 @@ import { baseLights, loadCity, PAINT_MAX, windowCentre, windowSequence } from '.
 import type { SharedCity } from '../city/shared';
 import { late, unlate } from '../late-pass';
 import { createBeats } from './beats';
+import { BOB, createFigures, FIG_H, STEP } from './figures';
 import { createNight, type NightLight, type NightWall } from './george-night';
 import { projectBox, TagLayer } from './tags';
 import type { Landmark, LandmarkContext } from './types';
@@ -64,12 +61,6 @@ const WALKERS = { desktop: 12, phone: 6 } as const;
 const CROWD = { desktop: 10, phone: 5 } as const;
 /** Each walker's crossing, as a fraction of the beat: between these, by walker (so no two keep step). */
 const WALK = [0.5, 0.62] as const;
-/** One step (m): the legs' cadence follows the distance walked, so a walker never slides. */
-const STEP = 0.74;
-/** The figure's height (m), its walking bob (m) and its limbs' swing (radians). */
-const FIG_H = 1.76;
-const BOB = 0.035;
-const SWING = { leg: 0.42, arm: 0.3 } as const;
 /** A walker's light: its centre over the head (m), and its size (m across). */
 const LIGHT_UP = 0.55;
 const LIGHT = 0.38;
@@ -295,115 +286,11 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
     return out;
   };
 
-  // ── The figures: low-poly silhouettes (boxes), dark fill and fine edges, legs and arms swinging; instanced.
-  // Walkers first (NMAX), then the crowd (darker, still, bobbing to the beat, some leaning on walls). ──
-  // [centre x, y, z, size x, y, z, swing (signed, radians), pivot y]
-  const PARTS: number[][] = [
-    [-0.11, 0.44, 0, 0.17, 0.88, 0.19, SWING.leg, 0.88],
-    [0.11, 0.44, 0, 0.17, 0.88, 0.19, -SWING.leg, 0.88],
-    [0, 1.17, 0, 0.44, 0.62, 0.26, 0, 0],
-    [0, 1.62, 0.01, 0.22, 0.26, 0.24, 0, 0],
-    [-0.28, 1.14, 0, 0.1, 0.58, 0.11, -SWING.arm, 1.43],
-    [0.28, 1.14, 0, 0.1, 0.58, 0.11, SWING.arm, 1.43],
-  ];
-  const figure = (lines: boolean) => {
-    const pos: number[] = [];
-    const swing: number[] = [];
-    const pivot: number[] = [];
-    for (const [cx, cy, cz, sx, sy, sz, sw, pv] of PARTS) {
-      const box = new BoxGeometry(sx, sy, sz).translate(cx!, cy!, cz!);
-      const part = lines ? new EdgesGeometry(box) : box.toNonIndexed();
-      const a = part.getAttribute('position');
-      for (let k = 0; k < a.count; k++) {
-        pos.push(a.getX(k), a.getY(k), a.getZ(k));
-        swing.push(sw!);
-        pivot.push(pv!);
-      }
-      box.dispose();
-      part.dispose();
-    }
-    const geo = new InstancedBufferGeometry();
-    geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-    geo.setAttribute('aSwing', new BufferAttribute(new Float32Array(swing), 1));
-    geo.setAttribute('aPivot', new BufferAttribute(new Float32Array(pivot), 1));
-    return geo;
-  };
+  // ── The figures (figures.ts): walkers first (NMAX), then the crowd (darker, still, bobbing to the beat, some leaning
+  // on walls). ──
   const FIGS = NMAX + CROWD.desktop;
-  const iPos = new InstancedBufferAttribute(new Float32Array(FIGS * 3), 3);
-  const iRot = new InstancedBufferAttribute(new Float32Array(FIGS * 3), 3);
-  const iVis = new InstancedBufferAttribute(new Float32Array(FIGS), 1);
-  const iDim = new InstancedBufferAttribute(new Float32Array(FIGS), 1);
-  const fillGeo = figure(false);
-  const edgeGeo = figure(true);
-  for (const geo of [fillGeo, edgeGeo]) {
-    geo.setAttribute('iPos', iPos);
-    geo.setAttribute('iRot', iRot);
-    geo.setAttribute('iVis', iVis);
-    geo.setAttribute('iDim', iDim);
-    geo.instanceCount = 0;
-  }
-  const FIG_VERT = /* glsl */ `
-    attribute float aSwing, aPivot;
-    attribute vec3 iPos;
-    attribute vec3 iRot;
-    attribute float iVis, iDim;
-    varying vec3 vWorld;
-    varying float vDim;
-    void main() {
-      vDim = iDim;
-      vec3 p = position;
-      // Limbs swing about the hip / shoulder (forward is local +z) for a walker; the body bobs twice a stride
-      // (the crowd: once a beat, less).
-      float walk = 1.0 - step(0.01, iDim);
-      float a = sin(iRot.y) * aSwing * walk;
-      float yy = p.y - aPivot;
-      if (aSwing != 0.0) p = vec3(p.x, aPivot + yy * cos(a) - p.z * sin(a), yy * sin(a) + p.z * cos(a));
-      p.y += abs(cos(iRot.y)) * ${BOB.toFixed(3)} * mix(0.55, 1.0, walk);
-      // A lean (back against a wall): about the feet.
-      float t = iRot.z;
-      p = vec3(p.x, p.y * cos(t) - p.z * sin(t), p.y * sin(t) + p.z * cos(t));
-      float c = cos(iRot.x);
-      float s = sin(iRot.x);
-      vec3 w = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) * iVis + iPos;
-      vWorld = w;
-      gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
-    }`;
-  const fillMat = new ShaderMaterial({
-    uniforms: { uInk: shared.uInk, uWire: shared.uWire, uHaze: shared.uHaze, uLightDir: shared.uLightDir },
-    vertexShader: FIG_VERT,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uInk, uWire, uHaze, uLightDir;
-      varying vec3 vWorld;
-      varying float vDim;
-      void main() {
-        vec3 N = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-        vec3 V = normalize(cameraPosition - vWorld);
-        if (dot(N, V) < 0.0) N = -N;
-        // Dark fill, a little light on the shoulders, a fine rim against the street (the crowd: darker still).
-        vec3 col = uInk * 1.5 + uHaze * 0.06 * max(dot(N, uLightDir), 0.0);
-        col += mix(uHaze, uWire, 0.5) * 0.18 * pow(1.0 - abs(dot(N, V)), 3.0) * (1.0 - 0.6 * vDim);
-        col *= 1.0 - 0.35 * vDim;
-        gl_FragColor = vec4(col, 1.0);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const edgeMat = new ShaderMaterial({
-    uniforms: { uWire: shared.uWire },
-    vertexShader: FIG_VERT,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uWire;
-      varying float vDim;
-      void main() {
-        gl_FragColor = vec4(uWire * 0.2 * (1.0 - 0.6 * vDim), 1.0);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const fill = new Mesh(fillGeo, fillMat);
-  const edges = new LineSegments(edgeGeo, edgeMat);
-  for (const m of [fill, edges]) {
-    m.frustumCulled = false;
-    root.add(m);
-  }
+  const figs = createFigures(shared, FIGS);
+  root.add(figs.fill, figs.edges);
 
   // ── The warm light on walls: the two doorways (they breathe with their bar), the shopfronts along the street. ──
   const warm = new Color(getComputedStyle(document.documentElement).getPropertyValue('--signal-fire').trim() || '#ff7a3d').lerp(new Color(1, 0.8, 0.5), 0.55);
@@ -647,12 +534,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
     // The street and the blocks round it keep their charcoal and edges; only the city beyond recedes.
     layer.setFlags((id) => keep.has(id), { recede: !on });
   };
-  const place = (k: number, p: Vector3, yaw: number, phase: number, scale: number, tilt = 0, dim = 0) => {
-    iPos.setXYZ(k, p.x, p.y, p.z);
-    iRot.setXYZ(k, yaw, phase, tilt);
-    iVis.setX(k, scale);
-    iDim.setX(k, dim);
-  };
+  const place = figs.place;
   /** The bars' windows now (ordered: exactly `lit` of each wall's sequence). Every frame while on screen. */
   const setBars = (sLit: number, rLit: number, gs: number, gr: number) => {
     layer.setWindows((id) => id === GEORGE.sender, { lit: sLit <= 0 ? 0 : seqS[sLit - 1]!.lit, gain: gs, ordered: true });
@@ -796,12 +678,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
         }
         place(NMAX + k, c.p, c.yaw, motion ? (beat + c.phase) * Math.PI : 0, c.scale, c.tilt, 1);
       }
-      fillGeo.instanceCount = edgeGeo.instanceCount = near ? NMAX + crowd.length : 0;
+      figs.commit(NMAX + crowd.length, near);
       lgeo.setDrawRange(0, near ? shown : 0);
-      iPos.needsUpdate = iRot.needsUpdate = iVis.needsUpdate = iDim.needsUpdate = true;
       lgeo.attributes.position!.needsUpdate = true;
       lgeo.attributes.aAmp!.needsUpdate = true;
-      fill.visible = edges.visible = near;
       lights.visible = near && shown > 0;
       lightMat.uniforms.uPx!.value = f.pixelRatio;
       lightMat.uniforms.uH!.value = shared.uResolution.value.y;
@@ -919,8 +799,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
       unlate(lights);
       night.dispose();
       tags.dispose();
-      for (const x of [fillGeo, edgeGeo, quadGeo, lgeo, pickGeo]) x.dispose();
-      for (const m of [fillMat, edgeMat, quadMat, lightMat, pickMat]) m.dispose();
+      figs.dispose();
+      for (const x of [quadGeo, lgeo, pickGeo]) x.dispose();
+      for (const m of [quadMat, lightMat, pickMat]) m.dispose();
     },
   };
 }
