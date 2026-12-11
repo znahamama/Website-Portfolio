@@ -72,6 +72,8 @@ const LIB_FLOOR = 62.6;
 const ROW_LIT = 0.72;
 /** Life (desktop, phones): walkers, standing in groups, seated at the tables. */
 const LIFE = { walkers: [22, 10], standing: [16, 8], seated: [8, 4] } as const;
+/** People near the lens dissolve (m, horizontal from their feet): gone within the first, whole beyond the second. */
+const FIG_FADE = [4.5, 8] as const;
 /** Snowflakes (desktop, phones), in a box round the camera (m). */
 const SNOW = { n: [1600, 700], box: [36, 18, 36] } as const;
 /** Light pools: at most this many (the material's array). */
@@ -89,6 +91,15 @@ const SWAY = { side: 0.035, up: 0.02, look: 0.05, bob: 0.018 } as const;
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
 /** A stable 0..1 hash. */
 const h01 = (n: number, salt = 0) => ((((Math.round(n) + salt * 7919) * 2654435761) >>> 0) % 100000) / 100000;
+/** A seeded PRNG (mulberry32): a stream of independent 0..1 values, for scattering many things at once. */
+function mulberry32(a: number) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 /** Surface kinds (the shader's vMat.x). */
 const K = { concrete: 0, glass: 1, band: 2, brick: 3, tower: 4, lobby: 5, baseband: 6, canopy: 7, trim: 8, grass: 9, paving: 10, metal: 13, wood: 14, snow: 15 } as const;
@@ -1032,33 +1043,52 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     { p: door.clone().addScaledVector(fN, 4).setY(PY + 2.4), c: 0.07, size: 9, core: 0 },
     { p: signC.clone().addScaledVector(sN, 1.2).setY(signC.y + 0.25), c: 0.3, size: 0.3, core: 1 },
   ];
+  // (Camera-facing quads, not point sprites: a point is clipped whole once its centre leaves the frame, so a lamp's
+  // halo near the edge vanished at once; a quad is clipped per pixel.)
   const glowGeo = new BufferGeometry();
-  glowGeo.setAttribute('position', new BufferAttribute(new Float32Array(glowPts.flatMap((q) => [q.p.x, q.p.y, q.p.z])), 3));
-  glowGeo.setAttribute('aCol', new BufferAttribute(new Float32Array(glowPts.flatMap((q) => [warm.r * q.c, warm.g * q.c, warm.b * q.c])), 3));
-  glowGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(glowPts.map((q) => q.size)), 1));
-  glowGeo.setAttribute('aCore', new BufferAttribute(new Float32Array(glowPts.map((q) => q.core)), 1));
+  {
+    const CORNERS = [-1, -1, 1, -1, 1, 1, -1, 1];
+    const per = <T,>(f: (q: (typeof glowPts)[number]) => T[]) => glowPts.flatMap((q) => [0, 1, 2, 3].flatMap(() => f(q)));
+    glowGeo.setAttribute('position', new BufferAttribute(new Float32Array(per((q) => [q.p.x, q.p.y, q.p.z])), 3));
+    glowGeo.setAttribute('aCorner', new BufferAttribute(new Float32Array(glowPts.flatMap(() => CORNERS)), 2));
+    glowGeo.setAttribute('aCol', new BufferAttribute(new Float32Array(per((q) => [warm.r * q.c, warm.g * q.c, warm.b * q.c])), 3));
+    glowGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(per((q) => [q.size])), 1));
+    glowGeo.setAttribute('aCore', new BufferAttribute(new Float32Array(per((q) => [q.core])), 1));
+    glowGeo.setIndex(glowPts.flatMap((_, i) => [0, 1, 2, 0, 2, 3].map((k) => i * 4 + k)));
+  }
   const glowMat = new ShaderMaterial({
-    uniforms: { uPx: { value: 1 }, uH: { value: 800 }, uOn: { value: 0 } },
+    uniforms: { uPx: { value: 1 }, uH: { value: 800 }, uW: { value: 1280 }, uOn: { value: 0 } },
     vertexShader: /* glsl */ `
+      attribute vec2 aCorner;
       attribute vec3 aCol;
       attribute float aSize, aCore;
-      uniform float uPx, uH, uOn;
+      uniform float uPx, uH, uW, uOn;
       varying vec3 vCol;
       varying float vCore;
+      varying vec2 vQ;
       void main() {
-        vCol = aCol * uOn;
-        vCore = aCore;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mv;
-        float px = aSize * projectionMatrix[1][1] * uH * 0.5 / max(1.0, -mv.z);
-        gl_PointSize = clamp(px, (aCore > 0.5 ? 3.0 : 1.0) * uPx, 0.45 * uH);
+        vec4 clip = projectionMatrix * mv;
+        // Its diameter (px), as the point sprites had it; the quad's corners that far out on screen.
+        float px0 = aSize * projectionMatrix[1][1] * uH * 0.5 / max(1.0, -mv.z);
+        float px = clamp(px0, (aCore > 0.5 ? 3.0 : 1.0) * uPx, 0.45 * uH);
+        // A lamp the walk passes close by: its halo thins out as it grows past a quarter of the screen, before it
+        // reaches its size cap (else it stayed whole, at its largest, until the head passed behind the lens, then was
+        // gone); the hot core as its head comes up beside the lens.
+        float near = aCore > 0.5 ? smoothstep(1.0, 5.0, -mv.z) : 1.0 - smoothstep(0.25 * uH, 0.6 * uH, px0);
+        vCol = aCol * uOn * near;
+        vCore = aCore;
+        vQ = aCorner;
+        clip.xy += aCorner * px / vec2(uW, uH) * clip.w;
+        // Behind the lens (or on it): nothing.
+        gl_Position = mv.z < -0.05 ? clip : vec4(2.0, 2.0, 2.0, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vCol;
       varying float vCore;
+      varying vec2 vQ;
       void main() {
-        vec2 q = gl_PointCoord * 2.0 - 1.0;
-        float r = dot(q, q);
+        float r = dot(vQ, vQ);
         if (r > 1.0) discard;
         float a = vCore > 0.5 ? exp(-r * 26.0) * 1.3 + exp(-r * 4.5) * 0.22 : exp(-r * 3.2) * (1.0 - r);
         gl_FragColor = vec4(vCol * a, 1.0);
@@ -1068,7 +1098,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     blending: AdditiveBlending,
     toneMapped: false,
   });
-  const glow = late(new Points(glowGeo, glowMat));
+  const glow = late(new Mesh(glowGeo, glowMat));
   glow.frustumCulled = false;
   glow.renderOrder = 11;
   root.add(glow);
@@ -1077,13 +1107,16 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const NS = SNOW.n[phone ? 1 : 0];
   const snowGeo = new BufferGeometry();
   {
+    // (Each flake's coordinates from a proper PRNG, independent of each other: a multiplicative hash of the index, as
+    // h01, steps every axis by the same constant from one flake to the next and lines the flakes up into strings.)
+    const rnd = mulberry32(0x5eed1e5);
     const p = new Float32Array(NS * 3);
     const seed = new Float32Array(NS);
     for (let i = 0; i < NS; i++) {
-      p[i * 3] = h01(i, 1) * SNOW.box[0];
-      p[i * 3 + 1] = h01(i, 2) * SNOW.box[1];
-      p[i * 3 + 2] = h01(i, 3) * SNOW.box[2];
-      seed[i] = h01(i, 4);
+      p[i * 3] = rnd() * SNOW.box[0];
+      p[i * 3 + 1] = rnd() * SNOW.box[1];
+      p[i * 3 + 2] = rnd() * SNOW.box[2];
+      seed[i] = rnd();
     }
     snowGeo.setAttribute('position', new BufferAttribute(p, 3));
     snowGeo.setAttribute('aSeed', new BufferAttribute(seed, 1));
@@ -1132,7 +1165,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const nS = LIFE.standing[phone ? 1 : 0];
   const nT = LIFE.seated[phone ? 1 : 0];
   const FIGS = nW + nS + nT;
-  const figs = createFigures(shared, FIGS, { edge: 0.32, rim: 0.3 });
+  const figs = createFigures(shared, FIGS, { edge: 0.32, rim: 0.3, fade: FIG_FADE });
   root.add(figs.fill, figs.edges);
   /** The ground a figure stands on: the deck, the steps, or the terrain. */
   const stand = (x: number, z: number) => {
@@ -1230,7 +1263,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const dir = new Vector3();
   const cam3 = new Vector3();
   const tgt3 = new Vector3();
-  const lit = new Map<number, number>();
+  const lit = new Map<number, { lit: number; gain: number }>();
   const nearIds = data.buildings.filter((r) => keep.has(r[0]!) && !hidden.has(r[0]!)).map((r) => r[0]!);
 
   // On screen, the campus's state is asserted every frame (whatever another stop or a jump left in the shared layer);
@@ -1242,7 +1275,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       layer.setFlags((id) => keep.has(id), { recede: false });
       layer.setFlags((id) => hidden.has(id), { hidden: true });
       layer.setWindows((id) => id === MEMORIAL.osm.universityCentre, { lit: 0.55, gain: 0.55 });
-      for (const [id, l] of lit) layer.setWindows((x) => x === id, { lit: l, gain: 0.42 });
+      for (const [id, l] of lit) layer.setWindows((x) => x === id, l);
     } else {
       layer.setFlags(() => true, { recede: true });
       layer.setFlags((id) => hidden.has(id), { hidden: false });
@@ -1345,8 +1378,11 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const e = f.entry;
       city.frame(f, TC, 3);
       const span = e.dwellStart - e.start;
-      // On screen from the approach's second half (the campus comes up ahead) through the end marker.
-      const near = f.u >= e.start + span * 0.4 && f.u < e.end + 400;
+      // On screen from the approach's start through the end marker: with the campus's city layer (route.ts CITY_REGIONS,
+      // from the same point), while the camera is still down in George Street and none of it is in view. (Switching on
+      // part-way, the tower, the library and the lamps appeared at once a kilometre out; the night's light still comes
+      // up with st.on.)
+      const near = f.u >= e.start - 1 && f.u < e.end + 400;
       stage(near);
       st.on = smooth(e.start + span * 0.4, e.dwellStart - 20, f.u);
       const rc = layer.material.uniforms.uRecede as { value: number };
@@ -1369,6 +1405,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       glowMat.uniforms.uOn!.value = st.on;
       glowMat.uniforms.uPx!.value = f.pixelRatio;
       glowMat.uniforms.uH!.value = res.y;
+      glowMat.uniforms.uW!.value = res.x;
       // The clock: St. John's time (the hands still under reduced motion: set once a minute).
       const now = new Date(Date.now());
       const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/St_Johns', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(now);
@@ -1384,12 +1421,21 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       snowMat.uniforms.uPx!.value = f.pixelRatio;
       snowMat.uniforms.uH!.value = res.y;
       snowMat.uniforms.uOn!.value = st.on;
-      // A few of the campus's windows switch on and off now and then.
+      // A few of the campus's windows switch on and off now and then: one building's lit fraction steps a little
+      // round its own (a few panes; the window shader lights panes by threshold), its brightness its own. (Not the whole
+      // building at once: a facade flipping between lit and dark read as a black box appearing.)
       if (motion && time > st.switchAt && nearIds.length) {
         st.switchAt = time + 2.5 + 4 * Math.random();
         const id = nearIds[Math.floor(Math.random() * nearIds.length)]!;
-        lit.set(id, lit.has(id) && lit.get(id)! > 0.2 ? 0.05 : 0.3 + 0.3 * Math.random());
-        if (lit.size > 12) lit.delete(lit.keys().next().value!);
+        const base = baseLights(id);
+        const cur = lit.get(id)?.lit ?? base.lit;
+        const next = MathUtils.clamp(cur + (Math.random() < 0.5 ? -1 : 1) * (0.03 + 0.04 * Math.random()), Math.max(0, base.lit - 0.08), base.lit + 0.1);
+        lit.set(id, { lit: next, gain: base.gain });
+        if (lit.size > 12) {
+          const old = lit.keys().next().value!;
+          lit.delete(old);
+          layer.setWindows((x) => x === old, baseLights(old));
+        }
       }
       // The city's kept buildings take their colour where the lamps' light lands on them.
       const pu = layer.material.uniforms;
@@ -1407,12 +1453,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         if (w.dir < 0) dir.negate();
         v.addScaledVector(new Vector3(-dir.z, 0, dir.x), w.lane);
         v.y = stand(v.x, v.z);
-        // Nobody walks through or right beside the lens (a figure there fills the frame in black): hidden within 7 m.
-        const dc = Math.hypot(v.x - cam.position.x, v.z - cam.position.z);
-        if (dc < 7) {
-          figs.hide(k);
-          continue;
-        }
+        // (Nobody walks through or right beside the lens, where a figure would fill the frame in black: within
+        // FIG_FADE they dissolve, gone by its near end; the figures' shader, so never a pop.)
         figs.place(k, v, Math.atan2(dir.x, dir.z), motion ? (d / STEP) * Math.PI * w.dir : 0, w.size, 0, 0, w.pack);
       }
       for (let i = 0; i < nS; i++, k++) {

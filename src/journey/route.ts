@@ -1191,9 +1191,14 @@ export const ROUTE: Entry[] = [
         { at: 26, pos: [1674, 34, 1110], target: [1484, 20, 922], fov: 40, mobile: { pos: [1674, 40, 1110], fov: 46 } },
         { at: 80, pos: [1130, 150, 720], target: memRel(0, 70, 0), fov: 40, mobile: { pos: [1130, 170, 720], fov: 46 } },
         { at: 130, pos: [620, 110, 330], target: memRel(0, 70, 0), fov: 38, mobile: { pos: [620, 130, 330], fov: 44 } },
-        // Down over the open ground south-east of the road, the tower ahead.
-        { at: 158, pos: [210, 40, 120], target: memRel(10, 66, 10), fov: 38, mobile: { pos: [210, 48, 120], fov: 44 } },
-        { at: 171, pos: [48, 6, 30], target: memRel(20, 66, 20), fov: 38, mobile: { pos: [48, 7, 30], fov: 44 } },
+        // Over the campus's east side above the roofs, coming in on the arrival's line of sight from the east-south-east
+        // (the sign right of the teaser all the way): over the buildings south-east of the turning circle (OSM ways
+        // 111662179 and 111662183: the straight line in ran through them) clear of their roofs, then down past the
+        // nearer one's north-west front onto the road. Never inside a building below its roof (traceShot).
+        { at: 158, pos: [200, 46, 100], target: memRel(10, 66, 10), fov: 38, mobile: { pos: [200, 52, 100], fov: 44 } },
+        { at: 168, pos: [70, 21, 30], target: [-40, 14, -14], fov: 38, mobile: { pos: [70, 22, 30], fov: 44 } },
+        { at: 174, pos: [25, 14.5, 8.5], target: [-66, 11, -28], fov: 38, mobile: { pos: [25, 15, 8.5], fov: 44 } },
+        { at: 178, pos: [9, 3.6, 2], target: [-81, 8, -34], fov: 38, mobile: { pos: [9, 3.9, 2], fov: 44 } },
         // Arrival: on the road at eye level, the sign right of the teaser (below it on phones), the tower beyond.
         { at: 180, fit: memArrival(false), fov: 38, mobile: { fit: memArrival(true), fov: 40 } },
       ],

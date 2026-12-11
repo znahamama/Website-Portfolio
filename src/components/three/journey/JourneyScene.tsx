@@ -36,6 +36,7 @@ import { readTokens } from '../signal/tokens';
 import { safeArea, teaserRest } from '../../journey/safe-area';
 import type { CityData } from './city/city';
 import { skylineY } from './skyline';
+import { insideSolid, roofAt, solidsOf, type Solid } from './buildings-check';
 import { anchorOf, createCamera, resolve, resolveShot, track, type Anchor, type View } from './camera';
 import { createLights, withLights } from './effects';
 import { FogBank } from './fog-bank';
@@ -153,7 +154,7 @@ async function startTerrain(props: JourneySceneProps): Promise<Terrain> {
 }
 
 /** ?debug: the city data for fitCheck's skyline test, and the clear gap (CSS px) the teaser keeps above the skyline. */
-const debugCity: { loading: boolean; data: CityData | null } = { loading: false, data: null };
+const debugCity: { loading: boolean; data: CityData | null; solids?: Solid[] } = { loading: false, data: null };
 const SKY_GAP = 24;
 
 export async function mountJourney(canvas: HTMLCanvasElement, context: WebGL2RenderingContext, props: JourneySceneProps) {
@@ -668,8 +669,26 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           };
           let back = 0;
           let backAt: number | null = null;
+          // Never inside a building below its roof (the city's buildings and tanks, both regions), checked at four
+          // sub-steps per sample so a fast pass through a narrow one is still caught.
+          if (debugCity.data && !debugCity.solids) debugCity.solids = solidsOf(debugCity.data, terrain.at);
+          const solids = debugCity.solids;
+          const inBuilding: { u: number; id: number; kind: string; below: number }[] = [];
+          /** The least height over a roof the camera passes above (m; Infinity when it never crosses one). */
+          const roofClear = { m: Infinity, u: null as number | null, id: null as number | null };
+          const sub = new Vector3();
+          const subT = new Vector3();
           for (let i = 0; i <= n; i++) {
             const uu = te.start + ((te.end - te.start) * i) / n;
+            if (solids)
+              for (let j = i ? 3 : 0; j >= 0; j--) {
+                const us = uu - ((te.end - te.start) * j) / (n * 4);
+                poseAt(us, sub, subT);
+                const hit = insideSolid(solids, sub.x, sub.y, sub.z);
+                if (hit) inBuilding.push({ u: +us.toFixed(2), ...hit });
+                const roof = roofAt(solids, sub.x, sub.z);
+                if (roof && sub.y - roof.y < roofClear.m) Object.assign(roofClear, { m: +(sub.y - roof.y).toFixed(2), u: +us.toFixed(2), id: roof.id });
+              }
             poseAt(uu, p, q);
             const dist = Math.hypot(p.x - a.x, p.z - a.z);
             const along = axis ? (p.x - a.x) * axis.x + (p.z - a.z) * axis.z : 0;
@@ -697,7 +716,21 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           const lane = axis || walk ? { worstBack: back, at: backAt } : undefined;
           // A walk also never steps backwards against the view (the most negative step along it, m).
           const backStep = walk ? Math.min(0, ...samples.filter((x) => x.u > te.dwellStart).map((x) => x.forward)) : 0;
-          return { stop, from: te.start, to: te.end, samples, worstIncrease: worst, at, lane, backStep, minClear, pass: worst <= 0.01 && back <= 0.01 && backStep >= -0.01 };
+          return {
+            stop,
+            from: te.start,
+            to: te.end,
+            samples,
+            worstIncrease: worst,
+            at,
+            lane,
+            backStep,
+            minClear,
+            // (null: the city's data has not loaded yet; call again.)
+            inBuilding: solids ? inBuilding : null,
+            roofClear,
+            pass: worst <= 0.01 && back <= 0.01 && backStep >= -0.01 && !!solids && inBuilding.length === 0,
+          };
         }
         const span = flightSpan(t);
         const arrive = t.entries.find((e) => e.entry.id === 'harbour')!.dwellStart;
@@ -795,7 +828,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       camera.updateProjectionMatrix();
     }
     camera.userData.height = size.height;
-    if (debug) Object.assign(journey, { __camera: camera.position, __u: u, __s: progress(flightSpan(t), u) });
+    if (debug) Object.assign(journey, { __camera: camera.position, __u: u, __s: progress(flightSpan(t), u), __gl: gl, __scene: threeScene, __cam: camera });
     // The HUD's RANGE during the shot (the ball's horizontal distance to the splash), emitted when it changes.
     {
       const span = flightSpan(t);
@@ -854,7 +887,12 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           const en = t.entries[i]!.entry;
           const a = scene.anchors.get(en.id)!;
           const detail = en.kind !== 'end' ? en.detail : undefined;
-          foci.push({ x: a.x, z: a.z, spacing: detail === 'close' ? 1 : detail === 'fine' ? 2 : 4 });
+          const spacing = detail === 'close' ? 1 : detail === 'fine' ? 2 : 4;
+          foci.push({ x: a.x, z: a.z, spacing });
+          // A walked stop (route.ts `walk`): its detail along the whole walk, not only round the anchor, so the ground
+          // under the eye is as fine at the far end, and the tiles don't change as the camera walks (the LOD swaps
+          // sank and lifted the paths and banks drawn just above it).
+          if (en.kind === 'stop' && en.walk) for (const [x, z] of en.walk) foci.push({ x: a.x + x, z: a.z + z, spacing });
         }
         const lift = Math.max(0, camera.position.y - terrain.at(camera.position.x, camera.position.z) - 40);
         foci.push({ x: camera.position.x, z: camera.position.z, spacing: 8, lift });

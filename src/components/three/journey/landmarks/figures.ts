@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferAttribute, EdgesGeometry, InstancedBufferAttribute, InstancedBufferGeometry, LineSegments, Mesh, ShaderMaterial, type Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, EdgesGeometry, InstancedBufferAttribute, InstancedBufferGeometry, LineSegments, Mesh, ShaderMaterial, Vector2, type Vector3 } from 'three';
 import type { Shared } from '../../signal/materials';
 
 /**
@@ -58,10 +58,14 @@ const FIG_VERT = /* glsl */ `
   attribute vec3 iPos;
   attribute vec3 iRot;
   attribute float iVis, iDim, iPack;
+  uniform vec2 uFade;
   varying vec3 vWorld;
   varying float vDim;
+  varying float vKeep;
   void main() {
     vDim = iDim;
+    // Near the lens (uFade: from, to; metres, horizontal, from the feet): the figure dissolves rather than popping out.
+    vKeep = uFade.y > 0.0 ? smoothstep(uFade.x, uFade.y, length(iPos.xz - cameraPosition.xz)) : 1.0;
     vec3 p = position;
     // No backpack: its box collapses into the torso.
     if (aPack > 0.5 && iPack < 0.5) p = vec3(0.0, 1.17, 0.0);
@@ -85,8 +89,11 @@ const FIG_VERT = /* glsl */ `
 /**
  * `capacity` figures (fills and edges), all hidden until placed. `edge` and `rim`: how strongly their outlines and the
  * rim against what is behind them show (George Street's at eye level by default; a far camera needs more to see them).
+ * `fade` [from, to] (m): a figure nearer the camera than `to` dissolves, gone by `from` (a walk passing people).
  */
-export function createFigures(shared: Shared, capacity: number, o: { edge?: number; rim?: number } = {}) {
+export function createFigures(shared: Shared, capacity: number, o: { edge?: number; rim?: number; fade?: readonly [number, number] } = {}) {
+  // (Off unless asked for: George Street's figures stand where they are.)
+  const fade = { value: new Vector2(...(o.fade ?? [0, 0])) };
   const iPos = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
   const iRot = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
   const iVis = new InstancedBufferAttribute(new Float32Array(capacity), 1);
@@ -103,14 +110,18 @@ export function createFigures(shared: Shared, capacity: number, o: { edge?: numb
     geo.instanceCount = 0;
   }
   const fillMat = new ShaderMaterial({
-    uniforms: { uInk: shared.uInk, uWire: shared.uWire, uHaze: shared.uHaze, uLightDir: shared.uLightDir, uRim: { value: o.rim ?? 0.18 } },
+    uniforms: { uInk: shared.uInk, uWire: shared.uWire, uHaze: shared.uHaze, uLightDir: shared.uLightDir, uRim: { value: o.rim ?? 0.18 }, uFade: fade },
     vertexShader: FIG_VERT,
     fragmentShader: /* glsl */ `
       uniform vec3 uInk, uWire, uHaze, uLightDir;
       uniform float uRim;
       varying vec3 vWorld;
       varying float vDim;
+      varying float vKeep;
+      // A screen-door dissolve (the city's uNear dither): a figure close to the lens thins out, then is gone.
+      void dissolve() { if (vKeep < 1.0 && vKeep <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; }
       void main() {
+        dissolve();
         vec3 N = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
         vec3 V = normalize(cameraPosition - vWorld);
         if (dot(N, V) < 0.0) N = -N;
@@ -123,13 +134,17 @@ export function createFigures(shared: Shared, capacity: number, o: { edge?: numb
       }`,
   });
   const edgeMat = new ShaderMaterial({
-    uniforms: { uWire: shared.uWire, uEdge: { value: o.edge ?? 0.2 } },
+    uniforms: { uWire: shared.uWire, uEdge: { value: o.edge ?? 0.2 }, uFade: fade },
     vertexShader: FIG_VERT,
     fragmentShader: /* glsl */ `
       uniform vec3 uWire;
       uniform float uEdge;
       varying float vDim;
+      varying float vKeep;
+      // A screen-door dissolve (the city's uNear dither): a figure close to the lens thins out, then is gone.
+      void dissolve() { if (vKeep < 1.0 && vKeep <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; }
       void main() {
+        dissolve();
         gl_FragColor = vec4(uWire * uEdge * (1.0 - 0.6 * vDim), 1.0);
         #include <colorspace_fragment>
       }`,

@@ -64,6 +64,13 @@ export interface StopTrace {
   /** A tracking stop: the largest step back along the track in the dwell (m; 0 when it never goes back). */
   lane?: { worstBack: number; at: number | null };
   minClear: number;
+  /** A walked dwell: the most negative step along the view (m; 0 when it never steps back). */
+  backStep?: number;
+  /** Samples where the camera is inside a city building (or tank) below its roof: must be empty. null: the city's data
+   * has not loaded yet. */
+  inBuilding: { u: number; id: number; kind: string; below: number }[] | null;
+  /** The least height (m) over a roof the camera crosses (u, the building): informational. */
+  roofClear?: { m: number; u: number | null; id: number | null };
   pass: boolean;
 }
 
