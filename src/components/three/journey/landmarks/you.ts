@@ -100,14 +100,17 @@ export function createYou(shared: Shared, warm: Color) {
   const uParts = { value: Array.from({ length: N }, () => new Matrix4()) };
   const uLamp = { value: new Vector3() };
   const uLampOn = { value: 0 };
+  /** The laptop's screen (world) and how bright it is: its pale light on the face and hands turned to it. */
+  const uScreen = { value: new Vector3() };
+  const uScreenOn = { value: 0 };
   const uWarm = { value: warm };
   const fillMat = new ShaderMaterial({
     defines: { FILL: '' },
-    uniforms: { uParts, uLamp, uLampOn, uWarm, uInk: shared.uInk, uHaze: shared.uHaze, uWire: shared.uWire },
+    uniforms: { uParts, uLamp, uLampOn, uScreen, uScreenOn, uWarm, uInk: shared.uInk, uHaze: shared.uHaze, uWire: shared.uWire },
     vertexShader: VERT,
     fragmentShader: /* glsl */ `
-      uniform vec3 uInk, uHaze, uWire, uWarm, uLamp;
-      uniform float uLampOn;
+      uniform vec3 uInk, uHaze, uWire, uWarm, uLamp, uScreen;
+      uniform float uLampOn, uScreenOn;
       varying vec3 vWorld;
       varying vec3 vN;
       varying float vKind;
@@ -131,6 +134,13 @@ export function createYou(shared: Shared, warm: Color) {
           col = base + uHaze * 0.05 * max(N.y, 0.0);
           col += uWarm * (0.03 + 0.16 * uLampOn) * facing * fall * (vKind > 0.5 ? 0.5 : 1.0);
           col += uWarm * rim * (0.1 + 0.45 * uLampOn * (0.35 + 0.65 * facing));
+          // The laptop's glow: a pale, cool light on what faces the screen (the face, the hands), falling off fast.
+          vec3 toS = uScreen - vWorld;
+          float ds = length(toS);
+          float fs = clamp(dot(N, toS / max(ds, 1e-3)), 0.0, 1.0);
+          // (Only above the shoulders: on the chest it washed the dark fill out.)
+          float face = smoothstep(uScreen.y + 0.2, uScreen.y + 0.3, vWorld.y);
+          col += vec3(0.62, 0.7, 0.86) * uScreenOn * 0.7 * fs * face / (1.0 + ds * ds * 5.0);
         }
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
@@ -171,27 +181,33 @@ export function createYou(shared: Shared, warm: Color) {
 
   /**
    * Poses the figure. `book`: the open book's spine (local to the figure: x, y, z) for the reach and the page.
-   * Cycle: typing, then reading (head down-left, the left hand on the book) with a page turned midway.
+   * Cycle: typing, then reading (head down-left, the left hand on the book) with a page turned midway. `moment`: a
+   * station's moment (0..1) instead: typing, then over to the book and a page turned, then back to the keys.
    */
-  const update = (t: number, o: { lamp: Vector3; lampOn: number; book: Vector3; motion: boolean; turn?: number }) => {
+  const update = (t: number, o: { lamp: Vector3; lampOn: number; book: Vector3; motion: boolean; moment?: number; screen?: Vector3; screenOn?: number }) => {
     uLamp.value.copy(o.lamp);
     uLampOn.value = o.lampOn;
+    if (o.screen) uScreen.value.copy(o.screen);
+    uScreenOn.value = o.screenOn ?? 0;
     const CYCLE = 11;
     const c = o.motion ? t % CYCLE : 7.2;
     // 0..1 how much it is reading (0: typing).
-    // A page turns at 8.1–9.1 s of the cycle, or as `turn` says (a station's moment: its own turn, read throughout).
-    const own = o.turn !== undefined;
-    const read = own ? 1 : smoothstep(6.2, 7.0, c) * (1 - smoothstep(10.2, 10.9, c));
-    const turn = own ? o.turn! : smoothstep(8.1, 9.1, c);
-    const reach = own ? Math.sin(Math.PI * o.turn!) : Math.sin(Math.PI * Math.min(1, Math.max(0, (c - 7.7) / 1.8)));
+    // A page turns at 8.1–9.1 s of the cycle, or in a station's moment: typing to 0.38, the book from 0.5, the page over
+    // at 0.55–0.85, back to the keys by the end.
+    const m = o.moment;
+    const own = m !== undefined;
+    const read = own ? smoothstep(0.38, 0.5, m) * (1 - smoothstep(0.9, 1.0, m)) : smoothstep(6.2, 7.0, c) * (1 - smoothstep(10.2, 10.9, c));
+    const turn = own ? smoothstep(0.55, 0.85, m) : smoothstep(8.1, 9.1, c);
+    const reach = Math.sin(Math.PI * Math.min(1, Math.max(0, own ? (m - 0.5) / 0.4 : (c - 7.7) / 1.8)));
     const breathe = o.motion ? Math.sin(t * 1.6) * 0.012 : 0;
     // Chest: leaning in to the desk, down a touch more while reading.
     n('chest').rotation.x = 0.16 + 0.08 * read + breathe;
     n('chest').scale.y = 1 + breathe * 0.5;
     // Head: down at the screen, down-left at the book; a small life of its own.
     const nod = o.motion ? Math.sin(t * 0.7) * 0.03 + Math.sin(t * 2.3) * 0.01 : 0;
-    n('neck').rotation.x = 0.12 + 0.22 * read + nod;
-    n('head').rotation.x = 0.1 + 0.12 * read;
+    // (Typing, the head only a little down: from the window the face reads, lit by the screen.)
+    n('neck').rotation.x = 0.02 + 0.3 * read + nod;
+    n('head').rotation.x = 0.06 + 0.14 * read;
     n('head').rotation.y = 0.32 * read + (o.motion ? Math.sin(t * 0.37) * 0.05 * (1 - read) : 0);
     // Arms: forearms forward to the keys. The right hand types throughout the typing; the left reaches to the book.
     const tapR = o.motion ? (Math.sin(t * 17.0) * 0.5 + Math.sin(t * 11.3 + 1.0) * 0.5) * 0.06 * (1 - read) : 0;

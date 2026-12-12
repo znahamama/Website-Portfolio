@@ -18,7 +18,7 @@ import {
   Vector4,
   type PerspectiveCamera,
 } from 'three';
-import { MEM_CLEAR, MEM_WALK_LENGTH, MEMORIAL, memWalkAt, memWalkS, ROUTE, type Station } from '../../../../journey/route';
+import { MEM_CLEAR, MEM_DETOUR, MEM_DETOUR_LINE, MEM_EYE_LENGTH, MEM_SHIFT, MEMORIAL, memBaseVh, memEyeAt, memEyeSigma, memNearDetour, ROUTE, type Station } from '../../../../journey/route';
 import { journey } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { baseLights, loadCity, PAINT_MAX, type CityData } from '../city/city';
@@ -28,7 +28,7 @@ import { late, unlate } from '../late-pass';
 import { createBeats } from './beats';
 import { createFigures, STEP } from './figures';
 import { createNight } from './george-night';
-import { projectBox, TagLayer, type TagState } from './tags';
+import { projectBox, TagLayer } from './tags';
 import { createYou, DESK_Y, SEAT_Y } from './you';
 import type { Landmark, LandmarkContext } from './types';
 
@@ -75,9 +75,24 @@ const LIB_BASE = { ground: 3.8, band: 4.6, recess: 1.3, bay: 6.1 } as const;
  * route.ts cues); `half` the opening's half-width, `depth` the room's; `yaw` how far you sit turned from the window
  * towards the approaching walk (radians); the ceiling's brightness; the moment's real-time minimum (s).
  */
-const STUDY = { u: 60, half: 2.65, depth: 4.2, yaw: 0.4, ceiling: 0.42, minS: 3.6 } as const;
-/** Phones: how far the glance turns the eyes from the walk's look towards the station (0: none, 1: straight at it). */
-const GLANCE = 0.9;
+const STUDY = { u: 60, half: 2.65, depth: 4.2, yaw: 0.8, ceiling: 0.42, minS: 5.5 } as const;
+/**
+ * The tower station ('grad', graduation): the clock's spin on the way to the tower (the minute hand's turns, the hour
+ * hand's a twelfth; not whole, so after graduation the hands ease on to whole turns, which is the real time again),
+ * the moment's least seconds.
+ */
+const GRAD = { turns: 20.37, minS: 5 } as const;
+/** Graduation at its phase g (0..1): the hands frozen, then easing back; the face's flare and warmth, the shield, the
+ * floodlight. */
+function gradOf(g: number) {
+  return {
+    back: smooth(0.5, 1, g),
+    flare: smooth(0, 0.12, g) * (1 - smooth(0.32, 0.7, g)),
+    warm: smooth(0, 0.15, g) * (1 - 0.5 * smooth(0.4, 1, g)),
+    shield: smooth(0.08, 0.5, g),
+    tower: smooth(0.12, 0.65, g),
+  };
+}
 /** The library's ground floor (m above the sea): between the north corner's ground and the east corner's. */
 const LIB_FLOOR = 62.6;
 /** Night: how much of each terrace row's glass is lit at the start (step 2 drives uRowLit row by row). */
@@ -101,6 +116,15 @@ const LAND_WIRE_NIGHT = 0.4;
 const SWAY = { side: 0.035, up: 0.02, look: 0.05, bob: 0.018 } as const;
 
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
+/** Turns unit direction a towards unit direction b by fraction w of the angle between them, evenly (a slerp; a
+ * normalised lerp bunched most of a wide turn round its middle). Writes into a. */
+function turnTowards(a: Vector3, b: Vector3, w: number) {
+  const c = MathUtils.clamp(a.dot(b), -1, 1);
+  const th = Math.acos(c);
+  if (th < 1e-5) return a;
+  const sn = Math.sin(th);
+  return a.multiplyScalar(Math.sin((1 - w) * th) / sn).addScaledVector(b, Math.sin(w * th) / sn).normalize();
+}
 
 /** The stretch of the timeline the snow is paced on (an entry's start, dwell and end, vh). */
 type Span = { start: number; dwellStart: number; end: number };
@@ -111,7 +135,7 @@ type Span = { start: number; dwellStart: number; end: number };
  */
 function snowAmount(u: number, e: Span) {
   const into = 0.04 * smooth(e.start, e.start + 12, u) + 0.96 * smooth(e.start + 12, e.dwellStart, u) ** 1.6;
-  return into * (1 - smooth(e.dwellStart + 262, e.end + 34, u));
+  return into * (1 - smooth(e.dwellStart + 262 + MEM_SHIFT, e.end + 34, u));
 }
 /**
  * Step 2's hook: the seasons while the clock spins (snow in the winter terms, none in the others). It multiplies
@@ -239,7 +263,7 @@ function withCampus(m: ShaderMaterial, warm: Color) {
     .replace(
       'void main()',
       `uniform vec3 uWarm;
-uniform float uCTime, uNight;
+uniform float uCTime, uNight, uTowerLit;
 uniform float uRowLit[${TERRACE.rows}];
 uniform vec4 uPool[${POOLS}];
 uniform int uPoolN;
@@ -330,6 +354,8 @@ void main()`,
       float fade = 1.0 - smoothstep(0.25, 0.6, max(aw.x, aw.y * 4.0));
       lit *= 1.0 - fade * (0.16 * (1.0 - lines) + 0.12 * (1.0 - joint));
       lit *= 1.12;
+      // Graduation: floodlit warm from its base (uTowerLit), brightest low down.
+      lit += alb * uWarm * uTowerLit * (0.06 + 0.9 * exp(-q.y * 0.1)) * night * solid;
     } else if (kind == ${K.lobby}) {
       // Glass lit from inside (a lobby): mullions every 1.6 m, a transom at 2.6 m; w its brightness.
       vec2 cell = vec2(q.x / 1.6, q.y / 2.6);
@@ -431,6 +457,7 @@ void main()`,
     uWarm: { value: warm },
     uCTime: { value: 0 },
     uNight: { value: 0 },
+    uTowerLit: { value: 0 },
     uRowLit: { value: Array.from({ length: TERRACE.rows }, () => ROW_LIT) },
     uPool: { value: Array.from({ length: POOLS }, () => new Vector4()) },
     uPoolN: { value: 0 },
@@ -762,21 +789,22 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     geo.wall(c2(U0, RV), c2(U1, RV), F + 2.3, RT, K.concrete, 0, 0.55);
     geo.wall(c2(U0, r), c2(U0, RV), F, RT, K.wood, 0, 0.42);
     geo.wall(c2(U1, r), c2(U1, RV), F, RT, K.wood, 0, 0.42);
-    // The window: mullions (three panes; you sit in the middle one), a transom, the sill.
-    for (let k = 0; k <= 3; k++) geo.box(P(U0 + (W * k) / 3, r, 0), aAx, bAx, 0.07, 0.1, F, RT, K.metal, 0, 0.6);
+    // The window: one wide pane between its frame's posts (mullions across it cut through the desk from the detour's
+    // stop), a transom, the sill.
+    for (const k of [0, 3]) geo.box(P(U0 + (W * k) / 3, r, 0), aAx, bAx, 0.07, 0.1, F, RT, K.metal, 0, 0.6);
     geo.box(P(STUDY.u, r, 0), aAx, bAx, W, 0.1, F + 2.4, F + 2.46, K.metal, 0, 0.6);
     geo.box(P(STUDY.u, r, 0), aAx, bAx, W, 0.3, libGround, F + 0.04, K.concrete, 0, 0.55);
-    // The desk: along the window, just inside it.
-    const deskV = r + 0.5;
-    geo.box(P(STUDY.u, deskV, 0), aAx, bAx, 1.4, 0.7, F + DESK_Y - 0.035, F + DESK_Y, K.wood, 0, 0.6);
-    for (const [du, dv] of [[-0.66, -0.31], [0.66, -0.31], [-0.66, 0.31], [0.66, 0.31]] as const)
-      geo.box(P(STUDY.u + du, deskV + dv, 0), aAx, bAx, 0.04, 0.04, F, F + DESK_Y - 0.035, K.metal, 0, 0.6, false);
-    // You: on a chair behind the desk, facing the window, turned a little towards the walk coming up from the south-east.
+    // You: on a chair behind the desk, facing the window but turned towards the south-east (STUDY.yaw), so the detour's
+    // stop in front of the bay (route.ts MEM_DETOUR) sees you three-quarter on, the screen's light on your face.
     const fz = bAx.clone().negate().multiplyScalar(Math.cos(STUDY.yaw)).addScaledVector(aAx, Math.sin(STUDY.yaw));
     const fx = new Vector3(fz.z, 0, -fz.x);
-    const O = P(STUDY.u, deskV + 0.75, F);
+    const O = P(STUDY.u, r + 1.45, F);
     /** A point in your own frame (x right of the figure's +x, y up from the floor, z forward), in the world. */
     const L = (x: number, y: number, z: number) => O.clone().addScaledVector(fx, x).addScaledVector(fz, z).setY(F + y);
+    // The desk: turned with you, its near corner clear of the glass.
+    geo.box(L(0, 0, 0.75), fx, fz, 1.4, 0.7, F + DESK_Y - 0.035, F + DESK_Y, K.wood, 0, 0.6);
+    for (const [du, dv] of [[-0.66, -0.31], [0.66, -0.31], [-0.66, 0.31], [0.66, 0.31]] as const)
+      geo.box(L(du, 0, 0.75 + dv), fx, fz, 0.04, 0.04, F, F + DESK_Y - 0.035, K.metal, 0, 0.6, false);
     // The chair: a column on a star base, the seat, the back.
     geo.box(L(0, 0, -0.02), fx, fz, 0.5, 0.5, F, F + 0.03, K.metal, 0, 0.55);
     geo.box(L(0, 0, -0.02), fx, fz, 0.05, 0.05, F + 0.03, F + SEAT_Y - 0.05, K.metal, 0, 0.55, false);
@@ -803,12 +831,15 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       return y + h!;
     }, D);
     // The desk lamp: a base, a post, an arm over the desk, a shade; the bulb under it.
-    geo.box(L(0.52, 0, 0.92), fx, fz, 0.13, 0.13, F + D, F + D + 0.02, K.metal, 0, 0.6);
-    geo.box(L(0.52, 0, 0.92), fx, fz, 0.025, 0.025, F + D + 0.02, F + D + 0.44, K.metal, 0, 0.6, false);
-    geo.box(L(0.42, 0, 0.88), fx, fz, 0.22, 0.025, F + D + 0.42, F + D + 0.445, K.metal, 0, 0.6);
-    geo.box(L(0.32, 0, 0.84), fx, fz, 0.13, 0.13, F + D + 0.34, F + D + 0.43, K.metal, 0, 0.6);
-    const bulb = L(0.32, D + 0.33, 0.84);
+    // (At the desk's back corner on your right, beside you, not in front: from the window it hid your face.)
+    geo.box(L(0.62, 0, 0.5), fx, fz, 0.13, 0.13, F + D, F + D + 0.02, K.metal, 0, 0.6);
+    geo.box(L(0.62, 0, 0.5), fx, fz, 0.025, 0.025, F + D + 0.02, F + D + 0.44, K.metal, 0, 0.6, false);
+    geo.box(L(0.62, 0, 0.6), fx, fz, 0.025, 0.22, F + D + 0.42, F + D + 0.445, K.metal, 0, 0.6);
+    geo.box(L(0.62, 0, 0.7), fx, fz, 0.13, 0.13, F + D + 0.34, F + D + 0.43, K.metal, 0, 0.6);
+    const bulb = L(0.62, D + 0.33, 0.7);
     return {
+      /** The laptop screen's middle. */
+      screen: L(0, D + 0.13, 0.79),
       O,
       yaw: Math.atan2(fz.x, fz.z),
       bulb,
@@ -965,12 +996,22 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     }
   });
 
+  /** The library station's detour (route.ts MEM_DETOUR_LINE), world metres, and how near a point is to it. */
+  const detourLine = MEM_DETOUR_LINE.map((p) => wv(p[0], 0, p[1]));
+  const detourDist = (x: number, z: number) => {
+    let d = Infinity;
+    for (let i = 0; i + 1 < detourLine.length; i++) d = Math.min(d, segDist(x, z, [detourLine[i]!.x, detourLine[i]!.z], [detourLine[i + 1]!.x, detourLine[i + 1]!.z]));
+    return d;
+  };
+
   // ── Paths: the walk and the campus footways near it, a pale strip on the ground (not on the deck or the steps). ──
   const pathLines: Vector3[][] = [];
   {
     const near = (x: number, z: number) => Math.hypot(x - T0.x - 30, z - T0.z - 20) < 150;
     const walkLine = MEMORIAL.walk.slice(1, MEMORIAL.at.foot + 1).map((p) => wv(p[0], 0, p[1]));
     pathLines.push(walkLine);
+    // The library station's detour (route.ts MEM_DETOUR): a path off the walkway to the study's window and back.
+    pathLines.push(detourLine);
     for (const r of data.paths ?? []) {
       if (r[1] === 3) continue;
       const pts: Vector3[] = [];
@@ -1029,6 +1070,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const t1 = (k + 1) / n;
           const seed = i * 100 + k + salt;
           if (every && Math.floor((i * 37 + k) / 6) % every !== 0) continue;
+          // Open where the study's detour crosses the bank (the eye walks through it otherwise).
+          const mid = a.clone().lerp(b, (t0 + t1) / 2).addScaledVector(sd, off);
+          if (detourDist(mid.x, mid.z) < 1.5 + wid / 2) continue;
           const prof = (t: number) => {
             const p = a.clone().lerp(b, t).addScaledVector(sd, off);
             const hh = hgt * (0.85 + 0.3 * h01(Math.round(seed / 4), 9));
@@ -1161,7 +1205,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     faceGeo.setAttribute('aKind', new BufferAttribute(new Float32Array(kind), 1));
   }
   const faceMat = new ShaderMaterial({
-    uniforms: { uHour: { value: 0 }, uMin: { value: 0 }, uOn: { value: 0 }, uWarm: { value: warm }, uInk: shared.uInk, uGlow: { value: 0.9 }, uShield: { value: 0 } },
+    uniforms: { uHour: { value: 0 }, uMin: { value: 0 }, uOn: { value: 0 }, uWarm: { value: warm }, uInk: shared.uInk, uGlow: { value: 0.9 }, uShield: { value: 0 }, uShieldGlow: { value: 0 }, uFaceWarm: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute vec2 aUv;
       attribute float aKind;
@@ -1169,7 +1213,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       varying float vKind;
       void main() { vP = aUv; vKind = aKind; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float uHour, uMin, uOn, uGlow, uShield;
+      uniform float uHour, uMin, uOn, uGlow, uShield, uShieldGlow, uFaceWarm;
       uniform vec3 uWarm, uInk;
       varying vec2 vP;
       varying float vKind;
@@ -1183,7 +1227,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           float r = length(p);
           if (r > ${(CLOCK.r + 0.1).toFixed(2)}) discard;
           float face = 1.0 - smoothstep(${(CLOCK.r - 0.2).toFixed(2)} - aa, ${(CLOCK.r - 0.2).toFixed(2)} + aa, r);
-          vec3 glow = mix(vec3(0.95, 0.92, 0.84), uWarm, 0.3) * uGlow * uOn;
+          // (Graduation turns it warm yellow: uFaceWarm.)
+          vec3 glow = mix(mix(vec3(0.95, 0.92, 0.84), uWarm, 0.3), vec3(1.0, 0.8, 0.36), uFaceWarm) * uGlow * uOn;
           col = mix(uInk * 1.3, glow + uInk, face);
           float ang = atan(p.x, p.y);
           float tick = abs(fract(ang / 6.2831853 * 12.0 + 0.5) - 0.5) * 2.0;
@@ -1209,6 +1254,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           vec3 gold = vec3(0.62, 0.47, 0.18);
           col = mix(maroon, gold, max(edge, band));
           col = mix(uInk * 1.4, col, 0.25 + 0.75 * uShield) * (0.45 + 0.55 * uOn);
+          // Graduation: it glows (gold strongest, the maroon warm).
+          col += mix(maroon * 2.2, vec3(1.0, 0.8, 0.42), max(edge, band)) * uShieldGlow * 0.9;
         }
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
@@ -1221,6 +1268,16 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const faces = new Mesh(faceGeo, faceMat);
   faces.frustumCulled = false;
   root.add(faces);
+  /** The tower station's box on each broad face (−ax, +ax): the clock and the shield, with a margin (its button). */
+  const gradFace = [-1, 1].map((side) => {
+    const n = ax.clone().multiplyScalar(side);
+    const r = new Vector3(n.z, 0, -n.x);
+    const c = TC.clone().addScaledVector(n, S.d / 2 + 0.05);
+    return [-1, 1].flatMap((i) => [PY + SHIELD.y - SHIELD.h / 2 - 0.4, PY + CLOCK.y + CLOCK.r + 0.4].map((yy) => c.clone().addScaledVector(r, i * 1.9).setY(yy)));
+  });
+  const gradBox = [0, 1, 2, 3].map(() => new Vector3());
+  /** The clock's turns from the story (added to the real time's). */
+  const story = { minute: 0, hour: 0 };
 
   // ── The structures' mesh. ──
   const mainGeo = geo.geometry();
@@ -1471,8 +1528,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     seated.push({ p, yaw: Math.atan2(-uz.x * s, -uz.z * s) });
   }
 
-  /** The station's middle (phones glance at it). */
-  const studyC = study.box.reduce((acc, q) => acc.add(q), new Vector3()).multiplyScalar(1 / study.box.length);
+  /** Where the eye looks while it stands at the study's window: you, between the face and the chest. */
+  const studyAim = study.O.clone().setY(study.floor + 1.0);
 
   // ── You (you.ts), at the study's desk. ──
   const you = createYou(shared, warm);
@@ -1489,11 +1546,15 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     const m = marks.find((x) => x.id === s.content && x.which === s.which);
     return m ? `${m.date} · ${m.label}` : '';
   };
-  const studyStation = STATIONS.find((x) => x.id === 'study');
-  if (!studyStation) throw new Error("memorial: route.ts has no station 'study'");
-  const beatsOf = (mobile: boolean) => createBeats({ name: 'memorial', cues: mobile ? studyStation.cues.phone : studyStation.cues.desktop, minS: [STUDY.minS], loop: false });
-  const studyBeats = { desktop: beatsOf(false), phone: beatsOf(true) };
-  const beatsFor = (aspect: number) => (aspect < 0.9 ? studyBeats.phone : studyBeats.desktop);
+  /** Each station's least seconds (its moment's beat). */
+  const MIN_S: Record<string, number> = { study: STUDY.minS, grad: GRAD.minS };
+  for (const id of ['study', 'grad']) if (!STATIONS.some((x) => x.id === id)) throw new Error(`memorial: route.ts has no station '${id}'`);
+  const rigs = STATIONS.map((st, i) => {
+    const of = (mobile: boolean) => createBeats({ name: `memorial-${st.id}`, cues: mobile ? st.cues.phone : st.cues.desktop, minS: [MIN_S[st.id] ?? 4], loop: false });
+    return { st, i, desktop: of(false), phone: of(true) };
+  });
+  const rigOf = (id: string) => rigs.find((r) => r.st.id === id)!;
+  const beatsFor = (id: string, aspect: number) => (aspect < 0.9 ? rigOf(id).phone : rigOf(id).desktop);
   const LABELS = STATIONS.map(labelOf);
   const tags = new TagLayer(shared, STATIONS.length, LABELS.map((l) => l || ' '));
   for (const m of tags.meshes) root.add(m);
@@ -1547,21 +1608,31 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     if (s > sFootM) return MathUtils.lerp(footY, PY, (s - sFootM) / (sTopM - sFootM));
     return g(x, z);
   };
-  /** The walk's eye at s (corners rounded: an average along it). */
-  const eyeAt = (s: number, out: Vector3) => {
-    out.set(0, 0, 0);
-    const n = 5;
-    for (let i = 0; i < n; i++) {
-      const [x, z] = memWalkAt(s + (i - 2) * 0.9);
-      out.x += x;
-      out.z += z;
+  /**
+   * The eye at σ along its path (route.ts memEyeAt: the walk, with the library station's detour): the walk's corners
+   * rounded by an average along it, as before; on the detour and within the average's reach of it, the curve itself
+   * (smooth already; there the walk is straight, so the two agree).
+   */
+  const eyeAt = (sig: number, out: Vector3) => {
+    const e = memEyeAt(sig);
+    if (memNearDetour(sig, 1.8)) out.set(T0.x + e.x, 0, T0.z + e.z);
+    else {
+      out.set(0, 0, 0);
+      const n = 5;
+      for (let i = 0; i < n; i++) {
+        const q = memEyeAt(sig + (i - 2) * 0.9);
+        out.x += q.x;
+        out.z += q.z;
+      }
+      out.x = T0.x + out.x / n;
+      out.z = T0.z + out.z / n;
     }
-    out.x = T0.x + out.x / n;
-    out.z = T0.z + out.z / n;
-    out.y = groundAtS(s, out.x, out.z) + MEMORIAL.eye;
+    out.y = groundAtS(e.s, out.x, out.z) + MEMORIAL.eye;
     return out;
   };
   const towerAim = wv(0, PY + 19, 0);
+  /** Graduation's gaze: between the clock and the shield. */
+  const gradAim = wv(0, PY + (CLOCK.y + SHIELD.y) / 2, 0);
   const doorAim = door.clone().setY(PY + 3.4);
   let arrive: { aspect: number; pos: Vector3; target: Vector3 } | null = null;
   const pickOff = 31;
@@ -1586,7 +1657,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       if (f0.u < e.dwellStart || f0.u > e.end) return;
       const pc = f0.camera as PerspectiveCamera;
       // A station's moment still playing holds the walk where scroll would show it (beats.ts; live frames only).
-      const hu = beatsFor(pc.aspect).cameraU(f0);
+      const hu = Math.min(...rigs.map((r) => (pc.aspect < 0.9 ? r.phone : r.desktop).cameraU(f0)));
       const f = hu < f0.u - 1e-3 ? { ...f0, u: hu } : f0;
       const vh = f.u - e.dwellStart;
       // Held on the sign under the teaser: the route's spline (a slow drift on). Then the walk, blending in from there.
@@ -1595,39 +1666,51 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const A = ctx.shotAt(e.dwellStart + MEM_CLEAR, pc.aspect < 0.9);
           arrive = { aspect: pc.aspect, pos: A.pos.clone(), target: A.target.clone() };
         }
-        const s = memWalkS(vh);
-        const s0 = memWalkS(MEM_CLEAR);
-        eyeAt(s, cam3);
+        // σ: along the eye's path (the walk with the study's detour); vb: the walk's own timeline (MEM_SHIFT vh earlier
+        // after the detour), which every vh below is written in.
+        const sig = memEyeSigma(vh);
+        const vb = memBaseVh(vh);
+        const s = memEyeAt(sig).s;
+        const s0 = memEyeSigma(MEM_CLEAR);
+        eyeAt(sig, cam3);
         // The fitted arrival's offset from the walk fades over its first 14 m.
         eyeAt(s0, v);
         const off = arrive.pos.clone().sub(v);
-        cam3.addScaledVector(off, 1 - smooth(s0, s0 + 14, s));
-        // Looking on along the walk, 9 m ahead; up at the tower from the foot of the steps; at the door at the end.
-        eyeAt(Math.min(s + 9, MEM_WALK_LENGTH), tgt3);
+        cam3.addScaledVector(off, 1 - smooth(s0, s0 + 14, sig));
+        // Looking on along the path, 9 m ahead; up at the tower from the foot of the steps; at the door at the end.
+        eyeAt(Math.min(sig + 9, MEM_EYE_LENGTH), tgt3);
         // (Eased onto the door over the 10 m before the look-ahead runs out of walk: switched at once, the view lurched
         // 18° in half a vh.)
-        tgt3.lerp(doorAim, smooth(MEM_WALK_LENGTH - 19, MEM_WALK_LENGTH - 9, s));
-        const up = smooth(152, 168, vh) * (1 - smooth(182, 198, vh));
+        tgt3.lerp(doorAim, smooth(MEM_EYE_LENGTH - 19, MEM_EYE_LENGTH - 9, sig));
+        const up = smooth(152, 168, vb) * (1 - smooth(182, 198, vb));
         tgt3.lerp(towerAim, up * 0.32);
-        tgt3.lerp(doorAim, smooth(240, 262, vh));
+        tgt3.lerp(doorAim, smooth(240, 262, vb));
+        // Graduation (station 'grad'): at the pause at the foot of the steps the gaze lifts to the clock and the shield,
+        // and comes down again as the walk climbs on (turned evenly, eased both ways).
+        const cg = e.cues;
+        // (Cues are journey positions: f.u, not the dwell's vh.)
+        const wg = smooth(cg.grad! - 10, cg.grad!, f.u) * (1 - smooth(cg.gradDone!, cg.gradDone! + 12, f.u));
+        if (wg > 0) {
+          const len = tgt3.distanceTo(cam3);
+          const dWalk = tgt3.clone().sub(cam3).normalize();
+          const dUp = gradAim.clone().sub(cam3).normalize();
+          tgt3.copy(cam3).addScaledVector(turnTowards(dWalk, dUp, wg), len);
+        }
         const k = smooth(MEM_CLEAR, MEM_CLEAR + 22, vh);
         const from = arrive.target.clone().sub(arrive.pos).add(cam3);
         tgt3.lerp(from, 1 - k);
-        // Phones only: a glance into the study's window (its portrait lens leaves the station ~34 px from the walk's own
-        // look). The eyes turn towards the station and back, eased, between the route's glance cues; the walk's position
-        // and pace are untouched. Desktops look ahead as the walk does.
-        if (pc.aspect < 0.9) {
-          const c = e.cues;
-          const w = GLANCE * smooth(c.glanceM!, c.studyM!, f.u) * (1 - smooth(c.studyDoneM!, c.glanceEndM!, f.u));
-          if (w > 0) {
-            const len = tgt3.distanceTo(cam3);
-            const dWalk = tgt3.clone().sub(cam3).normalize();
-            const dSt = studyC.clone().sub(cam3).normalize();
-            tgt3.copy(cam3).addScaledVector(dWalk.lerp(dSt, w).normalize(), len);
-          }
+        // The study's window (route.ts MEM_DETOUR): the eyes turn onto you as the detour slows towards the glass, stay
+        // there through the moment, and turn back onto the path as it moves on (eased both ways, turned evenly:
+        // turnTowards).
+        const ws = smooth(MEM_DETOUR.study - 12, MEM_DETOUR.study, vh) * (1 - smooth(MEM_DETOUR.studyDone, MEM_DETOUR.studyDone + 20, vh));
+        if (ws > 0) {
+          const len = tgt3.distanceTo(cam3);
+          const dPath = tgt3.clone().sub(cam3).normalize();
+          const dYou = studyAim.clone().sub(cam3).normalize();
+          tgt3.copy(cam3).addScaledVector(turnTowards(dPath, dYou, ws), len);
         }
         // Into the end move's first key over the last few vh (the spline takes over after the dwell).
-        const out = smooth(262, 270, vh);
+        const out = smooth(262, 270, vb);
         cam.pos.copy(cam3).lerp(cam.pos, out);
         cam.target.copy(tgt3).lerp(cam.target, out);
         look.copy(cam.target);
@@ -1744,41 +1827,67 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       for (const pk of picks) pk.layers.set(f.active && f.u >= e.dwellStart - 5 ? 0 : pickOff);
 
       // ── The library station: the lamp clicks on, the label types on, a page turns; you study the whole time. ──
-      const sb = beatsFor(cam.aspect).update(f);
+      const sb = beatsFor('study', cam.aspect).update(f);
       const sp = Math.min(1, sb.p);
       const lampOn = f.reduced ? 1 : smooth(0, 0.2, sp);
       mainMat.uniforms.uStudy!.value = lampOn;
       (mainMat.uniforms.uStudyL!.value as Vector4).set(study.bulb.x, study.bulb.y, study.bulb.z, 1.5);
       glowMat.uniforms.uStudy!.value = lampOn;
       const playing = motion && sp > 0 && sp < 1;
-      you.update(time, { lamp: study.bulb, lampOn, book: study.book, motion, turn: playing ? smooth(0.42, 0.85, sp) : undefined });
+      you.update(time, { lamp: study.bulb, lampOn, book: study.book, motion, moment: playing ? sp : undefined, screen: study.screen, screenOn: 0.6 + 0.4 * st.on });
       cam.updateMatrixWorld();
       const frozen = !motion;
-      const box = projectBox(study.box, cam, res);
-      const show = f.active && sp > 0;
-      const active = !frozen && sp < 1;
-      const age = frozen ? 9 : sp * STUDY.minS;
-      const tag: TagState | null = show
-        ? { ...box, age, row: 0, altRow: 0, altAge: active || frozen ? age : -1, level: active ? 1 : DONE, priority: 3, hidden: box.behind, canFlip: true, scale: phone ? 0.8 : 1 }
-        : null;
-      tags.set(0, tag);
-      tags.end(f.dt, f.pixelRatio, frozen);
-      // The station's box on the page (its button): in view, in the walk past the library.
-      if (f.live) {
-        const x0 = ((box.cx - box.hx) / res.x) * innerWidth;
-        const x1 = ((box.cx + box.hx) / res.x) * innerWidth;
-        const y0 = (1 - (box.cy + box.hy) / res.y) * innerHeight;
-        const y1 = (1 - (box.cy - box.hy) / res.y) * innerHeight;
-        const vhNow = f.u - e.dwellStart;
-        const on = f.active && !box.behind && vhNow >= MEM_CLEAR && vhNow < beatsFor(cam.aspect).cue(f, 'corner') - e.dwellStart && x0 > 0 && x1 < innerWidth && y0 > 0 && y1 < innerHeight && y1 - y0 > 24;
-        journey.stations.study = { x0, y0, x1, y1, on, label: LABELS[0]! };
+
+      // ── The tower station (graduation): the hands spin on the way (by scroll: slowly, then faster), freeze at the
+      // foot of the steps, the face flares warm, the shield glows, the tower floodlit; the hands ease back to real
+      // time. Reduced motion: no spin; past the cue, the final state. ──
+      const gb = beatsFor('grad', cam.aspect).update(f);
+      const gp = Math.min(1, gb.p);
+      const G = gradOf(f.reduced ? (gp > 0 ? 1 : 0) : gp);
+      const c = e.cues;
+      const y = MathUtils.clamp((f.u - c.spin!) / (c.grad! - c.spin!), 0, 1);
+      const spinT = f.reduced ? 0 : GRAD.turns * (0.25 * y + 0.75 * y * y);
+      story.minute = f.reduced ? 0 : gp > 0 ? MathUtils.lerp(GRAD.turns, Math.ceil(GRAD.turns), G.back) : spinT;
+      story.hour = f.reduced ? 0 : gp > 0 ? MathUtils.lerp(GRAD.turns / 12, Math.ceil(GRAD.turns / 12), G.back) : spinT / 12;
+      faceMat.uniforms.uMin!.value += story.minute * Math.PI * 2;
+      faceMat.uniforms.uHour!.value += story.hour * Math.PI * 2;
+      faceMat.uniforms.uGlow!.value = 0.9 * (1 + 2.6 * G.flare + 0.35 * G.shield);
+      faceMat.uniforms.uFaceWarm!.value = G.warm;
+      faceMat.uniforms.uShield!.value = 0.5 + 0.5 * G.shield;
+      faceMat.uniforms.uShieldGlow!.value = G.shield * (0.75 + 0.5 * G.flare);
+      mainMat.uniforms.uTowerLit!.value = G.tower * 0.5;
+
+      // ── The stations' tags and their boxes on the page (buttons). ──
+      const side = v.copy(cam.position).sub(TC).dot(ax) > 0 ? 1 : -1;
+      for (let k = 0; k < 4; k++) gradBox[k]!.copy(gradFace[side > 0 ? 1 : 0]![k]!);
+      const stationOf = (id: string) => {
+        if (id === 'study') return { pts: study.box, p: sp, minS: STUDY.minS, from: MEM_CLEAR, to: c.corner! - e.dwellStart };
+        return { pts: gradBox, p: gp, minS: GRAD.minS, from: c.grad! - e.dwellStart, to: c.arch! - e.dwellStart };
+      };
+      for (const r of rigs) {
+        const S0 = stationOf(r.st.id);
+        const box = projectBox(S0.pts, cam, res);
+        const show = f.active && S0.p > 0;
+        const active = !frozen && S0.p < 1;
+        const age = frozen ? 9 : S0.p * S0.minS;
+        tags.set(r.i, show ? { ...box, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level: active ? 1 : DONE, priority: 3, hidden: box.behind, canFlip: true, scale: phone ? 0.8 : 1 } : null);
+        if (f.live) {
+          const x0 = ((box.cx - box.hx) / res.x) * innerWidth;
+          const x1 = ((box.cx + box.hx) / res.x) * innerWidth;
+          const y0 = (1 - (box.cy + box.hy) / res.y) * innerHeight;
+          const y1 = (1 - (box.cy - box.hy) / res.y) * innerHeight;
+          const vhNow = f.u - e.dwellStart;
+          const on = f.active && !box.behind && vhNow >= S0.from && vhNow < S0.to && x0 > 0 && x1 < innerWidth && y0 > 0 && y1 < innerHeight && y1 - y0 > 24;
+          journey.stations[r.st.id] = { x0, y0, x1, y1, on, label: LABELS[r.i]! };
+        }
       }
+      tags.end(f.dt, f.pixelRatio, frozen);
 
       // ?debug: what the walk looks at (fitCheck: in frame, clear of the teaser), the eye's height, the life.
       if (journey.traceShot && f.active) {
         const inDwell = f.u >= e.dwellStart && f.u <= e.end;
         const vh = f.u - e.dwellStart;
-        const s = memWalkS(vh);
+        const s = memEyeAt(memEyeSigma(vh)).s;
         const aim = vh < MEM_CLEAR ? signC.clone().setY(signC.y + SIGN.y + SIGN.h / 2) : look;
         cam.updateMatrixWorld();
         const pp = projectBox([aim], cam, res);
@@ -1796,6 +1905,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           life: { walkers: nW, standing: nS, seated: nT, snow: NS },
           triangles: mainGeo.attributes.position!.count / 3,
           clock: [hh, Math.floor(mm)],
+          beats: rigs.map((r) => ({ id: r.st.id, desktop: { p: +r.desktop.st.p.toFixed(3), cam: +r.desktop.st.cam.toFixed(1) }, phone: { p: +r.phone.st.p.toFixed(3), cam: +r.phone.st.cam.toFixed(1) } })),
+          turns: [+story.minute.toFixed(2), +story.hour.toFixed(2)],
           /** The library's frame (u along its north-east side from the north corner, v inwards, y): world metres. */
           lib: { La, Lb, floor: G0, at: (u: number, v: number, y: number) => P(u, v, y).toArray() },
           /** The library station's box (you, the chair, the desk set): world corners. */
@@ -1808,7 +1919,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       for (const m of [glow, snow]) unlate(m);
       tags.dispose();
       you.dispose();
-      delete journey.stations.study;
+      for (const r of rigs) delete journey.stations[r.st.id];
       night.dispose();
       figs.dispose();
       for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, signMesh.geometry, libName.geometry]) x.dispose();

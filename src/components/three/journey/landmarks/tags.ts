@@ -42,7 +42,8 @@ export const EDGE = 24;
 const PAD = 4;
 const POP = 0.18;
 const ROW = 32;
-const ATLAS_W = 320;
+/** Atlas width (px): the longest label, "MAY 2025 · BSc COMPLETE", is ~330. */
+const ATLAS_W = 400;
 /** Label scale: atlas px → CSS px. */
 const LABEL_K = 0.55;
 

@@ -60,6 +60,11 @@ const stations = entries.flatMap((te) => {
               </h2>
               <p class="mono">{x.org}</p>
               <p class="mono dim">{experienceDates(x)}</p>
+              {station.which === 'end' && (
+                <p class="mono station-status">
+                  <span aria-hidden="true">✓</span>&nbsp;Complete
+                </p>
+              )}
               <p class="text">{x.summary}</p>
               {x.bullets.length > 0 && (
                 <ul class="highlights">
