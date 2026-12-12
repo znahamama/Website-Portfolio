@@ -69,3 +69,37 @@ export class LatePass extends Pass {
     camera.layers.mask = mask;
   }
 }
+
+/**
+ * ?debug: the NaN pixel detector. After the late layer (everything the scene draws, before the fog bank and bloom), on
+ * request it reads the frame's HDR buffer back and counts non-finite pixels (a half float with every exponent bit set:
+ * NaN or ±Inf). One such pixel is enough for bloom's mip chain to spread it into a black box. A pass-through otherwise.
+ */
+export class NanProbe extends Pass {
+  /** Set by journey.nanCheck(); resolved with the next frame's count. */
+  request: ((r: { nan: number; pixels: number; first: [number, number] | null }) => void) | null = null;
+  constructor() {
+    super('NanProbe');
+    this.needsSwap = false;
+  }
+  override render(renderer: WebGLRenderer, inputBuffer: WebGLRenderTarget) {
+    const done = this.request;
+    if (!done) return;
+    this.request = null;
+    const { width: w, height: h } = inputBuffer;
+    const px = new Uint16Array(w * h * 4);
+    renderer.readRenderTargetPixels(inputBuffer, 0, 0, w, h, px);
+    let nan = 0;
+    let first: [number, number] | null = null;
+    for (let i = 0; i < w * h; i++) {
+      for (let c = 0; c < 3; c++) {
+        if ((px[i * 4 + c]! & 0x7c00) === 0x7c00) {
+          nan++;
+          first ??= [i % w, h - 1 - Math.floor(i / w)];
+          break;
+        }
+      }
+    }
+    done({ nan, pixels: w * h, first });
+  }
+}

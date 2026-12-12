@@ -161,6 +161,7 @@ const experienceChapters = entries.flatMap((te) => {
                     ))}
                   </ul>
                 )}
+                {x.highlight && <p class="text highlight">{x.highlight}</p>}
                 {x.link && (
                   <p class="chapter-links">
                     <a class="act" href={x.link} rel="noopener">

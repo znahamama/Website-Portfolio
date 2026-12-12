@@ -1,0 +1,90 @@
+---
+/**
+ * The stations' buttons and cards (Memorial University's: route.ts `stations`). Each station in the scene has a real
+ * <button> here, put over it every frame from the scene's box (journey.stations): a click on the station is a click on
+ * it, and keyboard and screen-reader users reach it by Tab. It opens a compact card for its experience entry, beside
+ * the station on the side away from it (phones: a bottom sheet). The card is not modal: scroll carries on, Esc or its
+ * close button closes it, focus goes into it and back to the station's button. No fill: the scene's fog thickens
+ * behind it (fog-bank.ts setRect), as behind the chapter panel. Everything comes from the experience yaml.
+ */
+import { experienceDates, experienceMarks, getContent } from '../../lib/content';
+import type { TimelineEntry } from '../../journey/route';
+
+interface Props {
+  entries: TimelineEntry[];
+}
+const { entries } = Astro.props;
+const { experience } = await getContent();
+const stations = entries.flatMap((te) => {
+  const e = te.entry;
+  if (e.kind !== 'stop' || e.content.kind !== 'experience' || !e.stations) return [];
+  const items = experience.filter((x) => e.content.kind === 'experience' && e.content.ids.includes(x.id));
+  const marks = experienceMarks(items);
+  return e.stations.map((s) => {
+    const item = items.find((x) => x.id === s.content)!;
+    const mark = marks.find((m) => m.id === s.content && m.which === s.which);
+    return { stop: e.id, station: s, item, label: mark ? `${mark.date} · ${mark.label}` : item.data.title };
+  });
+});
+---
+
+<div class="stations" data-stations>
+  {
+    stations.map(({ stop, station, item, label }) => {
+      const x = item.data;
+      const id = `station-${station.id}`;
+      return (
+        <>
+          <button
+            type="button"
+            class="station-btn"
+            data-station={station.id}
+            data-stop={stop}
+            aria-controls={id}
+            aria-expanded="false"
+            hidden
+          >
+            <span class="sr-only">{`${label}: ${x.title}, details`}</span>
+          </button>
+          <section class="station-card" id={id} data-card={station.id} role="dialog" aria-modal="false" aria-labelledby={`${id}-title`} tabindex="-1" hidden>
+            <span class="ticks" aria-hidden="true" />
+            <div class="station-body" data-lenis-prevent>
+              <div class="dialog-head">
+                <p class="mono station-label">{label}</p>
+                <button type="button" class="act dialog-close" data-close aria-label="Close">
+                  <span class="b">[</span>&nbsp;Esc&nbsp;<span class="b">]</span>
+                </button>
+              </div>
+              <h2 class="station-title" id={`${id}-title`}>
+                {x.title}
+              </h2>
+              <p class="mono">{x.org}</p>
+              <p class="mono dim">{experienceDates(x)}</p>
+              <p class="text">{x.summary}</p>
+              {x.bullets.length > 0 && (
+                <ul class="highlights">
+                  {x.bullets.map((b) => (
+                    <li>{b}</li>
+                  ))}
+                </ul>
+              )}
+              {x.highlight && <p class="text highlight">{x.highlight}</p>}
+              {x.link && (
+                <p class="chapter-links">
+                  <a class="act" href={x.link} rel="noopener">
+                    Credential&nbsp;<span aria-hidden="true">↗</span>
+                  </a>
+                </p>
+              )}
+            </div>
+          </section>
+        </>
+      );
+    })
+  }
+</div>
+
+<script>
+  import { startStations } from './stations';
+  startStations();
+</script>

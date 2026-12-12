@@ -18,16 +18,18 @@ import {
   Vector4,
   type PerspectiveCamera,
 } from 'three';
-import { MEM_CLEAR, MEM_WALK_LENGTH, MEMORIAL, memWalkAt, memWalkS } from '../../../../journey/route';
+import { MEM_CLEAR, MEM_WALK_LENGTH, MEMORIAL, memWalkAt, memWalkS, ROUTE, type Station } from '../../../../journey/route';
 import { journey } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { baseLights, loadCity, PAINT_MAX, type CityData } from '../city/city';
 import type { SharedCity } from '../city/shared';
-import { withEdges } from '../effects';
+import { nanSafe, SAFE_N, withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
+import { createBeats } from './beats';
 import { createFigures, STEP } from './figures';
 import { createNight } from './george-night';
-import { projectBox } from './tags';
+import { projectBox, TagLayer, type TagState } from './tags';
+import { createYou, DESK_Y, SEAT_Y } from './you';
 import type { Landmark, LandmarkContext } from './types';
 
 /**
@@ -66,6 +68,16 @@ import type { Landmark, LandmarkContext } from './types';
 const TERRACE = { rows: 9, rise: 1.9, back: 1.7, glass: 0.85, first: 0.6 } as const;
 /** The library's base: ground-floor height, the band above it, the colonnade's set-back and column spacing (m). */
 const LIB_BASE = { ground: 3.8, band: 4.6, recess: 1.3, bay: 6.1 } as const;
+/**
+ * The library station (route.ts stations 'study'): the colonnade bay whose glazing opens on a lit study room, you at a
+ * desk just inside the glass. `u`: the bay's middle along the north-east side from the north corner (m; mid-way between
+ * the columns at 56.8 and 63.1, where the approved walk sees the desk largest while it is still in frame: measured,
+ * route.ts cues); `half` the opening's half-width, `depth` the room's; `yaw` how far you sit turned from the window
+ * towards the approaching walk (radians); the ceiling's brightness; the moment's real-time minimum (s).
+ */
+const STUDY = { u: 60, half: 2.65, depth: 4.2, yaw: 0.4, ceiling: 0.42, minS: 3.6 } as const;
+/** Phones: how far the glance turns the eyes from the walk's look towards the station (0: none, 1: straight at it). */
+const GLANCE = 0.9;
 /** The library's ground floor (m above the sea): between the north corner's ground and the east corner's. */
 const LIB_FLOOR = 62.6;
 /** Night: how much of each terrace row's glass is lit at the start (step 2 drives uRowLit row by row). */
@@ -122,7 +134,7 @@ function mulberry32(a: number) {
 }
 
 /** Surface kinds (the shader's vMat.x). */
-const K = { concrete: 0, glass: 1, band: 2, brick: 3, tower: 4, lobby: 5, baseband: 6, canopy: 7, trim: 8, grass: 9, paving: 10, metal: 13, wood: 14, snow: 15 } as const;
+const K = { concrete: 0, glass: 1, band: 2, brick: 3, tower: 4, lobby: 5, baseband: 6, canopy: 7, trim: 8, grass: 9, paving: 10, metal: 13, wood: 14, snow: 15, shelf: 16, book: 17, screen: 18, paper: 19 } as const;
 
 type V2 = readonly [number, number];
 
@@ -217,16 +229,13 @@ class Geo {
 function withCampus(m: ShaderMaterial, warm: Color) {
   const vmain = 'void main() {';
   const out = '// Unbuilt faces take the sky colour';
-  const dn = 'vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));';
+  // (nanSafe has already guarded the derivative normal and clamped N·V: effects.ts.)
+  const dn = SAFE_N;
   if (!m.vertexShader.includes(vmain) || !m.fragmentShader.includes(out) || !m.fragmentShader.includes(dn)) throw new Error('memorial: unexpected structure shader');
   m.vertexShader = m.vertexShader.replace(vmain, `attribute vec4 aMat;\nattribute vec3 aNrm;\nvarying vec4 vMat;\nvarying vec3 vNrm;\n${vmain}\n  vMat = aMat;\n  vNrm = mat3(modelMatrix) * aNrm;`);
   m.fragmentShader = m.fragmentShader
     // The face normal from the geometry (Geo.tri), not from derivatives (see there).
     .replace(dn, 'vec3 N = normalize(vNrm);')
-    // The silhouette terms raise 1 − N·V to a power; where the view meets a face head-on N·V rounds to just over 1,
-    // and pow() of a negative base is NaN: one pixel, on the wall straight ahead, which bloom's mip chain spread into
-    // a black box that came and went with the sway (at the sign, along the library, on the steps).
-    .replaceAll('max(dot(N, V), 0.0)', 'clamp(dot(N, V), 0.0, 1.0)')
     .replace(
       'void main()',
       `uniform vec3 uWarm;
@@ -234,7 +243,15 @@ uniform float uCTime, uNight;
 uniform float uRowLit[${TERRACE.rows}];
 uniform vec4 uPool[${POOLS}];
 uniform int uPoolN;
+// The study's desk lamp (the library station): its bulb and reach (m), and how much it is on.
+uniform vec4 uStudyL;
+uniform float uStudy;
 varying vec4 vMat;
+// A book's cover or spine colour (w: which), muted: maroon, navy, ochre, green, cream.
+vec3 bookCol(float w) {
+  float i = mod(floor(w + 0.5), 5.0);
+  return i < 0.5 ? vec3(0.42, 0.09, 0.09) : i < 1.5 ? vec3(0.1, 0.14, 0.3) : i < 2.5 ? vec3(0.52, 0.37, 0.14) : i < 3.5 ? vec3(0.14, 0.25, 0.15) : vec3(0.64, 0.6, 0.5);
+}
 varying vec3 vNrm;
 // A pane's mullions and transoms: 1 inside the glass, 0 on the frame (anti-aliased).
 float paneOf(vec2 f, vec2 aw, vec2 lo, vec2 hi) {
@@ -361,6 +378,32 @@ void main()`,
     } else if (kind == ${K.snow}) {
       alb = vec3(0.7, 0.72, 0.76);
       lit *= 0.5;
+    } else if (kind == ${K.shelf}) {
+      // The study's bookshelves: boards every 0.42 m, books of varied heights and colours between them (far off, their
+      // average).
+      float fy = (q.y - 0.08) / 0.42;
+      float row = floor(fy);
+      vec2 cell = vec2(q.x / 0.045, fract(fy));
+      vec2 aw = max(fwidth(vec2(q.x / 0.045, fy)), vec2(1e-4));
+      float fa = farOf(aw);
+      float h = hash13(vec3(floor(cell.x + 5.0 * row), row, 4.0));
+      float bk = step(0.07, cell.y) * step(cell.y, 0.55 + 0.38 * h) * step(0.0, row) * step(row, 4.5);
+      alb = mix(vec3(0.3, 0.19, 0.11), bookCol(floor(h * 5.0)), mix(bk, 0.62, fa));
+      lit *= 0.5;
+    } else if (kind == ${K.book}) {
+      alb = bookCol(w);
+      lit *= 0.7;
+    } else if (kind == ${K.paper}) {
+      // Paper: faint lines of type.
+      alb = vec3(0.86, 0.83, 0.74) * (1.0 - 0.18 * step(0.55, fract(q.y / 0.012)) * (1.0 - farOf(max(fwidth(q / 0.012), vec2(1e-4)))));
+      lit *= 0.6;
+    } else if (kind == ${K.screen}) {
+      // The laptop's screen, lit from within: pale, lines of type (far off, their average).
+      vec2 cell = vec2(q.x / 0.28, q.y / 0.012);
+      vec2 aw = max(fwidth(cell), vec2(1e-4));
+      float ln = mix(step(0.5, fract(cell.y)) * step(fract(cell.x * 0.37 + hash13(vec3(floor(cell.y), 2.0, 1.0))), 0.8), 0.4, farOf(aw));
+      lit = vec3(0.5, 0.56, 0.68) * (0.28 + 0.22 * ln) * (0.45 + 0.55 * uStudy) * night * solid;
+      alb = vec3(0.0);
     }
     // Snow lying on the ground's upward faces, in patches.
     if ((kind == ${K.grass} || kind == ${K.paving} || kind == ${K.concrete}) && N.y > 0.75) {
@@ -378,6 +421,9 @@ void main()`,
     }
     pl = 1.0 - exp(-pl);
     lit += alb * mix(vec3(1.0), uWarm, 0.45) * pl * 0.5 * night * solid;
+    // The desk lamp: a warm pool round the desk, falling off fast.
+    vec3 sd = wp - uStudyL.xyz;
+    lit += alb * uWarm * exp(-dot(sd, sd) / (uStudyL.w * uStudyL.w)) * uStudy * 1.2 * night * solid;
   }
   ${out}`,
     );
@@ -388,6 +434,8 @@ void main()`,
     uRowLit: { value: Array.from({ length: TERRACE.rows }, () => ROW_LIT) },
     uPool: { value: Array.from({ length: POOLS }, () => new Vector4()) },
     uPoolN: { value: 0 },
+    uStudyL: { value: new Vector4(0, -1e4, 0, 1) },
+    uStudy: { value: 0 },
   });
   m.needsUpdate = true;
   return m;
@@ -609,7 +657,13 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const r = LIB_BASE.recess;
       const a2 = a.clone().addScaledVector(n, r).addScaledVector(dir, r);
       const b2 = b.clone().addScaledVector(n, r).addScaledVector(dir, -r);
-      geo.wall([a2.x, a2.z], [b2.x, b2.z], libGround, G0 + LIB_BASE.ground, K.lobby, 0.16, 0.5, G0);
+      if (i === 0) {
+        // The north-east side: the study's bay (STUDY) opens on its room; the glazing either side, a sill under it.
+        const s0 = P(STUDY.u - STUDY.half, r, 0);
+        const s1 = P(STUDY.u + STUDY.half, r, 0);
+        geo.wall([a2.x, a2.z], [s0.x, s0.z], libGround, G0 + LIB_BASE.ground, K.lobby, 0.16, 0.5, G0);
+        geo.wall([s1.x, s1.z], [b2.x, b2.z], libGround, G0 + LIB_BASE.ground, K.lobby, 0.16, 0.5, G0);
+      } else geo.wall([a2.x, a2.z], [b2.x, b2.z], libGround, G0 + LIB_BASE.ground, K.lobby, 0.16, 0.5, G0);
       geo.quad(a.clone().setY(G0 + LIB_BASE.ground), b.clone().setY(G0 + LIB_BASE.ground), b2.clone().setY(G0 + LIB_BASE.ground), a2.clone().setY(G0 + LIB_BASE.ground), K.concrete, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.4);
       const len = a.distanceTo(b);
       const nCol = Math.floor(len / LIB_BASE.bay);
@@ -680,6 +734,92 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     const e1 = P(La + 0.05, tSE + 6, 0);
     geo.wall([e0.x, e0.z], [e1.x, e1.z], G0, G0 + 3.2, K.lobby, 0.7, 0.6, G0);
   }
+
+  // ── The library station: the study room behind the opened bay, the desk set, you (you.ts). ──
+  const study = (() => {
+    const r = LIB_BASE.recess;
+    const U0 = STUDY.u - STUDY.half;
+    const U1 = STUDY.u + STUDY.half;
+    const RV = r + STUDY.depth;
+    const RT = G0 + LIB_BASE.ground;
+    // Its floor: the ground there stands above the library's nominal floor (G0, nearer the north corner's ground), so
+    // the room's floor is the highest ground under it (the terrain's grid would show through it otherwise).
+    let F = G0;
+    for (let u = U0; u <= U1 + 1e-6; u += (U1 - U0) / 6)
+      for (let v = r; v <= RV + 1e-6; v += STUDY.depth / 6) {
+        const q = P(u, v, 0);
+        F = Math.max(F, g(q.x, q.z) + 0.04);
+      }
+    const c2 = (u: number, v: number): V2 => {
+      const p = P(u, v, 0);
+      return [p.x, p.z];
+    };
+    const W = U1 - U0;
+    // The room: a wood floor, a lit ceiling (downlights), bookshelves along the back, panelled side walls.
+    geo.quad(P(U0, r, F), P(U1, r, F), P(U1, RV, F), P(U0, RV, F), K.wood, [[0, 0], [W, 0], [W, STUDY.depth], [0, STUDY.depth]], 0, 0.5);
+    geo.quad(P(U0, r, RT), P(U1, r, RT), P(U1, RV, RT), P(U0, RV, RT), K.canopy, [[0, 0], [W, 0], [W, STUDY.depth], [0, STUDY.depth]], STUDY.ceiling, 0.5);
+    geo.wall(c2(U0, RV), c2(U1, RV), F, F + 2.3, K.shelf, 0, 0.55, F);
+    geo.wall(c2(U0, RV), c2(U1, RV), F + 2.3, RT, K.concrete, 0, 0.55);
+    geo.wall(c2(U0, r), c2(U0, RV), F, RT, K.wood, 0, 0.42);
+    geo.wall(c2(U1, r), c2(U1, RV), F, RT, K.wood, 0, 0.42);
+    // The window: mullions (three panes; you sit in the middle one), a transom, the sill.
+    for (let k = 0; k <= 3; k++) geo.box(P(U0 + (W * k) / 3, r, 0), aAx, bAx, 0.07, 0.1, F, RT, K.metal, 0, 0.6);
+    geo.box(P(STUDY.u, r, 0), aAx, bAx, W, 0.1, F + 2.4, F + 2.46, K.metal, 0, 0.6);
+    geo.box(P(STUDY.u, r, 0), aAx, bAx, W, 0.3, libGround, F + 0.04, K.concrete, 0, 0.55);
+    // The desk: along the window, just inside it.
+    const deskV = r + 0.5;
+    geo.box(P(STUDY.u, deskV, 0), aAx, bAx, 1.4, 0.7, F + DESK_Y - 0.035, F + DESK_Y, K.wood, 0, 0.6);
+    for (const [du, dv] of [[-0.66, -0.31], [0.66, -0.31], [-0.66, 0.31], [0.66, 0.31]] as const)
+      geo.box(P(STUDY.u + du, deskV + dv, 0), aAx, bAx, 0.04, 0.04, F, F + DESK_Y - 0.035, K.metal, 0, 0.6, false);
+    // You: on a chair behind the desk, facing the window, turned a little towards the walk coming up from the south-east.
+    const fz = bAx.clone().negate().multiplyScalar(Math.cos(STUDY.yaw)).addScaledVector(aAx, Math.sin(STUDY.yaw));
+    const fx = new Vector3(fz.z, 0, -fz.x);
+    const O = P(STUDY.u, deskV + 0.75, F);
+    /** A point in your own frame (x right of the figure's +x, y up from the floor, z forward), in the world. */
+    const L = (x: number, y: number, z: number) => O.clone().addScaledVector(fx, x).addScaledVector(fz, z).setY(F + y);
+    // The chair: a column on a star base, the seat, the back.
+    geo.box(L(0, 0, -0.02), fx, fz, 0.5, 0.5, F, F + 0.03, K.metal, 0, 0.55);
+    geo.box(L(0, 0, -0.02), fx, fz, 0.05, 0.05, F + 0.03, F + SEAT_Y - 0.05, K.metal, 0, 0.55, false);
+    geo.box(L(0, 0, -0.02), fx, fz, 0.46, 0.44, F + SEAT_Y - 0.05, F + SEAT_Y, K.metal, 0, 0.55);
+    geo.box(L(0, 0, -0.25), fx, fz, 0.44, 0.05, F + SEAT_Y + 0.1, F + SEAT_Y + 0.55, K.metal, 0, 0.55);
+    // The laptop: its base under your hands, the screen at its far edge, its lid's back towards the window.
+    const D = DESK_Y;
+    geo.box(L(0, 0, 0.64), fx, fz, 0.34, 0.24, F + D, F + D + 0.018, K.metal, 0, 0.6);
+    {
+      const z0 = 0.76;
+      const z1 = 0.82;
+      const y0 = D + 0.018;
+      const y1 = D + 0.24;
+      const corner = (x: number, y: number, z: number) => L(x, y, z);
+      geo.quad(corner(-0.17, y0, z0), corner(0.17, y0, z0), corner(0.17, y1, z1), corner(-0.17, y1, z1), K.screen, [[0, 0], [0.34, 0], [0.34, 0.22], [0, 0.22]], 0, 0.6);
+      geo.quad(corner(-0.17, y0, z0 + 0.008), corner(0.17, y0, z0 + 0.008), corner(0.17, y1, z1 + 0.008), corner(-0.17, y1, z1 + 0.008), K.metal, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.6);
+    }
+    // The open book on your left (the page turns on its spine: you.ts), a stack of books on your right.
+    geo.box(L(-0.4, 0, 0.6), fx, fz, 0.33, 0.24, F + D, F + D + 0.012, K.book, 0, 0.6);
+    geo.box(L(-0.475, 0, 0.6), fx, fz, 0.15, 0.21, F + D + 0.012, F + D + 0.03, K.paper, 0, 0.6);
+    geo.box(L(-0.325, 0, 0.6), fx, fz, 0.15, 0.21, F + D + 0.012, F + D + 0.03, K.paper, 0, 0.6);
+    [[0.034, 1], [0.03, 3], [0.04, 2]].reduce((y, [h, w]) => {
+      geo.box(L(0.42, 0, 0.62), fx, fz, 0.21, 0.27, F + y, F + y + h!, K.book, w, 0.6);
+      return y + h!;
+    }, D);
+    // The desk lamp: a base, a post, an arm over the desk, a shade; the bulb under it.
+    geo.box(L(0.52, 0, 0.92), fx, fz, 0.13, 0.13, F + D, F + D + 0.02, K.metal, 0, 0.6);
+    geo.box(L(0.52, 0, 0.92), fx, fz, 0.025, 0.025, F + D + 0.02, F + D + 0.44, K.metal, 0, 0.6, false);
+    geo.box(L(0.42, 0, 0.88), fx, fz, 0.22, 0.025, F + D + 0.42, F + D + 0.445, K.metal, 0, 0.6);
+    geo.box(L(0.32, 0, 0.84), fx, fz, 0.13, 0.13, F + D + 0.34, F + D + 0.43, K.metal, 0, 0.6);
+    const bulb = L(0.32, D + 0.33, 0.84);
+    return {
+      O,
+      yaw: Math.atan2(fz.x, fz.z),
+      bulb,
+      /** The open book's spine in your own frame (for the page). */
+      book: new Vector3(-0.4, D + 0.031, 0.6),
+      /** The station's box: you, the chair and the desk set. */
+      box: [-0.7, 0.7].flatMap((x) => [-0.35, 1.0].flatMap((z) => [0, 1.45].map((y) => L(x, y, z)))),
+      room: P(STUDY.u, r + 2, F + 2.2),
+      floor: F,
+    };
+  })();
 
   // ── Memorial Tower (OSM node 2048250898): the slab, the arch through it on the walk's axis, the plinths beside it. ──
   const S = MEMORIAL.slab;
@@ -1084,7 +1224,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
 
   // ── The structures' mesh. ──
   const mainGeo = geo.geometry();
-  const mainMat = withCampus(withEdges(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }), { fill: 0.22, rim: 0.55, wire: 0.4 }), warm);
+  const mainMat = withCampus(withEdges(nanSafe(structureMaterial(shared, tokens.stone, { vertical: true, shade: true })), { fill: 0.22, rim: 0.55, wire: 0.4 }), warm);
   mainMat.uniforms.uDraw!.value = mainMat.uniforms.uScan!.value = mainMat.uniforms.uBuild!.value = 1e5;
   mainMat.uniforms.uSoft!.value = 3;
   mainMat.uniforms.uNoiseAmp!.value = 3;
@@ -1100,6 +1240,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   pools.push([door.clone().addScaledVector(fN, 6).setY(PY + 0.5), 5]);
   pools.push([signC.clone().addScaledVector(sN, 1.4).setY(signC.y + 1.6), 3.2]);
   pools.push([P(La + 3, tName, G0 + 1.5), 6]);
+  // The study room's ceiling light (its shelves and floor in their colours).
+  pools.push([study.room, 3.2]);
   const poolU = mainMat.uniforms.uPool!.value as Vector4[];
   pools.slice(0, POOLS).forEach(([p, r], i) => poolU[i]!.set(p.x, p.y, p.z, r));
   mainMat.uniforms.uPoolN!.value = Math.min(POOLS, pools.length);
@@ -1108,12 +1250,15 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const night = createNight({ shared, root, g, street: ROAD_PTS, walls: [], doors: [], centre: wv(MEMORIAL.walk[0]![0], 0, MEMORIAL.walk[0]![1]), reach: 70, warm, half: 3.8 });
 
   // ── Glow: lamp heads (a hot core and a halo), the canopy's downlights, the sign's ground light. Late layer. ──
-  const glowPts: { p: Vector3; c: number; size: number; core: number }[] = [
+  const glowPts: { p: Vector3; c: number; size: number; core: number; gate?: number }[] = [
     ...heads.map((p) => ({ p, c: 0.5, size: 0.5, core: 1 })),
     ...heads.map((p) => ({ p: p.clone().setY(p.y - 0.3), c: 0.06, size: 4.5, core: 0 })),
     ...[-4, 0, 4].map((s) => ({ p: door.clone().addScaledVector(fDir, s).addScaledVector(fN, 3.2).setY(PY + CAN.y - 0.1), c: 0.45, size: 0.4, core: 1 })),
     { p: door.clone().addScaledVector(fN, 4).setY(PY + 2.4), c: 0.07, size: 9, core: 0 },
     { p: signC.clone().addScaledVector(sN, 1.2).setY(signC.y + 0.25), c: 0.3, size: 0.3, core: 1 },
+    // The study's desk lamp (on with the library station's moment).
+    { p: study.bulb, c: 0.5, size: 0.12, core: 1, gate: 1 },
+    { p: study.bulb.clone().setY(study.bulb.y - 0.15), c: 0.05, size: 1.6, core: 0, gate: 1 },
   ];
   // (Camera-facing quads, not point sprites: a point is clipped whole once its centre leaves the frame, so a lamp's
   // halo near the edge vanished at once; a quad is clipped per pixel.)
@@ -1126,15 +1271,16 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     glowGeo.setAttribute('aCol', new BufferAttribute(new Float32Array(per((q) => [warm.r * q.c, warm.g * q.c, warm.b * q.c])), 3));
     glowGeo.setAttribute('aSize', new BufferAttribute(new Float32Array(per((q) => [q.size])), 1));
     glowGeo.setAttribute('aCore', new BufferAttribute(new Float32Array(per((q) => [q.core])), 1));
+    glowGeo.setAttribute('aGate', new BufferAttribute(new Float32Array(per((q) => [q.gate ?? 0])), 1));
     glowGeo.setIndex(glowPts.flatMap((_, i) => [0, 1, 2, 0, 2, 3].map((k) => i * 4 + k)));
   }
   const glowMat = new ShaderMaterial({
-    uniforms: { uPx: { value: 1 }, uH: { value: 800 }, uW: { value: 1280 }, uOn: { value: 0 } },
+    uniforms: { uPx: { value: 1 }, uH: { value: 800 }, uW: { value: 1280 }, uOn: { value: 0 }, uStudy: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute vec2 aCorner;
       attribute vec3 aCol;
-      attribute float aSize, aCore;
-      uniform float uPx, uH, uW, uOn;
+      attribute float aSize, aCore, aGate;
+      uniform float uPx, uH, uW, uOn, uStudy;
       varying vec3 vCol;
       varying float vCore;
       varying vec2 vQ;
@@ -1148,7 +1294,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         // reaches its size cap (else it stayed whole, at its largest, until the head passed behind the lens, then was
         // gone); the hot core as its head comes up beside the lens.
         float near = aCore > 0.5 ? smoothstep(1.0, 5.0, -mv.z) : 1.0 - smoothstep(0.25 * uH, 0.6 * uH, px0);
-        vCol = aCol * uOn * near;
+        vCol = aCol * uOn * near * mix(1.0, uStudy, aGate);
         vCore = aCore;
         vQ = aCorner;
         clip.xy += aCorner * px / vec2(uW, uH) * clip.w;
@@ -1325,6 +1471,35 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     seated.push({ p, yaw: Math.atan2(-uz.x * s, -uz.z * s) });
   }
 
+  /** The station's middle (phones glance at it). */
+  const studyC = study.box.reduce((acc, q) => acc.add(q), new Vector3()).multiplyScalar(1 / study.box.length);
+
+  // ── You (you.ts), at the study's desk. ──
+  const you = createYou(shared, warm);
+  you.root.position.copy(study.O);
+  you.root.rotation.y = study.yaw;
+  root.add(you.root);
+
+  // ── The stations (route.ts stations): their moments (beats.ts; phones hold at their own cues), their labels (the
+  // experience yaml's dates: JourneyStage's data-memorial), and the box each puts on the page for its button. ──
+  const memStop = ROUTE.find((r) => r.id === 'memorial-university');
+  const STATIONS: readonly Station[] = (memStop?.kind === 'stop' && memStop.stations) || [];
+  const marks: { id: string; which: string; date: string; label: string }[] = JSON.parse(document.querySelector<HTMLElement>('.stage')?.dataset.memorial ?? '[]');
+  const labelOf = (s: Station) => {
+    const m = marks.find((x) => x.id === s.content && x.which === s.which);
+    return m ? `${m.date} · ${m.label}` : '';
+  };
+  const studyStation = STATIONS.find((x) => x.id === 'study');
+  if (!studyStation) throw new Error("memorial: route.ts has no station 'study'");
+  const beatsOf = (mobile: boolean) => createBeats({ name: 'memorial', cues: mobile ? studyStation.cues.phone : studyStation.cues.desktop, minS: [STUDY.minS], loop: false });
+  const studyBeats = { desktop: beatsOf(false), phone: beatsOf(true) };
+  const beatsFor = (aspect: number) => (aspect < 0.9 ? studyBeats.phone : studyBeats.desktop);
+  const LABELS = STATIONS.map(labelOf);
+  const tags = new TagLayer(shared, STATIONS.length, LABELS.map((l) => l || ' '));
+  for (const m of tags.meshes) root.add(m);
+  /** Tags: the active station's label full-strength accent; a station done at DONE. */
+  const DONE = 0.5;
+
   // ── State. ──
   const keep = new Set<number>();
   for (const r of data.buildings) {
@@ -1406,11 +1581,14 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   return {
     root,
     picks,
-    camera(f, cam) {
-      const e = f.entry;
-      if (f.u < e.dwellStart || f.u > e.end) return;
+    camera(f0, cam) {
+      const e = f0.entry;
+      if (f0.u < e.dwellStart || f0.u > e.end) return;
+      const pc = f0.camera as PerspectiveCamera;
+      // A station's moment still playing holds the walk where scroll would show it (beats.ts; live frames only).
+      const hu = beatsFor(pc.aspect).cameraU(f0);
+      const f = hu < f0.u - 1e-3 ? { ...f0, u: hu } : f0;
       const vh = f.u - e.dwellStart;
-      const pc = f.camera as PerspectiveCamera;
       // Held on the sign under the teaser: the route's spline (a slow drift on). Then the walk, blending in from there.
       if (vh >= MEM_CLEAR) {
         if (!arrive || arrive.aspect !== pc.aspect) {
@@ -1426,13 +1604,28 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         cam3.addScaledVector(off, 1 - smooth(s0, s0 + 14, s));
         // Looking on along the walk, 9 m ahead; up at the tower from the foot of the steps; at the door at the end.
         eyeAt(Math.min(s + 9, MEM_WALK_LENGTH), tgt3);
-        if (s + 9 > MEM_WALK_LENGTH) tgt3.lerp(doorAim, 1);
+        // (Eased onto the door over the 10 m before the look-ahead runs out of walk: switched at once, the view lurched
+        // 18° in half a vh.)
+        tgt3.lerp(doorAim, smooth(MEM_WALK_LENGTH - 19, MEM_WALK_LENGTH - 9, s));
         const up = smooth(152, 168, vh) * (1 - smooth(182, 198, vh));
         tgt3.lerp(towerAim, up * 0.32);
         tgt3.lerp(doorAim, smooth(240, 262, vh));
         const k = smooth(MEM_CLEAR, MEM_CLEAR + 22, vh);
         const from = arrive.target.clone().sub(arrive.pos).add(cam3);
         tgt3.lerp(from, 1 - k);
+        // Phones only: a glance into the study's window (its portrait lens leaves the station ~34 px from the walk's own
+        // look). The eyes turn towards the station and back, eased, between the route's glance cues; the walk's position
+        // and pace are untouched. Desktops look ahead as the walk does.
+        if (pc.aspect < 0.9) {
+          const c = e.cues;
+          const w = GLANCE * smooth(c.glanceM!, c.studyM!, f.u) * (1 - smooth(c.studyDoneM!, c.glanceEndM!, f.u));
+          if (w > 0) {
+            const len = tgt3.distanceTo(cam3);
+            const dWalk = tgt3.clone().sub(cam3).normalize();
+            const dSt = studyC.clone().sub(cam3).normalize();
+            tgt3.copy(cam3).addScaledVector(dWalk.lerp(dSt, w).normalize(), len);
+          }
+        }
         // Into the end move's first key over the last few vh (the spline takes over after the dwell).
         const out = smooth(262, 270, vh);
         cam.pos.copy(cam3).lerp(cam.pos, out);
@@ -1550,6 +1743,37 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
 
       for (const pk of picks) pk.layers.set(f.active && f.u >= e.dwellStart - 5 ? 0 : pickOff);
 
+      // ── The library station: the lamp clicks on, the label types on, a page turns; you study the whole time. ──
+      const sb = beatsFor(cam.aspect).update(f);
+      const sp = Math.min(1, sb.p);
+      const lampOn = f.reduced ? 1 : smooth(0, 0.2, sp);
+      mainMat.uniforms.uStudy!.value = lampOn;
+      (mainMat.uniforms.uStudyL!.value as Vector4).set(study.bulb.x, study.bulb.y, study.bulb.z, 1.5);
+      glowMat.uniforms.uStudy!.value = lampOn;
+      const playing = motion && sp > 0 && sp < 1;
+      you.update(time, { lamp: study.bulb, lampOn, book: study.book, motion, turn: playing ? smooth(0.42, 0.85, sp) : undefined });
+      cam.updateMatrixWorld();
+      const frozen = !motion;
+      const box = projectBox(study.box, cam, res);
+      const show = f.active && sp > 0;
+      const active = !frozen && sp < 1;
+      const age = frozen ? 9 : sp * STUDY.minS;
+      const tag: TagState | null = show
+        ? { ...box, age, row: 0, altRow: 0, altAge: active || frozen ? age : -1, level: active ? 1 : DONE, priority: 3, hidden: box.behind, canFlip: true, scale: phone ? 0.8 : 1 }
+        : null;
+      tags.set(0, tag);
+      tags.end(f.dt, f.pixelRatio, frozen);
+      // The station's box on the page (its button): in view, in the walk past the library.
+      if (f.live) {
+        const x0 = ((box.cx - box.hx) / res.x) * innerWidth;
+        const x1 = ((box.cx + box.hx) / res.x) * innerWidth;
+        const y0 = (1 - (box.cy + box.hy) / res.y) * innerHeight;
+        const y1 = (1 - (box.cy - box.hy) / res.y) * innerHeight;
+        const vhNow = f.u - e.dwellStart;
+        const on = f.active && !box.behind && vhNow >= MEM_CLEAR && vhNow < beatsFor(cam.aspect).cue(f, 'corner') - e.dwellStart && x0 > 0 && x1 < innerWidth && y0 > 0 && y1 < innerHeight && y1 - y0 > 24;
+        journey.stations.study = { x0, y0, x1, y1, on, label: LABELS[0]! };
+      }
+
       // ?debug: what the walk looks at (fitCheck: in frame, clear of the teaser), the eye's height, the life.
       if (journey.traceShot && f.active) {
         const inDwell = f.u >= e.dwellStart && f.u <= e.end;
@@ -1572,12 +1796,19 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           life: { walkers: nW, standing: nS, seated: nT, snow: NS },
           triangles: mainGeo.attributes.position!.count / 3,
           clock: [hh, Math.floor(mm)],
+          /** The library's frame (u along its north-east side from the north corner, v inwards, y): world metres. */
+          lib: { La, Lb, floor: G0, at: (u: number, v: number, y: number) => P(u, v, y).toArray() },
+          /** The library station's box (you, the chair, the desk set): world corners. */
+          study: study.box.map((q) => q.toArray()),
         };
       }
     },
     dispose() {
       stage(false);
       for (const m of [glow, snow]) unlate(m);
+      tags.dispose();
+      you.dispose();
+      delete journey.stations.study;
       night.dispose();
       figs.dispose();
       for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, signMesh.geometry, libName.geometry]) x.dispose();

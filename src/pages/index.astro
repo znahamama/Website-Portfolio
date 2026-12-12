@@ -10,6 +10,7 @@ import JourneyStage from '../components/journey/JourneyStage.astro';
 import IntroBeats from '../components/journey/IntroBeats.astro';
 import Teaser from '../components/journey/Teaser.astro';
 import ChapterPanel from '../components/journey/ChapterPanel.astro';
+import StationCards from '../components/journey/StationCards.astro';
 import RouteMap from '../components/journey/RouteMap.astro';
 import HudPlace from '../components/journey/HudPlace.astro';
 import ProgressDots from '../components/journey/ProgressDots.astro';
@@ -56,6 +57,7 @@ const memorial = experienceStops.find((x) => x.te.entry.id === 'memorial-univers
     <EndMarker entry={end} />
   </main>
 
+  <StationCards entries={t.entries} />
   <ChapterPanel entries={t.entries} />
   <RouteMap timeline={t} />
 </JourneyLayout>

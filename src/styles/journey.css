@@ -255,6 +255,37 @@ html:not(.scene-live) .hud-dialog { background: var(--signal-fog); }
 .route .what { display: block; margin-top: 0.2rem; color: var(--signal-dim); letter-spacing: 0.06em; text-transform: none; font-family: var(--signal-font); font-size: 0.8125rem; }
 .route .tag { flex: none; font-size: 0.625rem; }
 
+/* ── Stations (Memorial's): a button over each station in the scene, and its card ─────────
+   The button is the station's click target (transparent; the scene draws its brackets and label), a ring when focused.
+   The card: the HUD's hairline frame and ticks, no fill (the fog thickens behind it, fog-bank.ts setRect); beside the
+   station on desktop, a bottom sheet on phones. Not modal: the page scrolls on. */
+.stations { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+.station-btn {
+  all: unset; position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer;
+  box-sizing: border-box; will-change: transform;
+}
+.station-btn[hidden], .station-card[hidden] { display: none; }
+.station-btn:focus-visible { outline: 1px solid var(--signal-accent); outline-offset: 4px; }
+.station-card {
+  position: fixed; pointer-events: auto; width: min(24rem, 34vw); max-height: calc(100vh - 6rem);
+  border: 1px solid var(--signal-line); background: transparent; color: var(--signal-paper);
+  animation: dialog-in 400ms var(--signal-ease);
+}
+.station-card:focus { outline: none; }
+.station-card:focus-visible { outline: 1px solid var(--signal-accent); outline-offset: 3px; }
+html:not(.scene-live) .station-card { background: var(--signal-fog); }
+.station-body { max-height: inherit; overflow-y: auto; overscroll-behavior: contain; padding: 1.25rem 1.5rem 1.5rem; scrollbar-width: thin; scrollbar-color: var(--signal-dim) transparent; }
+.station-title { margin: 0.75rem 0 0.35rem; font-size: 1.25rem; font-weight: 400; line-height: 1.25; letter-spacing: -0.01em; }
+.station-card .mono { margin: 0; }
+.station-card .mono.dim { margin-top: 0.2rem; color: var(--signal-dim); }
+/* The label as the scene shows it (the yaml's own case: "BSc"). */
+.station-card .station-label { text-transform: none; color: var(--signal-accent); }
+.station-card p.text, .station-card li { font-size: 0.875rem; line-height: 1.55; color: var(--signal-muted); }
+.station-card p.text { margin: 0.75rem 0 0; }
+.station-card .highlights { margin: 0.75rem 0 0; }
+.station-card .highlight, .chapter .highlight, .doc .highlight { color: var(--signal-paper); }
+.station-card .chapter-links { margin-top: 1rem; padding-top: 0; border-top: 0; }
+
 /* Debug panel (?debug) */
 .debug {
   position: fixed; z-index: 6; right: 1rem; bottom: 3.5rem; width: 16rem;
@@ -267,7 +298,7 @@ html:not(.scene-live) .hud-dialog { background: var(--signal-fog); }
 .debug button:hover, .debug button:focus-visible { color: var(--signal-paper); border-color: var(--signal-accent); }
 
 @media (prefers-reduced-motion: reduce) {
-  .stage canvas, .cue, .hud-dialog[open] { transition: none; animation: none; }
+  .stage canvas, .cue, .hud-dialog[open], .station-card { transition: none; animation: none; }
 }
 
 /* Portrait phones: the tower sits mid-frame, so the story text moves to the top
@@ -292,7 +323,11 @@ html:not(.scene-live) .hud-dialog { background: var(--signal-fog); }
   .map-dialog { inset: 4.25rem 0 0 0; width: auto; max-height: none; }
   .map-dialog .dialog-body { max-height: none; }
   .dialog-body { padding: 1.5rem 1.25rem 2rem; }
+  .station-card--sheet { inset: auto 0 0 0 !important; width: auto; max-height: 58vh; border-width: 1px 0 0; }
 }
+/* A landscape phone or any portrait frame takes the sheet too (stations.ts decides by aspect). */
+.sheet-open .dots, .sheet-open .hud--bl { opacity: 0; pointer-events: none; }
+.station-card--sheet { inset: auto 0 0 0 !important; width: auto; max-height: 58vh; border-width: 1px 0 0; }
 
 /* ── The list page (/list/): a plain document. ─────────────────────────────── */
 .doc { position: relative; z-index: 1; max-width: 46rem; margin: 0 auto; padding: 7rem clamp(1.25rem, 6vw, 2rem) 4rem; }

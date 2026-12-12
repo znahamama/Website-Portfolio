@@ -133,6 +133,19 @@ const experience = defineCollection({
       end: orTodo(yearMonth).optional(),
       summary: z.string().min(1),
       bullets: z.array(z.string().min(1)).default([]),
+      /** One standout line, shown apart from the bullets. */
+      highlight: z.string().min(1).optional(),
+      /** Real counts the source gives (CAIR's card animates them). */
+      stats: z
+        .strictObject({
+          prsMerged: z.int().nonnegative(),
+          testsWritten: z.int().nonnegative(),
+          testsFrom: z.int().nonnegative(),
+          testsTo: z.int().nonnegative(),
+          verificationTests: z.int().nonnegative(),
+        })
+        .partial()
+        .optional(),
       /** A public link for the entry, e.g. a credential page. */
       link: z.url().optional(),
       relatedProject: reference('projects').optional(),

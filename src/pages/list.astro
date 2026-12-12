@@ -105,6 +105,7 @@ import terrain from '../../public/journey/terrain.json';
                   ))}
                 </ul>
               )}
+              {e.highlight && <p class="highlight">{e.highlight}</p>}
               {e.link && (
                 <p class="links">
                   <a class="act" href={e.link} rel="noopener">

@@ -2,6 +2,7 @@ import { Color, DataTexture, Group, Mesh, RGBAFormat, type ShaderMaterial, Unsig
 import { withBase } from '../../../../lib/url';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
+import { nanSafe } from '../effects';
 import type { LandmarkContext } from '../landmarks/types';
 
 /**
@@ -292,7 +293,7 @@ export class CityLayer {
     warm.value.setStyle(getComputedStyle(document.documentElement).getPropertyValue('--signal-fire').trim() || '#ff7a3d');
     // Towards a lamp's tungsten (less saturated than the flame).
     warm.value.lerp(new Color(1, 0.8, 0.5), 0.6);
-    const mat = withWindows(withReveal(structureMaterial(ctx.shared, ctx.tokens.stone, { vertical: true, shade: true }), 1), this.lights, warm);
+    const mat = withWindows(withReveal(nanSafe(structureMaterial(ctx.shared, ctx.tokens.stone, { vertical: true, shade: true })), 1), this.lights, warm);
     // A city-sized transition: soft, irregular fronts tens of metres wide.
     mat.uniforms.uSoft!.value = 26;
     mat.uniforms.uNoiseAmp!.value = 30;

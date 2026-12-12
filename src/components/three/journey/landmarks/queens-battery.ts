@@ -16,7 +16,7 @@ import {
 import { fireFromUrl } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
-import { createDust, createRibbon, createShockwave, createSmoke, glowMaterial, withEdges, withLights } from '../effects';
+import { createDust, createRibbon, createShockwave, createSmoke, glowMaterial, nanSafe, withEdges, withLights } from '../effects';
 import { late, unlate } from '../late-pass';
 import { ballPx, flight, flightCamera, flightSpan, progress, setMuzzle, SPLASH, trajectory } from './shot';
 import type { CameraShot, Landmark, LandmarkContext, LandmarkFrame } from './types';
@@ -271,7 +271,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   const geo = b.geometry();
   const gunsGeo = bg.geometry();
   const fireGeo = bf.geometry();
-  const mat = withLights(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }), lights);
+  const mat = withLights(nanSafe(structureMaterial(shared, tokens.stone, { vertical: true, shade: true })), lights);
   mat.uniforms.uOrigin!.value.set(ctx.anchor.x, floor - 0.6, ctx.anchor.z);
   // Its own wire colour, so hover can tint the battery in the accent.
   const wire = { value: tokens.wire.clone() };
@@ -279,7 +279,7 @@ export function createQueensBattery(ctx: LandmarkContext): Landmark {
   const mesh = new Mesh(geo, mat);
   mesh.frustumCulled = false;
   // Guns: same stone token and the same build/hover uniforms, plus fill, rim and edge wire.
-  const gunMat = withEdges(withLights(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }), lights), {
+  const gunMat = withEdges(withLights(nanSafe(structureMaterial(shared, tokens.stone, { vertical: true, shade: true })), lights), {
     fill: 0.32,
     rim: 0.34,
     wire: 0.42,

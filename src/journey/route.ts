@@ -192,6 +192,22 @@ export interface Stop extends EntryBase {
    * falls), and the approach alone for the distance rule.
    */
   walk?: readonly (readonly [number, number])[];
+  /**
+   * Clickable stations in the dwell (Memorial University's): each opens a card for one of the stop's experience entries
+   * (StationCards.astro), labelled with one of its dates (lib/content.ts experienceMarks: start or end). Its moment
+   * plays from the first cue to the second (beats.ts), the camera held until it has; phones may hold elsewhere (their
+   * own cue pair), where the station reads at their framing.
+   */
+  stations?: readonly Station[];
+}
+
+export interface Station {
+  id: string;
+  /** The experience entry its card shows. */
+  content: string;
+  /** Which of its dates labels it. */
+  which: 'start' | 'end';
+  cues: { desktop: readonly [string, string]; phone: readonly [string, string] };
 }
 
 /**
@@ -1225,9 +1241,15 @@ export const ROUTE: Entry[] = [
       marks: { teaser: { at: 0, hold: 26 } },
       // Named points of the walk (memorial.ts): the walk starts; the library's corner; the foot of the steps (the pause
       // looking up at the tower); the top; the arch; the University Centre's door. Step 2's beats hang on these.
-      cues: { walk: MEM_CLEAR, corner: 128, foot: 168, top: 206, arch: 230, door: 262 },
+      // The library station (memorial.ts STUDY, route stations below): you at a desk through the lit window. Its
+      // moment holds the camera where the station reads largest still in frame: desktops vh 70–72 (69–94 px tall at
+      // 1288, the walk's own look). Phones (their portrait lens left it ~34 px from the walk's look) glance at the
+      // window: the eyes turn towards it from glanceM, reach it by studyM, hold through the moment (studyM–studyDoneM)
+      // and turn back by glanceEndM (memorial.ts GLANCE); the walk's position and pace unchanged.
+      cues: { walk: MEM_CLEAR, study: 70, studyDone: 72, glanceM: 68, studyM: 76.5, studyDoneM: 78, glanceEndM: 84, corner: 128, foot: 168, top: 206, arch: 230, door: 262 },
       clearance: 1.2,
     },
+    stations: [{ id: 'study', content: 'bsc-memorial', which: 'start', cues: { desktop: ['study', 'studyDone'], phone: ['studyM', 'studyDoneM'] } }],
     land: 0,
     panel: {
       desktop: { fit: MEM_PANEL(false), fov: 44 },

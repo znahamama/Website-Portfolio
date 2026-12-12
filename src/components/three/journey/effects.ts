@@ -67,6 +67,33 @@ export function withLights<M extends ShaderMaterial>(material: M, lights: Lights
   return material;
 }
 
+/** The structure shader's face normal from screen derivatives (the lab's line), and the journey's guarded one. */
+export const DERIV_N = 'vec3 N = normalize(cross(dFdx(wp), dFdy(wp)));';
+export const SAFE_N = 'vec3 N = safeNormal(cross(dFdx(wp), dFdy(wp)));';
+
+/**
+ * The journey's copy of the lab's shaders without its two NaN sources (Memorial found them; every stop shares them):
+ *  - 1 − N·V raised to a power: where the view meets a face head-on N·V rounds to just over 1, and pow() of a
+ *    negative base is NaN. Clamped to 0..1.
+ *  - the face normal from screen derivatives: where a pixel's step rounds to nothing (kilometres from the origin, a
+ *    face edge-on) the cross product is 0 and normalize(0) is NaN. Guarded (straight up).
+ * One NaN pixel is enough: bloom's mip chain spreads it into a black box. Injected by string; the lab's shader source is
+ * not edited (the lab keeps its own).
+ */
+export function nanSafe<M extends ShaderMaterial>(material: M): M {
+  const src = material.fragmentShader;
+  let out = src.replaceAll('max(dot(N, V), 0.0)', 'clamp(dot(N, V), 0.0, 1.0)');
+  if (out.includes(DERIV_N))
+    out = out
+      .replace(DERIV_N, SAFE_N)
+      .replace('void main()', 'vec3 safeNormal(vec3 c) { float l = dot(c, c); return l > 1e-24 ? c * inversesqrt(l) : vec3(0.0, 1.0, 0.0); }\nvoid main()');
+  if (out !== src) {
+    material.fragmentShader = out;
+    material.needsUpdate = true;
+  }
+  return material;
+}
+
 /**
  * Lifts a structure material's dark side (for small, detailed props seen against
  * the light, such as the guns): a hemisphere fill, a fog-lit rim on silhouettes,
@@ -85,7 +112,7 @@ export function withEdges<M extends ShaderMaterial>(material: M, o: { fill: numb
       lit,
       lit +
         '\n  lit += base * uFill * (0.55 + 0.45 * hemi);' +
-        '\n  lit += mix(uHaze, uWire, 0.45) * uRim * pow(1.0 - max(dot(N, V), 0.0), 2.2) * (0.5 + 0.5 * hemi);',
+        '\n  lit += mix(uHaze, uWire, 0.45) * uRim * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.2) * (0.5 + 0.5 * hemi);',
     )
     .replace(wire, 'float wireAmt = line * drawn * mix(0.75, uSolidWire, solid);');
   Object.assign(material.uniforms, { uFill: { value: o.fill }, uRim: { value: o.rim }, uSolidWire: { value: o.wire } });

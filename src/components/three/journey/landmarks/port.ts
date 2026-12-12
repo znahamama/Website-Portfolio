@@ -29,7 +29,7 @@ import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
 import { withReveal } from '../city/city';
 import type { SharedCity } from '../city/shared';
-import { createRibbon, withEdges } from '../effects';
+import { createRibbon, nanSafe, withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
 import { createBeats } from './beats';
 import { addShip } from './ship';
@@ -216,7 +216,7 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
 
   // ── Materials: the stations (they take the hover's accent); the port around them, dark charcoal; container tints. ──
   const edged = (base: Color, o: { fill: number; rim: number; wire: number }) => {
-    const m = withEdges(withReveal(structureMaterial(shared, base, { vertical: true, shade: true }), 1), o);
+    const m = withEdges(withReveal(nanSafe(structureMaterial(shared, base, { vertical: true, shade: true })), 1), o);
     m.uniforms.uSoft!.value = 3;
     m.uniforms.uNoiseAmp!.value = 3;
     return m;

@@ -77,6 +77,17 @@ export interface StopTrace {
 type Listener = (name: string, detail?: unknown) => void;
 const listeners = new Set<Listener>();
 
+/** A station's screen box (CSS px from the viewport's top left) and whether it is in view and clickable. */
+export interface StationBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  on: boolean;
+  /** Its label as the scene shows it (the button's accessible name). */
+  label: string;
+}
+
 export const journey = {
   timeline: timeline() as Timeline,
   /** Journey position, in vh of the route (0 … timeline.total). */
@@ -89,6 +100,13 @@ export const journey = {
   retune: 0,
   /** A HUD dialog (chapter panel or map) is open: the fog bank thickens behind it. */
   dialog: null as null | { kind: 'chapter' | 'map'; entry?: string },
+  /**
+   * Stations in view (Memorial's), set by the scene every frame: each one's screen box (CSS px, viewport) and whether it
+   * can be clicked now. The page puts a real button over each (StationCards.astro).
+   */
+  stations: {} as Record<string, StationBox>,
+  /** An open station card: its station and its box (CSS px, viewport); the fog thickens behind it. */
+  card: null as null | { id: string; x0: number; y0: number; x1: number; y1: number },
   /** Pointer in normalised device coords (-1..1), and whether it is a fine pointer over the page. */
   pointer: { x: 0, y: 0, active: false, clientX: 0, clientY: 0 },
   stats: { fps: 0, calls: 0, triangles: 0, points: 0, dpr: 1, tiles: 0, reduced: false, forced: false, frameloop: 'always' } as JourneyStats,

@@ -8,6 +8,7 @@ import {
   windowMaterial,
 } from '../../signal/materials';
 import { buildTower, TOWER_ROTATION_Y } from '../../signal/tower';
+import { nanSafe } from '../effects';
 import type { Landmark, LandmarkContext } from './types';
 
 /**
@@ -33,7 +34,7 @@ export function createCabotTower(ctx: LandmarkContext): TowerLandmark {
   const ground = anchor.y;
   const tower = buildTower();
   const origin = new Vector3(anchor.x, ground, anchor.z);
-  const towerMat = structureMaterial(shared, tokens.stone, { vertical: true, shade: true });
+  const towerMat = nanSafe(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }));
   towerMat.uniforms.uOrigin!.value.set(origin.x, ground - 1, origin.z);
   const win = windowMaterial(shared);
   const wave = waveMaterial(shared);

@@ -21,7 +21,7 @@ import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
 import { loadCity, withReveal } from '../city/city';
 import type { SharedCity } from '../city/shared';
-import { withEdges } from '../effects';
+import { nanSafe, withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
 import { createBeats } from './beats';
 import { projectBox, TagLayer, type TagState } from './tags';
@@ -300,7 +300,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: Awaited<ReturnType<
   const houseGeo = b.geometry();
   const warm = new Color(getComputedStyle(document.documentElement).getPropertyValue('--signal-fire').trim() || '#ff7a3d').lerp(new Color(1, 0.8, 0.5), 0.55);
   const houseMat = withHouses(
-    withEdges(withReveal(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }), 1), { fill: 0.28, rim: 0.7, wire: 0.55 }),
+    withEdges(withReveal(nanSafe(structureMaterial(shared, tokens.stone, { vertical: true, shade: true })), 1), { fill: 0.28, rim: 0.7, wire: 0.55 }),
     houses.length,
     warm,
   );

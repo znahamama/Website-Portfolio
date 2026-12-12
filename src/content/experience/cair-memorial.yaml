@@ -1,9 +1,20 @@
-# Source: Ziad (title, start date, still ongoing) and his brief. Describe in general terms only: no internal
-# details, names or screenshots.
+# Source: Ziad (title, start date, still ongoing, bullets, highlight and stats, in his words and numbers) and his brief.
+# Describe in general terms only: no internal details, names or screenshots.
 title: Software Developer Intern
 org: CAIR, Memorial University of Newfoundland
 kind: internship
 start: 2026-03
 summary: Built an AI platform that matches students with employer opportunities.
-bullets: []
+bullets:
+  - "Built features across a university job-matching platform (Django, htmx, PostgreSQL), now in production. Merged 82 pull requests through code review on a 5-person team."
+  - "Wrote about 950 of the project's 1,579 automated tests as the suite grew from 510."
+  - "Owned two-step email verification for staff tools end to end: expiring one-time codes, rate limiting and audit logging, covered by 107 tests."
+  - "Now building an LLM chat that lets employers ask why a student matched and re-run matches with adjusted criteria."
+highlight: "Demoed the platform live to CAIR staff and guests from techNL, industry and government."
+stats:
+  prsMerged: 82
+  testsWritten: 950
+  testsFrom: 510
+  testsTo: 1579
+  verificationTests: 107
 status: ready

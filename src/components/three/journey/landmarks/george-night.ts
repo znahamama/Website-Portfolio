@@ -212,7 +212,7 @@ export function createNight(o: {
         mask *= uOn;
         // Dark, glossy: deeper than the ground, a faint sheen at grazing angles, and the ground's fine grid kept faint.
         vec3 V = normalize(cameraPosition - vWorld);
-        vec3 col = uInk * 0.55 + uHaze * 0.05 * pow(1.0 - max(V.y, 0.0), 6.0);
+        vec3 col = uInk * 0.55 + uHaze * 0.05 * pow(1.0 - clamp(V.y, 0.0, 1.0), 6.0);
         vec2 gp = vWorld.xz / 2.0;
         vec3 gl = vec3(gp, (gp.x + gp.y) * 0.7071);
         vec3 fw = max(fwidth(gl), vec3(1e-4));

@@ -38,10 +38,10 @@ import type { CityData } from './city/city';
 import { skylineY } from './skyline';
 import { insideSolid, roofAt, solidsOf, type Solid } from './buildings-check';
 import { anchorOf, createCamera, resolve, resolveShot, track, type Anchor, type View } from './camera';
-import { createLights, withLights } from './effects';
+import { createLights, nanSafe, withLights } from './effects';
 import { FogBank } from './fog-bank';
 import { FogBanks } from './fog-banks';
-import { LatePass } from './late-pass';
+import { LatePass, NanProbe } from './late-pass';
 import { coreBounds, gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
 import { createCabotTower } from './landmarks/cabot-tower';
 import { ballPx, effectiveFov, flight, flightSpan, progress, rangeAt, SPLASH, trajectory } from './landmarks/shot';
@@ -228,7 +228,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     const origin = new Vector3(ta.x, ta.ground, ta.z);
 
     const lights = createLights();
-    const land = withLights(structureMaterial(shared, tokens.land, { vertical: false, shade: false }), lights);
+    const land = withLights(nanSafe(structureMaterial(shared, tokens.land, { vertical: false, shade: false })), lights);
     land.uniforms.uOrigin!.value.copy(origin);
     {
       // A wire thinner than a pixel (Memorial's night ground, LAND_WIRE_NIGHT) drew as dashes that crawled with every
@@ -238,7 +238,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       if (!land.fragmentShader.includes(thin)) throw new Error('journey: unexpected terrain shader');
       land.fragmentShader = land.fragmentShader.replace(thin, 'float line = (1.0 - smoothstep(0.0, fwidth(m) * max(uLineWidth, 1.0), m)) * min(uLineWidth, 1.0);');
     }
-    const water = waterMaterial(shared, tokens.water);
+    const water = nanSafe(waterMaterial(shared, tokens.water));
     water.uniforms.uOrigin!.value.copy(origin);
     const points = pointsMaterial(shared);
     points.uniforms.uOrigin!.value.copy(origin);
@@ -487,6 +487,9 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     ready: false,
     panel: 0,
     bank: 0,
+    /** A station card's fog (0..1) and its last box (uv). */
+    card: 0,
+    cardBox: [0, 0, 0, 0] as [number, number, number, number],
     /** The last RANGE emitted (m), or null when hidden. */
     range: null as number | null,
     /** The last panel framing, kept while the camera eases back out of it. */
@@ -631,6 +634,14 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       // ?debug: the shot's transition, sampled through the same path and rigs from before the firing to
       // the arrival, at this viewport: the camera's distance to the splash, the ball on screen, the
       // camera's ground clearance, its glide after the splash and where the radar's centre lies.
+      // ?debug: the sampled camera pose at journey position u (as traceShot samples it: the scroll's, every beat caught
+      // up), for comparing the walk between versions.
+      (journey as unknown as { __poseAt: (u: number) => number[] }).__poseAt = (u: number) => {
+        const p = new Vector3();
+        const q = new Vector3();
+        const fov = poseAt(u, p, q);
+        return [p.x, p.y, p.z, q.x, q.y, q.z, fov];
+      };
       journey.traceShot = (n = 240, stop?: string) => {
         // A stop's approach and dwell (J3+): the camera's distance to its anchor must never increase.
         if (stop) {
@@ -869,6 +880,11 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     s.bank = reduced ? bankTo : s.bank + (bankTo - s.bank) * (1 - Math.exp(-dt * 3.2));
     const side = size.width <= 640 || aspect < 0.9 ? 1 : 0;
     scene.fogBank.set(s.bank, journey.retune, side, aspect);
+    // Behind an open station card (Memorial's): the fog in its box (a phone's bottom sheet: the side bank above).
+    const card = journey.card;
+    s.card = reduced ? (card ? 1 : 0) : s.card + ((card ? 1 : 0) - s.card) * (1 - Math.exp(-dt * 5));
+    if (card) s.cardBox = [card.x0 / size.width, 1 - card.y1 / size.height, card.x1 / size.width, 1 - card.y0 / size.height];
+    scene.fogBank.setRect(s.card, ...s.cardBox);
 
     // Hover probe (after the camera moved).
     (ray as { probe?: () => void }).probe?.();
@@ -992,6 +1008,16 @@ function Atmosphere({ fog, banks, bank }: { fog: HarbourFog; banks: FogBanks; ba
     composer.addPass(new EffectPass(camera, fog, banks));
     // Smoke and spray after the depth-based fog (see late-pass.ts), under the fog bank.
     composer.addPass(new LatePass(composer, scene, camera));
+    // ?debug: journey.nanCheck() counts non-finite pixels here (late-pass.ts NanProbe).
+    if (new URLSearchParams(location.search).has('debug')) {
+      const probe = new NanProbe();
+      composer.addPass(probe);
+      (journey as unknown as { nanCheck: () => Promise<unknown> }).nanCheck = () =>
+        new Promise((res) => {
+          probe.request = res;
+          journey.invalidate();
+        });
+    }
     composer.addPass(new EffectPass(camera, bank));
     composer.addPass(
       new EffectPass(

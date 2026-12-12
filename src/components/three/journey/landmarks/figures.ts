@@ -122,12 +122,15 @@ export function createFigures(shared: Shared, capacity: number, o: { edge?: numb
       void dissolve() { if (vKeep < 1.0 && vKeep <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; }
       void main() {
         dissolve();
-        vec3 N = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+        vec3 nc = cross(dFdx(vWorld), dFdy(vWorld));
+        float nl = dot(nc, nc);
+        // (Guarded: a zero cross product normalizes to NaN; and |N·V| can round past 1: pow of a negative base. effects.ts nanSafe.)
+        vec3 N = nl > 1e-24 ? nc * inversesqrt(nl) : vec3(0.0, 1.0, 0.0);
         vec3 V = normalize(cameraPosition - vWorld);
         if (dot(N, V) < 0.0) N = -N;
         // Dark fill, a little light on the shoulders, a fine rim against the street (the crowd: darker still).
         vec3 col = uInk * 1.5 + uHaze * 0.06 * max(dot(N, uLightDir), 0.0);
-        col += mix(uHaze, uWire, 0.5) * uRim * pow(1.0 - abs(dot(N, V)), 3.0) * (1.0 - 0.6 * vDim);
+        col += mix(uHaze, uWire, 0.5) * uRim * pow(1.0 - min(abs(dot(N, V)), 1.0), 3.0) * (1.0 - 0.6 * vDim);
         col *= 1.0 - 0.35 * vDim;
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>

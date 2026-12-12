@@ -18,7 +18,7 @@ import { structureMaterial } from '../../signal/materials';
 import { Builder } from '../build';
 import { withReveal } from '../city/city';
 import type { SharedCity } from '../city/shared';
-import { createSplash, withEdges } from '../effects';
+import { createSplash, nanSafe, withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
 import { addShip, type ShipBox, type ShipSpec } from './ship';
 import { flight, flightCamera, flightSpan, HERO_GUN, progress, SPLASH } from './shot';
@@ -114,7 +114,7 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
   const sb = new Builder();
   const boxes: ShipBox[] = SHIPS.map((s) => addShip(sb, s));
   const shipGeo = sb.geometry();
-  const shipMat = withEdges(withReveal(structureMaterial(shared, tokens.stone, { vertical: true, shade: true }), 1), {
+  const shipMat = withEdges(withReveal(nanSafe(structureMaterial(shared, tokens.stone, { vertical: true, shade: true })), 1), {
     fill: 0.22,
     rim: 0.3,
     wire: 0.38,

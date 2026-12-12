@@ -108,6 +108,9 @@ async function load(): Promise<Content> {
     if (c.kind === 'project' && !projectIds.has(c.slug)) problems.push(`journey/route.ts: ${r.id} opens unknown project "${c.slug}"`);
     if (c.kind === 'experience')
       for (const id of c.ids) if (!experienceIds.has(id)) problems.push(`journey/route.ts: ${r.id} opens unknown experience "${id}"`);
+    // Its stations (Memorial's) each open one of the stop's own entries.
+    for (const st of (r.kind === 'stop' ? r.stations : undefined) ?? [])
+      if (c.kind !== 'experience' || !c.ids.includes(st.content)) problems.push(`journey/route.ts: ${r.id} station "${st.id}" opens "${st.content}", not one of the stop's entries`);
   }
 
   if (problems.length > 0 || !siteEntry) {
@@ -239,6 +242,9 @@ export function experienceLine(items: Experience[]): string[] {
 
 /** A dated marker on an experience stop's timeline (Memorial University): "SEP 2021" over "BSc". */
 export interface TimelineMark {
+  /** The experience entry, and which of its dates this marks. */
+  id: string;
+  which: 'start' | 'end';
   date: string;
   label: string;
   /** No end date: still going (its marker pulses). */
@@ -253,17 +259,17 @@ export interface TimelineMark {
 export function experienceMarks(items: Experience[]): TimelineMark[] {
   const up = (ym: string) => formatMonth(ym).toUpperCase();
   const marks: (TimelineMark & { at: string })[] = [];
-  for (const { data: e } of items) {
+  for (const { id, data: e } of items) {
     if (isTodo(e.start)) continue;
     const end = e.end && !isTodo(e.end) ? e.end : undefined;
     if (e.kind === 'education') {
-      marks.push({ at: e.start, date: up(e.start), label: head(e.title), ongoing: false });
-      if (end) marks.push({ at: end, date: up(end), label: `${head(e.title)} COMPLETE`, ongoing: false });
+      marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: head(e.title), ongoing: false });
+      if (end) marks.push({ id, which: 'end', at: end, date: up(end), label: `${head(e.title)} COMPLETE`, ongoing: false });
     } else if (e.kind === 'certification') {
       const c = code(e.title);
       const first = e.title.split(/\s+/)[0]!;
-      marks.push({ at: e.start, date: up(e.start), label: c ? `${first} ${c}` : withoutCode(e.title), ongoing: false });
-    } else marks.push({ at: e.start, date: up(e.start), label: head(e.org), ongoing: !end });
+      marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: c ? `${first} ${c}` : withoutCode(e.title), ongoing: false });
+    } else marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: head(e.org), ongoing: !end });
   }
   return marks.sort((a, b) => a.at.localeCompare(b.at)).map(({ at: _, ...m }) => m);
 }
