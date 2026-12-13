@@ -7,4 +7,8 @@ start: 2025-12
 summary: Associate-level certification (exam SAA-C03), earned in December 2025.
 bullets: []
 link: https://www.credly.com/badges/5d0b785b-4648-443f-8fcc-099bba7c3d76/public_url
+badge:
+  # The official badge as issued via Credly (600×600, transparent), supplied by Ziad.
+  src: journey/memorial/aws-saa-badge.png
+  alt: AWS Certified Solutions Architect – Associate badge
 status: ready

@@ -216,7 +216,9 @@ export interface Station {
   /** A sequence the page shows one entry at a time: the entry's courses then its highlight in small boxes round the
    * station ('courses': StationCards.astro, stations.ts, journey.pops), or the terms from its start to its end on the
    * HUD's line ('terms': HudPlace.astro). */
-  seq?: 'courses' | 'terms';
+  seq?: 'courses' | 'terms' | 'toasts';
+  /** Ongoing (the entry has no end): its tag pulses. */
+  ongoing?: boolean;
   /** No scene tag (its label is in the scene itself: the AWS banner). */
   untagged?: boolean;
 }
@@ -941,10 +943,107 @@ const memInvert = (fn: (x: number) => number, y: number, lo: number, hi: number)
 };
 /** The dwell vh at the walk's own vh b (from the rejoin on): where the walk's position at b is reached. */
 export const memDwellVh = (b: number) => memInvert(memPace2, memWalkS(b), MEM_REJOIN, MEM_REJOIN + MEM_AFTER.end);
-/** The eye path's length (m): the walk's, plus the detour's extra. */
-export const MEM_EYE_LENGTH = MEM_WALK_LENGTH + MEM_EXTRA_M;
-/** The vh of the walk as it was (MEM_PACE's timeline) for a dwell vh outside the stretch (inside it, the vh itself). */
-export const memBaseVh = (vh: number) => (vh < MEM_REJOIN ? vh : memInvert(memWalkS, memPace2(vh), MEM_DETOUR.vhB, 270));
+/** A point of the University Centre's plaza front (MEMORIAL.ucFacade): `t` m along it from its first end, `out` m out
+ * from it towards the plaza (negative: inside), tower metres. */
+export function memUc(t: number, out: number): [number, number] {
+  const [a, b] = MEMORIAL.ucFacade;
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as const;
+  // (Out: towards the tower, which stands on the plaza.)
+  const n0 = [d[1], -d[0]] as const;
+  const sg = n0[0] * (0 - a[0]) + n0[1] * (0 - a[1]) > 0 ? 1 : -1;
+  return [a[0] + d[0] * t + sg * n0[0] * out, a[1] + d[1] * t + sg * n0[1] * out];
+}
+const memUcDir = (t: number, out: number): [number, number] => {
+  const [x0, z0] = memUc(0, 0);
+  const [x1, z1] = memUc(t, out);
+  const l = Math.hypot(x1 - x0, z1 - z0);
+  return [(x1 - x0) / l, (z1 - z0) / l];
+};
+/**
+ * The CAIR station (stations 'cair', 2026-12-13, asked for: "a short smooth detour with a pull-back, like the
+ * library"): you at a laptop in the University Centre's lit lobby, just inside its glass beside the plaza entrance. The
+ * eye leaves the walk `depart` m past the arch, where the walk bends right towards the door: it carries straight on
+ * along the University Centre's front (outside the canopy's column), curves in under the canopy and slows to a stop at
+ * `hold` (the front's frame, memUc: t along, out from the glass), ~5 m from you, the gaze turning onto you as it comes
+ * (memorial.ts). It stands still for the moment (cair → cairDone: the label, the toasts one after another round you);
+ * then the dwell ends there and the end move (route.ts END: its spline from this last key) is the pull-back: backing
+ * away out from under the canopy as the view lifts to the sky. One Hermite piece walked by arc length; its pace from
+ * the walk's speed at the departure down to standing still (v0 (1 − τ²)). Supersedes the walk's last stretch to the
+ * door (the walk is not walked past `depart`).
+ */
+export const MEM_CAIR = {
+  /** Where it leaves the walk: m past the arch along it (past the walk's small bend at 4.97 m). */
+  depart: 7,
+  /** You: the chair, the front's frame (t, out: inside the glass), and how far you sit turned from the plaza towards
+   * the arriving eye (radians: three-quarter on from the hold). */
+  you: [9.2, -1.25],
+  yaw: 1.05,
+  /** The hold (the front's frame), the way it is moving as it stops (the front's frame: along, out: 60° in from along
+   * the front) and that end's pull on the curve (× the chord): it swings out round the bike stand (OSM node
+   * 2481589846, ~3 m clear) and the canopy's column (4.7 m), then in under the canopy towards you. */
+  hold: [7.4, 3.55],
+  holdDir: [0.5, -0.866],
+  holdPull: 1.4,
+  /** Dwell vh after the arrival: the toasts start (`toasts`), each MEM_TOASTS.share; the moment ends (`done`); the
+   * dwell ends `out` vh later (camera: into the end move's spline). */
+  toasts: 3,
+  out: 6,
+} as const;
+/**
+ * The CAIR toasts (station 'cair', `seq: 'toasts'`: StationCards.astro, stations.ts): generic notifications popping up
+ * round you one after another, each at its own spot (memorial.ts cair.spots); no PR titles or numbers. Each its share
+ * of the hold (vh), its fade (vh), reaching `overlap` vh into the neighbours' shares, so two are up at once a while.
+ */
+export const MEM_TOASTS = {
+  events: ['All checks passed', 'Review approved', 'Pull request merged', 'Merged into main'],
+  share: 9,
+  fade: 1.4,
+  overlap: 2.5,
+} as const;
+/** The CAIR detour's curve (tower metres, dense, with arc lengths): from the walk at `depart` to the hold. */
+const MEM_CAIR_CURVE = (() => {
+  const sA = memS('arch') + MEM_CAIR.depart;
+  const P0 = memWalkAt(sA);
+  const P1 = memWalkAt(sA + 0.5);
+  const t0: [number, number] = [P1[0] - P0[0], P1[1] - P0[1]];
+  const l0 = Math.hypot(...t0);
+  const a = { p: [P0[0], P0[1]] as [number, number], t: [t0[0] / l0, t0[1] / l0] as [number, number] };
+  const b = { p: memUc(...MEM_CAIR.hold), t: memUcDir(...MEM_CAIR.holdDir) };
+  const c = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
+  const pts: [number, number][] = [];
+  const cum: number[] = [];
+  const N = 600;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const q = [0, 1].map((j) => (2 * t3 - 3 * t2 + 1) * a.p[j]! + (t3 - 2 * t2 + t) * c * a.t[j]! + (-2 * t3 + 3 * t2) * b.p[j]! + (t3 - t2) * c * MEM_CAIR.holdPull * b.t[j]!) as [number, number];
+    const prev = pts.at(-1);
+    cum.push(prev ? cum.at(-1)! + Math.hypot(q[0] - prev[0], q[1] - prev[1]) : 0);
+    pts.push(q);
+  }
+  return { sA, pts, cum, length: cum.at(-1)! };
+})();
+/** Where the CAIR detour leaves the walk (dwell vh), the walk's speed there (m/vh), and the arrival at the hold. */
+const MEM_CAIR_VH = (() => {
+  const dep = memInvert(memPace2, MEM_CAIR_CURVE.sA, MEM_REJOIN + MEM_AFTER.arch, MEM_REJOIN + MEM_AFTER.end);
+  const v0 = (memPace2(dep + 0.01) - memPace2(dep - 0.01)) / 0.02;
+  // (v0 (1 − τ²) over the piece: its length L takes 1.5 L / v0.)
+  const T = Math.round((1.5 * MEM_CAIR_CURVE.length) / v0);
+  const cair = Math.round(dep) + T;
+  const done = cair + MEM_CAIR.toasts + MEM_TOASTS.events.length * MEM_TOASTS.share + 2;
+  return { dep: Math.round(dep), v0, T, cair, done, end: done + MEM_CAIR.out };
+})();
+/** The Memorial dwell's length (vh): to the CAIR moment's end and the camera's blend into the end move. */
+export const MEM_DWELL_LENGTH = MEM_CAIR_VH.end;
+/** The eye path's length (m): the walk's to the CAIR departure, plus the detours' extra (the study's) and the CAIR curve. */
+export const MEM_EYE_LENGTH = MEM_CAIR_CURVE.sA + MEM_EXTRA_M + MEM_CAIR_CURVE.length;
+/** The vh of the walk as it was (MEM_PACE's timeline) for a dwell vh outside the stretch (inside it, the vh itself;
+ * past the CAIR departure, the departure's). */
+export const memBaseVh = (vh: number) => (vh < MEM_REJOIN ? vh : memInvert(memWalkS, memPace2(Math.min(vh, MEM_CAIR_VH.dep)), MEM_DETOUR.vhB, 270));
+/** The CAIR station's points (tower metres): you (the chair), the hold; and its frame's axes (along, out). */
+export const MEM_CAIR_AT = { you: memUc(...MEM_CAIR.you), hold: memUc(...MEM_CAIR.hold), along: memUcDir(1, 0), out: memUcDir(0, 1) } as const;
 /**
  * The eye path at σ (m along it): tower metres [x, z], whether it is on the detour, and the walk's own arc length
  * there (the same σ before it, σ less the extra after it; across it, spread evenly), for the steps' heights and the
@@ -955,6 +1054,17 @@ export function memEyeAt(sig: number): { x: number; z: number; detour: boolean; 
   if (sig <= C.sA) {
     const [x, z] = memWalkAt(sig);
     return { x, z, detour: false, s: sig };
+  }
+  const K = MEM_CAIR_CURVE;
+  if (sig >= K.sA + MEM_EXTRA_M) {
+    // (The CAIR detour: its curve; s carries on past the departure, for the step bob; the plaza is level.)
+    const d = Math.min(K.length, sig - K.sA - MEM_EXTRA_M);
+    let k = 1;
+    while (k < K.cum.length - 1 && K.cum[k]! < d) k++;
+    const a = K.pts[k - 1]!;
+    const b = K.pts[k]!;
+    const t = (d - K.cum[k - 1]!) / Math.max(1e-9, K.cum[k]! - K.cum[k - 1]!);
+    return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, detour: true, s: K.sA + d };
   }
   if (sig >= C.sA + C.length) {
     const s = sig - MEM_EXTRA_M;
@@ -970,7 +1080,7 @@ export function memEyeAt(sig: number): { x: number; z: number; detour: boolean; 
   return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, detour: true, s: C.sA + (d / C.length) * (C.sB - C.sA) };
 }
 /** Whether σ lies on the detour or within `m` metres of it (the walk's corner rounding must not reach into it). */
-export const memNearDetour = (sig: number, m = 0) => sig > MEM_CURVE.sA - m && sig < MEM_CURVE.sA + MEM_CURVE.length + m;
+export const memNearDetour = (sig: number, m = 0) => (sig > MEM_CURVE.sA - m && sig < MEM_CURVE.sA + MEM_CURVE.length + m) || sig > MEM_CAIR_CURVE.sA + MEM_EXTRA_M - m;
 /**
  * The eye's arc length at a dwell vh: the walk's pace (MEM_PACE) outside the stretch (MEM_SHIFT vh later after it);
  * across it, Hermite pieces from the departure (the walk's speed) to the hold (standing still from study to
@@ -980,6 +1090,12 @@ export function memEyeSigma(vh: number): number {
   const D = MEM_DETOUR;
   const C = MEM_CURVE;
   if (vh <= D.vhA) return memWalkS(vh);
+  if (vh >= MEM_CAIR_VH.dep) {
+    // (The CAIR detour: from the walk's speed at the departure to standing still at the hold, v0 (1 − τ²).)
+    const t = Math.min(1, (vh - MEM_CAIR_VH.dep) / MEM_CAIR_VH.T);
+    const L = MEM_CAIR_CURVE.length;
+    return MEM_CAIR_CURVE.sA + MEM_EXTRA_M + L * Math.min(1, 1.5 * t - 0.5 * t * t * t);
+  }
   if (vh >= MEM_REJOIN) return memPace2(vh) + MEM_EXTRA_M;
   if (vh >= D.study && vh <= D.studyDone) return C.sA + C.holdS;
   const K: [number, number, number][] =
@@ -1014,8 +1130,11 @@ export const MEM_EYE_LINE: readonly (readonly [number, number])[] = (() => {
   c = 0;
   MEMORIAL.walk.forEach((p, i) => {
     if (i) c += Math.hypot(p[0] - MEMORIAL.walk[i - 1]![0], p[1] - MEMORIAL.walk[i - 1]![1]);
-    if (c > C.sB) out.push([p[0], p[1]]);
+    if (c > C.sB && c < MEM_CAIR_CURVE.sA) out.push([p[0], p[1]]);
   });
+  // (Then the CAIR detour to its hold.)
+  for (let i = 0; i < MEM_CAIR_CURVE.pts.length; i += 12) out.push(MEM_CAIR_CURVE.pts[i]!);
+  out.push(MEM_CAIR_CURVE.pts.at(-1)!);
   return out;
 })();
 /** Where the detour leaves and rejoins the walk (m along the walk as it was): memorial.ts paves the junction between. */
@@ -1037,9 +1156,10 @@ const memWalkKey = (vh: number): Shot => {
   const t = memEyeAt(sig + 9);
   const [x, z, y] = [e.x, e.z, memWalkAt(e.s)[2]];
   const [tx, tz, ty] = [t.x, t.z, memWalkAt(t.s)[2]];
-  const end = sig + 9 > MEM_EYE_LENGTH;
-  const [ex, ez] = MEMORIAL.ucDoor;
-  return { at: vh, pos: memRel(x, y + MEMORIAL.eye, z), target: end ? memRel(ex, MEMORIAL.plazaY + 3, ez) : memRel(tx, ty + MEMORIAL.eye, tz), fov: 50, mobile: { fov: 56 } };
+  // (At the CAIR hold: on you.)
+  const end = vh >= MEM_CAIR_VH.cair;
+  const [yx, yz] = MEM_CAIR_AT.you;
+  return { at: vh, pos: memRel(x, y + MEMORIAL.eye, z), target: end ? memRel(yx, MEMORIAL.plazaY + 1.0, yz) : memRel(tx, ty + MEMORIAL.eye, tz), fov: 50, mobile: { fov: 56 } };
 };
 /** From this far into the dwell the teaser has gone (the walk begins). */
 export const MEM_CLEAR = 40;
@@ -1496,17 +1616,17 @@ export const ROUTE: Entry[] = [
     },
     dwell: {
       // The walk to the detour, the library station's detour, then the walk at its own pace table (MEM_AFTER).
-      length: MEM_REJOIN + MEM_AFTER.end,
+      length: MEM_DWELL_LENGTH,
       // The walk (landmarks/memorial.ts walks it at eye level, exactly, from memEyeSigma; these keys follow it). Held on
       // the sign under the teaser, a slow drift forward; then on along the walk, the detour to the study's window.
       shots: [
         { at: MEM_CLEAR, from: { key: 'prev', along: 1.2 }, fov: 38, mobile: { from: { key: 'prev', along: 1.2 }, fov: 40 } },
         memWalkKeyAsWas(70),
-        ...[80, MEM_DETOUR.study, MEM_DETOUR.studyDone, (MEM_DETOUR.studyDone + MEM_REJOIN) / 2, MEM_REJOIN, ...[20, 46, 68, 90, 104, 118, 132, 144, 156, 172, 188, 196].map((v) => MEM_REJOIN + v)].map(memWalkKey),
+        ...[80, MEM_DETOUR.study, MEM_DETOUR.studyDone, (MEM_DETOUR.studyDone + MEM_REJOIN) / 2, MEM_REJOIN, ...[20, 46, 68, 90, 104, 118, 132, 144, 156].map((v) => MEM_REJOIN + v), MEM_CAIR_VH.dep, MEM_CAIR_VH.dep + MEM_CAIR_VH.T * 0.5, MEM_CAIR_VH.cair, MEM_CAIR_VH.done, MEM_CAIR_VH.end].map(memWalkKey),
       ],
       fog: [
         [0, 0.0006],
-        [MEM_REJOIN + MEM_AFTER.end, 0.0006],
+        [MEM_DWELL_LENGTH, 0.0006],
       ],
       marks: { teaser: { at: 0, hold: 26 } },
       // Named points of the walk (memorial.ts): the walk starts; the library's corner; the foot of the steps (the pause
@@ -1514,7 +1634,8 @@ export const ROUTE: Entry[] = [
       // The library station (memorial.ts STUDY, route stations below): you at a desk through the lit window. The eye
       // leaves the walkway for it (MEM_DETOUR), stops 3.1 m from the glass facing it and stands still for the moment
       // (study → studyDone, the same on phones: the lamp, then the courses one by one), then pulls back out onto the
-      // walkway (studyDone → spin); every cue after it is MEM_SHIFT later. Every moment here is scrubbed by scroll.
+      // walkway (studyDone → spin); after it the walk runs at its own pace table (MEM_AFTER). Every moment here is
+      // scrubbed by scroll.
       // The tower (station 'grad'): the clock's hands spin from `spin` (back on the walkway), slowly, then faster; at the
       // pause at the foot of the steps the gaze lifts to the clock and the shield, and graduation plays (grad →
       // gradDone: the hands freeze, the face flares warm, the shield glows, the tower floodlit, the hands ease back to
@@ -1538,7 +1659,13 @@ export const ROUTE: Entry[] = [
         aws: MEM_REJOIN + MEM_AFTER.top + 4,
         awsDone: MEM_REJOIN + MEM_AFTER.top + 16,
         arch: MEM_REJOIN + MEM_AFTER.arch,
-        door: MEM_REJOIN + MEM_AFTER.arch + 32,
+        // The CAIR station (MEM_CAIR): the eye leaves the walk past the arch, stops facing you through the University
+        // Centre's lobby glass (`cair`), the toasts pop up round you (`toasts`, MEM_TOASTS) to `cairDone`; the dwell
+        // ends, and the end move pulls back and lifts to the sky.
+        cairDepart: MEM_CAIR_VH.dep,
+        cair: MEM_CAIR_VH.cair,
+        toasts: MEM_CAIR_VH.cair + MEM_CAIR.toasts,
+        cairDone: MEM_CAIR_VH.done,
       },
       clearance: 1.2,
     },
@@ -1546,6 +1673,7 @@ export const ROUTE: Entry[] = [
       { id: 'study', content: 'bsc-memorial', which: 'start', seq: 'courses', cues: { desktop: ['study', 'studyDone'], phone: ['study', 'studyDone'] } },
       { id: 'grad', content: 'bsc-memorial', which: 'end', seq: 'terms', cues: { desktop: ['grad', 'gradDone'], phone: ['grad', 'gradDone'] } },
       { id: 'aws', content: 'aws-solutions-architect', which: 'start', untagged: true, cues: { desktop: ['aws', 'awsDone'], phone: ['aws', 'awsDone'] } },
+      { id: 'cair', content: 'cair-memorial', which: 'start', seq: 'toasts', ongoing: true, cues: { desktop: ['cair', 'cairDone'], phone: ['cair', 'cairDone'] } },
     ],
     land: 0,
     panel: {
@@ -1584,8 +1712,11 @@ export const END: End = {
   approach: {
     length: 120,
     shots: [
-      // From the University Centre's door: the view lifts off the canopy into the sky, rising back over the plaza
-      // (towards the walk's start, so the distance to the anchor only falls), and turns east over the city (the night sky is next).
+      // From the CAIR hold under the University Centre's canopy: the pull-back (asked for, 2026-12-13: like the library's),
+      // backing out from under the canopy, still towards you, the gaze tipping up; then the view lifts off the canopy
+      // into the sky, rising back over the plaza (towards the walk's start, so the distance to the anchor only falls),
+      // and turns east over the city (the night sky is next).
+      { at: 14, pos: memRel(memUc(6.4, 8.2)[0], MEMORIAL.plazaY + 2.6, memUc(6.4, 8.2)[1]), target: memRel(memUc(9.2, -1.4)[0], MEMORIAL.plazaY + 3.4, memUc(9.2, -1.4)[1]), fov: 50, mobile: { fov: 56 } },
       { at: 34, pos: memRel(22, 70, -12), target: memRel(18, 140, -30), fov: 50, mobile: { fov: 56 } },
       { at: 80, pos: memRel(30, 110, -2), target: [1000, 560, 470], fov: 46, mobile: { fov: 52 } },
       { at: 120, pos: memRel(38, 140, 6), target: [1300, 700, 420], fov: 44, mobile: { fov: 52 } },
@@ -1594,6 +1725,8 @@ export const END: End = {
       [0, 0.0006],
       [120, 0.00022],
     ],
+    // (Eye level for the pull-back from the CAIR hold; the keys after it stand far higher than any clearance.)
+    clearance: 1.7,
   },
   hold: {
     length: 100,

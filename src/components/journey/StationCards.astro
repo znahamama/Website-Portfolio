@@ -9,12 +9,16 @@
  *
  * A station with a `seq` (route.ts) also has a sequence the page shows beside it one entry at a time as the reader
  * scrolls (stations.ts, journey.pops): 'courses', small boxes, each of the entry's courses and then its highlight, each
- * at its own spot round the station (the library's). ('terms' is the HUD's line: HudPlace.astro.) They repeat the
- * card's content, so screen readers skip them (aria-hidden); the card is where they read it.
+ * at its own spot round the station (the library's); 'toasts', generic notifications (route.ts MEM_TOASTS: no PR titles
+ * or numbers) popping up round you one after another (CAIR's), and a couple more beside its card while it is open
+ * (stations.ts). ('terms' is the HUD's line: HudPlace.astro.) They repeat the card's content or are decoration, so
+ * screen readers skip them (aria-hidden); the card is where they read it. A card with `stats` counts them up as it opens
+ * (stations.ts; reduced motion: the final numbers); a credential's card shows its badge at the top.
  * The route's timing is sized for their counts (MEM_COURSES, MEM_DATES): the build checks they match.
  */
 import { courseGrade, experienceDates, experienceMarks, getContent, termDates } from '../../lib/content';
-import { MEM_COURSES, MEM_DATES, type TimelineEntry } from '../../journey/route';
+import { withBase } from '../../lib/url';
+import { MEM_COURSES, MEM_DATES, MEM_TOASTS, type TimelineEntry } from '../../journey/route';
 
 interface Props {
   entries: TimelineEntry[];
@@ -35,8 +39,10 @@ const stations = entries.flatMap((te) => {
         ? [...(x.courses ?? []).map((c) => ({ head: c.code, title: c.title, grade: courseGrade(c) })), ...(x.highlight ? [{ head: '', title: x.highlight, grade: '' }] : [])]
         : s.seq === 'terms' && x.end && !String(x.start).startsWith('TODO') && !String(x.end).startsWith('TODO')
           ? termDates(String(x.start), String(x.end)).map((d) => ({ head: '', title: d, grade: '' }))
-          : [];
-    const want = s.seq === 'courses' ? MEM_COURSES.n : s.seq === 'terms' ? MEM_DATES.n : 0;
+          : s.seq === 'toasts'
+            ? MEM_TOASTS.events.map((t) => ({ head: '', title: t, grade: '' }))
+            : [];
+    const want = s.seq === 'courses' ? MEM_COURSES.n : s.seq === 'terms' ? MEM_DATES.n : s.seq === 'toasts' ? MEM_TOASTS.events.length : 0;
     if (seq.length !== want) throw new Error(`StationCards: station '${s.id}' has ${seq.length} ${s.seq} entries; route.ts is paced for ${want}`);
     return { stop: e.id, station: s, item, seq, label: mark ? `${mark.date} · ${mark.label}` : item.data.title };
   });
@@ -65,6 +71,34 @@ const stations = entries.flatMap((te) => {
               ))}
             </div>
           )}
+          {station.seq === 'toasts' && (
+            <>
+              <div class="seq seq--boxes" data-seq={station.id} aria-hidden="true" hidden>
+                {seq.map((c) => (
+                  <div class="seq-item seq-box seq-toast">
+                    <span class="ticks" />
+                    <p class="mono seq-code">
+                      <span class="seq-ok">✓</span>&nbsp;just now
+                    </p>
+                    <p class="seq-title">{c.title}</p>
+                  </div>
+                ))}
+              </div>
+              <div class="seq seq--live" data-live={station.id} aria-hidden="true" hidden>
+                {[0, 1].map(() => (
+                  <div class="seq-box seq-toast seq-live">
+                    <span class="ticks" />
+                    <p class="mono seq-code">
+                      <span class="seq-ok">✓</span>&nbsp;just now
+                    </p>
+                    <p class="seq-title" data-live-title>
+                      {seq[0]?.title}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
           <button
             type="button"
             class="station-btn"
@@ -79,6 +113,7 @@ const stations = entries.flatMap((te) => {
           <section class="station-card" id={id} data-card={station.id} role="dialog" aria-modal="false" aria-labelledby={`${id}-title`} tabindex="-1" hidden>
             <span class="ticks" aria-hidden="true" />
             <div class="station-body" data-lenis-prevent>
+              {x.badge && <img class="station-badge" src={withBase(x.badge.src)} alt={x.badge.alt} width="600" height="600" loading="lazy" decoding="async" />}
               <div class="dialog-head">
                 <p class="mono station-label">{label}</p>
                 <button type="button" class="act dialog-close" data-close aria-label="Close">
@@ -96,6 +131,36 @@ const stations = entries.flatMap((te) => {
                 </p>
               )}
               <p class="text">{x.summary}</p>
+              {x.stats && (x.stats.prsMerged !== undefined || x.stats.testsTo !== undefined) && (
+                <dl class="station-stats">
+                  {x.stats.prsMerged !== undefined && (
+                    <div>
+                      <dt class="mono">Pull requests merged</dt>
+                      <dd>
+                        <span class="stat-n" data-count-from="0" data-count-to={x.stats.prsMerged} aria-hidden="true">
+                          {x.stats.prsMerged.toLocaleString('en-US')}
+                        </span>
+                        <span class="sr-only">{x.stats.prsMerged.toLocaleString('en-US')}</span>
+                      </dd>
+                    </div>
+                  )}
+                  {x.stats.testsTo !== undefined && (
+                    <div>
+                      <dt class="mono">Tests</dt>
+                      <dd>
+                        <span class="stat-n" data-count-from={x.stats.testsFrom ?? 0} data-count-to={x.stats.testsTo} aria-hidden="true">
+                          {x.stats.testsTo.toLocaleString('en-US')}
+                        </span>
+                        <span class="sr-only">
+                          {x.stats.testsTo.toLocaleString('en-US')}
+                          {x.stats.testsFrom !== undefined && `, up from ${x.stats.testsFrom.toLocaleString('en-US')}`}
+                        </span>
+                        {x.stats.testsWritten !== undefined && <span class="mono stat-note">~{x.stats.testsWritten.toLocaleString('en-US')} written by me</span>}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              )}
               {x.courses && x.courses.length > 0 && (
                 <ul class="station-courses">
                   {x.courses.map((c) => (

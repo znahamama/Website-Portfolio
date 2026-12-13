@@ -293,6 +293,14 @@ html:not(.scene-live) .station-card { background: var(--signal-fog); }
 .station-card .station-courses li { margin: 0.15rem 0 0; }
 .station-card .station-courses .mono { color: var(--signal-paper); font-size: 0.75rem; }
 .station-card .station-courses .grade { color: var(--signal-accent); }
+/* A credential's badge at the top of its card: the image as issued, square, never stretched or recoloured. */
+.station-card .station-badge { display: block; width: 6rem; height: auto; aspect-ratio: 1; margin: 0 0 0.75rem; }
+/* CAIR's stats: counted up as the card opens (stations.ts). */
+.station-card .station-stats { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; margin: 1rem 0 0; }
+.station-card .station-stats dt { color: var(--signal-dim); font-size: 0.6875rem; letter-spacing: 0.1em; text-transform: uppercase; }
+.station-card .station-stats dd { margin: 0.2rem 0 0; }
+.station-card .stat-n { color: var(--signal-accent); font-family: var(--signal-mono); font-size: 1.5rem; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.station-card .stat-note { display: inline-block; margin-left: 0.6rem !important; color: var(--signal-muted); font-size: 0.75rem; text-transform: none; letter-spacing: 0.02em; }
 
 /* The library's course boxes (stations.ts places each round its own spot as the reader scrolls): small boxes with the
    Signal bracket corners and a dark translucent fill (asked for: they read over the lit study room); the code, the
@@ -309,6 +317,10 @@ html:not(.scene-live) .station-card { background: var(--signal-fog); }
 .seq-title { margin-top: 0.25rem !important; color: var(--signal-paper); font-size: 0.875rem; line-height: 1.3; }
 .seq-title--line { margin-top: 0 !important; padding-right: 2.25rem; color: var(--signal-accent); font-family: var(--signal-mono); font-size: 0.8125rem; letter-spacing: 0.06em; line-height: 1.5; }
 .seq-grade { margin-top: 0.4rem !important; color: var(--signal-accent); font-size: 0.8125rem; letter-spacing: 0.1em; }
+/* CAIR's toasts: the same boxes, mono, a check in the accent (generic notifications). */
+.seq-toast { width: 12rem; }
+.seq-toast .seq-title { font-family: var(--signal-mono); font-size: 0.8125rem; letter-spacing: 0.02em; }
+.seq-ok { color: var(--signal-accent); }
 @media (max-width: 640px) {
   .seq-box { width: 11.25rem; padding: 0.6rem 0.75rem 0.65rem; }
   .seq-title { font-size: 0.8125rem; }

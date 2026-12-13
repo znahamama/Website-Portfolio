@@ -8,7 +8,10 @@
  * A station's sequence (journey.pops: the library's course boxes) shows one entry at a time, each in its own share of
  * the scroll, fading in and out (a neighbour's fades may overlap; the last stays until the sequence goes: `out`), each
  * box at its own spot round the station (P.spots), moved out of what it must not cover (P.avoid: you, the laptop) by
- * the least move that keeps it in the frame. Hidden while the station's card is open.
+ * the least move that keeps it in the frame. Hidden while the station's card is open; then a station with live toasts
+ * (CAIR's: StationCards.astro `data-live`) keeps a couple popping beside the card, one after another (time-based: the
+ * scroll is still; reduced motion: two, still). A card's stats (`data-count-to`) count up from `data-count-from` as it
+ * opens (reduced motion: the final numbers at once).
  */
 import { journey } from './state';
 
@@ -17,7 +20,7 @@ export function startStations() {
   if (!root) return;
   const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-station]')];
   const cardOf = (id: string) => root.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`)!;
-  let open: { id: string; card: HTMLElement; button: HTMLButtonElement } | null = null;
+  let open: { id: string; card: HTMLElement; button: HTMLButtonElement; at: number } | null = null;
   const phone = () => innerWidth <= 640 || innerWidth / innerHeight < 0.9;
 
   const place = () => {
@@ -58,14 +61,35 @@ export function startStations() {
     if (refocus && !button.hidden) button.focus({ preventScroll: true });
   };
 
+  /** The card's stats count up as it opens (ease-out over COUNT_MS); reduced motion: the final numbers. */
+  const COUNT_MS = 1800;
+  const countUp = (card: HTMLElement) => {
+    const els = [...card.querySelectorAll<HTMLElement>('[data-count-to]')];
+    if (!els.length) return;
+    const t0 = performance.now();
+    const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
+    const step = () => {
+      const k = journey.stats.reduced || open?.card !== card ? 1 : Math.min(1, (performance.now() - t0) / COUNT_MS);
+      const e = 1 - (1 - k) ** 3;
+      for (const el of els) {
+        const a = Number(el.dataset.countFrom ?? 0);
+        const b = Number(el.dataset.countTo);
+        el.textContent = fmt(a + (b - a) * e);
+      }
+      if (k < 1) requestAnimationFrame(step);
+    };
+    step();
+  };
+
   const show = (id: string, button: HTMLButtonElement) => {
     if (open?.id === id) return close();
     close(false);
     const card = cardOf(id);
     card.hidden = false;
     button.setAttribute('aria-expanded', 'true');
-    open = { id, card, button };
+    open = { id, card, button, at: performance.now() };
     place();
+    countUp(card);
     card.focus({ preventScroll: true });
     journey.invalidate();
   };
@@ -137,8 +161,80 @@ export function startStations() {
     }
   };
 
+  // Live toasts beside an open card (CAIR's): its events (the station's toasts), two slots (one on phones, above the
+  // sheet), a new one every LIVE_S s in turn, each up for as long as the slots take to come round.
+  const LIVE_S = 2.2;
+  const lives = [...root.querySelectorAll<HTMLElement>('[data-live]')].map((el) => ({
+    id: el.dataset.live!,
+    el,
+    slots: [...el.querySelectorAll<HTMLElement>('.seq-live')],
+    events: [...root.querySelectorAll<HTMLElement>(`[data-seq="${CSS.escape(el.dataset.live!)}"] .seq-title`)].map((x) => x.textContent?.trim() ?? ''),
+  }));
+  const layLive = () => {
+    for (const L of lives) {
+      const on = !!open && open.id === L.id && !journey.dialog && L.events.length > 0;
+      L.el.hidden = !on;
+      if (!on || !open) continue;
+      const ph = phone();
+      const reduced = journey.stats.reduced;
+      const n = ph ? 1 : 2;
+      const r = open.card.getBoundingClientRect();
+      const b = journey.stations[L.id];
+      const A = journey.pops[L.id]?.avoid ?? [];
+      const w = L.slots[0]!.offsetWidth;
+      const h = L.slots[0]!.offsetHeight;
+      const margin = ph ? 12 : Math.max(16, innerWidth * 0.02);
+      const pad = 12;
+      const free = (x: number, y: number) =>
+        x >= margin &&
+        x + w <= innerWidth - margin &&
+        y >= 68 &&
+        y + h <= innerHeight - 56 &&
+        ![...A, { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }].some((q) => x < q.x1 + pad && x + w > q.x0 - pad && y < q.y1 + pad && y + h > q.y0 - pad);
+      // Where: phones above the sheet; desktop beside the card (the side towards the station first), else above or under it.
+      let spots: { x: number; y: number }[];
+      if (ph) spots = [{ x: margin, y: r.top - h - 12 }];
+      else {
+        const toward = b && (b.x0 + b.x1) / 2 < (r.left + r.right) / 2 ? -1 : 1;
+        const xs = [toward, -toward].map((sd) => (sd < 0 ? r.left - 16 - w : r.right + 16));
+        const ys = [r.top + 8, r.top + 20 + h, r.bottom - h - 8, r.bottom - 2 * h - 20];
+        const cands = [...xs.flatMap((x) => ys.map((y) => ({ x, y }))), { x: r.left, y: r.top - h - 14 }, { x: r.right - w, y: r.top - h - 14 }, { x: r.left, y: r.bottom + 14 }, { x: r.right - w, y: r.bottom + 14 }];
+        spots = [];
+        for (const c of cands) {
+          if (spots.length >= n) break;
+          if (free(c.x, c.y) && spots.every((q) => Math.abs(q.x - c.x) >= w + 8 || Math.abs(q.y - c.y) >= h + 8)) spots.push(c);
+        }
+      }
+      const t = (performance.now() - open.at) / 1000 - 0.6;
+      L.slots.forEach((el, j) => {
+        const sp = spots[j];
+        let q = 0;
+        let k = -1;
+        if (sp && reduced) {
+          q = 1;
+          k = 2 + j;
+        } else if (sp && t > 0) {
+          // The newest toast in this slot: toasts go to the slots in turn.
+          const kNow = Math.floor(t / LIVE_S);
+          k = kNow - ((((kNow - j) % n) + n) % n);
+          const age = t - k * LIVE_S;
+          const life = n * LIVE_S;
+          q = k < 0 ? 0 : Math.min(1, age / 0.35) * Math.min(1, Math.max(0, (life - age) / 0.45));
+        }
+        el.style.visibility = q <= 0 || !sp ? 'hidden' : '';
+        if (q <= 0 || !sp) return;
+        const title = L.events[k % L.events.length]!;
+        const tEl = el.querySelector<HTMLElement>('[data-live-title]')!;
+        if (tEl.textContent !== title) tEl.textContent = title;
+        el.style.opacity = `${q}`;
+        el.style.transform = `translate(${Math.round(sp.x)}px, ${Math.round(sp.y + (1 - q) * 6)}px)`;
+      });
+    }
+  };
+
   const frame = () => {
     layPops();
+    layLive();
     for (const b of buttons) {
       const s = journey.stations[b.dataset.station!];
       const on = !!s?.on && !journey.dialog;

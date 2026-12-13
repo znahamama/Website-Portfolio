@@ -94,7 +94,8 @@ const VERT = /* glsl */ `
 
 /**
  * The figure. `warm`: the lamp's colour. update() poses it: `t` seconds (scene time; frozen under reduced motion),
- * `lamp` the lamp's world position and how much it is on (0..1).
+ * `lamp` the lamp's world position and how much it is on (0..1). Without a `book` (the University Centre's lobby) it
+ * only types, and the page is not drawn.
  */
 export function createYou(shared: Shared, warm: Color) {
   const uParts = { value: Array.from({ length: N }, () => new Matrix4()) };
@@ -184,7 +185,7 @@ export function createYou(shared: Shared, warm: Color) {
    * Cycle: typing, then reading (head down-left, the left hand on the book) with a page turned midway. `moment`: a
    * station's moment (0..1) instead: typing, then over to the book and a page turned, then back to the keys.
    */
-  const update = (t: number, o: { lamp: Vector3; lampOn: number; book: Vector3; motion: boolean; moment?: number; screen?: Vector3; screenOn?: number }) => {
+  const update = (t: number, o: { lamp: Vector3; lampOn: number; book: Vector3 | null; motion: boolean; moment?: number; screen?: Vector3; screenOn?: number }) => {
     uLamp.value.copy(o.lamp);
     uLampOn.value = o.lampOn;
     if (o.screen) uScreen.value.copy(o.screen);
@@ -196,9 +197,9 @@ export function createYou(shared: Shared, warm: Color) {
     // at 0.55–0.85, back to the keys by the end.
     const m = o.moment;
     const own = m !== undefined;
-    const read = own ? smoothstep(0.38, 0.5, m) * (1 - smoothstep(0.9, 1.0, m)) : smoothstep(6.2, 7.0, c) * (1 - smoothstep(10.2, 10.9, c));
+    const read = !o.book ? 0 : own ? smoothstep(0.38, 0.5, m) * (1 - smoothstep(0.9, 1.0, m)) : smoothstep(6.2, 7.0, c) * (1 - smoothstep(10.2, 10.9, c));
     const turn = own ? smoothstep(0.55, 0.85, m) : smoothstep(8.1, 9.1, c);
-    const reach = Math.sin(Math.PI * Math.min(1, Math.max(0, own ? (m - 0.5) / 0.4 : (c - 7.7) / 1.8)));
+    const reach = !o.book ? 0 : Math.sin(Math.PI * Math.min(1, Math.max(0, own ? (m - 0.5) / 0.4 : (c - 7.7) / 1.8)));
     const breathe = o.motion ? Math.sin(t * 1.6) * 0.012 : 0;
     // Chest: leaning in to the desk, down a touch more while reading.
     n('chest').rotation.x = 0.16 + 0.08 * read + breathe;
@@ -225,8 +226,10 @@ export function createYou(shared: Shared, warm: Color) {
     });
     // The page: hinged on the spine, from lying right (0) over to the left (π).
     const pg = n('page');
-    pg.position.copy(o.book);
+    pg.position.copy(o.book ?? new Vector3());
     pg.rotation.set(0, 0, Math.PI * turn);
+    // (No book: no page.)
+    pg.scale.setScalar(o.book ? 1 : 1e-4);
     pg.updateMatrixWorld(true);
     uParts.value[PARTS.findIndex((p) => p.name === 'page')]!.copy(pg.matrixWorld);
   };

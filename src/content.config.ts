@@ -152,6 +152,9 @@ const experience = defineCollection({
         .optional(),
       /** A public link for the entry, e.g. a credential page. */
       link: z.url().optional(),
+      /** The credential's badge image exactly as issued (a file in public/) and its alt text: shown on its card and, for
+       * the AWS certification, on Memorial's banner. Never redrawn, recoloured, cropped or stretched. */
+      badge: z.strictObject({ src: publicFile, alt: z.string().min(1) }).optional(),
       relatedProject: reference('projects').optional(),
       status,
     })

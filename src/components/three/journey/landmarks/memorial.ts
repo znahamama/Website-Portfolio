@@ -14,12 +14,14 @@ import {
   ShaderMaterial,
   ShapeUtils,
   SRGBColorSpace,
+  TextureLoader,
   Vector2,
   Vector3,
   Vector4,
   type PerspectiveCamera,
 } from 'three';
-import { MEM_CLEAR, MEM_COURSES, MEM_DATES, MEM_DETOUR, MEM_DETOUR_LINE, MEM_DETOUR_WALK, memWalkAt, MEM_EYE_LENGTH, memDwellVh, MEMORIAL, memBaseVh, memEyeAt, memEyeSigma, memNearDetour, ROUTE, type Station } from '../../../../journey/route';
+import { MEM_CAIR, MEM_CAIR_AT, MEM_CLEAR, MEM_COURSES, MEM_DATES, MEM_DETOUR, MEM_DETOUR_LINE, MEM_DETOUR_WALK, MEM_DWELL_LENGTH, MEM_TOASTS, memUc, memWalkAt, MEM_EYE_LENGTH, MEMORIAL, memBaseVh, memEyeAt, memEyeSigma, memNearDetour, ROUTE, type Station } from '../../../../journey/route';
+import { withBase } from '../../../../lib/url';
 import { journey } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { baseLights, loadCity, PAINT_MAX, type CityData } from '../city/city';
@@ -108,6 +110,21 @@ const BEAM = { h: 36, core: 0.42, halo: 3.2 } as const;
  * (scrolled), its text the certification's date and title (the yaml).
  */
 const BANNER = { lamp: 0, w: 1.25, h: 2.6, y: 2.2, gap: 0.16, face: [-3, 4] } as const;
+/**
+ * The AWS badge on the banner (the yaml's `badge`, exactly as issued: never redrawn, recoloured, cropped or stretched;
+ * square, its transparency kept): its width (m), and its glow round it (a soft halo of its own shape, additive, behind
+ * it: the image itself is never tinted). It lights with the banner's text.
+ */
+const BADGE = { w: 0.86, glow: 1.5 } as const;
+/** The badge's centre down the banner (a share of its height from the top): under the date and the title's lines. */
+const BADGE_V = 0.71;
+/**
+ * The CAIR station's room (stations 'cair'): the University Centre's lobby glass opens on a lit room behind it (the
+ * front's frame, route.ts memUc: from t0 to t1 along it, `depth` in), the city's own building cut away there
+ * (city.ts uCut). You at a laptop just inside (route.ts MEM_CAIR). Lines of code drift up from the screen (`code`: how
+ * many, how high (m), a line's rise time (s)).
+ */
+const CAIR_ROOM = { t0: 7.0, t1: 11.9, depth: 4.6, code: { n: [16, 10], rise: 0.85, period: 5.5 } } as const;
 
 /** The library's ground floor (m above the sea): between the north corner's ground and the east corner's. */
 const LIB_FLOOR = 62.6;
@@ -143,15 +160,16 @@ function turnTowards(a: Vector3, b: Vector3, w: number) {
 }
 
 /** The stretch of the timeline the snow is paced on (an entry's start, dwell and end, vh). */
-type Span = { start: number; dwellStart: number; end: number };
+type Span = { start: number; dwellStart: number; end: number; cues: Record<string, number> };
 /**
  * How much snow is falling (0..1) along the stop: a few flakes as the approach leaves George Street, thickening to all
- * of it by the sign; from the University Centre's door it thins out as the view lifts to the sky (clear for the night
+ * of it by the sign; after the CAIR moment it thins out as the view lifts to the sky (clear for the night
  * sky), gone by the end move's first key (route.ts END, 34 vh in).
  */
 function snowAmount(u: number, e: Span) {
   const into = 0.04 * smooth(e.start, e.start + 12, u) + 0.96 * smooth(e.start + 12, e.dwellStart, u) ** 1.6;
-  return into * (1 - smooth(e.dwellStart + memDwellVh(262), e.end + 34, u));
+  // (After the CAIR moment: as the end move pulls back and lifts.)
+  return into * (1 - smooth(e.cues.cairDone ?? e.end, e.end + 34, u));
 }
 /**
  * Step 2's hook: the seasons while the clock spins (snow in the winter terms, none in the others). It multiplies
@@ -445,7 +463,8 @@ void main()`,
       vec2 cell = vec2(q.x / 0.28, q.y / 0.012);
       vec2 aw = max(fwidth(cell), vec2(1e-4));
       float ln = mix(step(0.5, fract(cell.y)) * step(fract(cell.x * 0.37 + hash13(vec3(floor(cell.y), 2.0, 1.0))), 0.8), 0.4, farOf(aw));
-      lit = vec3(0.5, 0.56, 0.68) * (0.28 + 0.22 * ln) * (0.45 + 0.55 * uStudy) * night * solid;
+      // (The study's with its lamp; w 1: always on, the lobby's.)
+      lit = vec3(0.5, 0.56, 0.68) * (0.28 + 0.22 * ln) * (0.45 + 0.55 * max(uStudy, step(0.5, w))) * night * solid;
       alb = vec3(0.0);
     }
     // Snow lying on the ground's upward faces, in patches.
@@ -975,11 +994,104 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const p = o.clone().addScaledVector(fN, -0.6).addScaledVector(fDir, o === oi0 ? 0.8 : -0.8);
       geo.box(p.setY(0), fDir, fN, 0.5, 0.5, PY, y0, K.concrete, 0, 0.66, false);
     }
-    // The lobby's glass, lit, on the facade under the canopy.
-    const l0 = door.clone().addScaledVector(fDir, -CAN.half + 0.8).addScaledVector(fN, 0.05);
-    const l1 = door.clone().addScaledVector(fDir, CAN.half - 0.8).addScaledVector(fN, 0.05);
-    geo.wall([l0.x, l0.z], [l1.x, l1.z], PY, y0 - 0.05, K.lobby, 0.8, 0.6, PY);
+    // The lobby's glass, lit, on the facade under the canopy; open on the CAIR room (CAIR_ROOM) between its frame's posts.
+    const f0 = memUc(0, 0);
+    const dT = door.clone().sub(wv(f0[0], PY, f0[1])).dot(fDir);
+    const ucT = (t: number, o: number): V2 => {
+      const [x, z] = W(memUc(t, o));
+      return [x, z];
+    };
+    geo.wall(ucT(dT - CAN.half + 0.8, 0.05), ucT(CAIR_ROOM.t0, 0.05), PY, y0 - 0.05, K.lobby, 0.8, 0.6, PY);
+    geo.wall(ucT(CAIR_ROOM.t1, 0.05), ucT(dT + CAN.half - 0.8, 0.05), PY, y0 - 0.05, K.lobby, 0.8, 0.6, PY);
+    // The paving under the canopy, level with the deck: the plaza's outline (OSM) stops ~4.2 m short of the front, and
+    // the CAIR hold stands there (the ground below the deck showed through).
+    const fc = door.clone().addScaledVector(fN, 2.3);
+    let lo: number = PY;
+    for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) lo = Math.min(lo, g(fc.x + fDir.x * a * (CAN.half + 1) + fN.x * b * 2.3, fc.z + fDir.z * a * (CAN.half + 1) + fN.z * b * 2.3));
+    geo.box(fc.setY(0), fDir, fN, 2 * CAN.half + 2, 4.6, lo - 0.3, PY, K.paving, 0, 0.55);
   }
+
+  // ── The CAIR station: the room behind the opened lobby glass, the desk, you (you.ts) at a laptop. ──
+  const cair = (() => {
+    const R = CAIR_ROOM;
+    const Dp = R.depth;
+    const U = (t: number, o: number, y: number) => {
+      const [x, z] = memUc(t, o);
+      return wv(x, y, z);
+    };
+    const u2 = (t: number, o: number): V2 => {
+      const q = U(t, o, 0);
+      return [q.x, q.z];
+    };
+    // Its floor: the plaza's level, or the ground under it where that stands higher (the terrain's grid would show).
+    let F: number = PY;
+    for (let t = R.t0; t <= R.t1 + 1e-6; t += (R.t1 - R.t0) / 6)
+      for (let o = -Dp; o <= 1e-6; o += Dp / 6) {
+        const q = U(t, o, 0);
+        F = Math.max(F, g(q.x, q.z) + 0.04);
+      }
+    const RT = PY + CAN.y - 0.05;
+    const Wd = R.t1 - R.t0;
+    // A pale stone floor, a lit ceiling (downlights), lit glass at the back (the lobby beyond), plain sides.
+    geo.quad(U(R.t0, 0, F), U(R.t1, 0, F), U(R.t1, -Dp, F), U(R.t0, -Dp, F), K.trim, [[0, 0], [Wd, 0], [Wd, Dp], [0, Dp]], 0, 0.5);
+    geo.quad(U(R.t0, 0, RT), U(R.t1, 0, RT), U(R.t1, -Dp, RT), U(R.t0, -Dp, RT), K.canopy, [[0, 0], [Wd, 0], [Wd, Dp], [0, Dp]], 0.7, 0.5);
+    geo.wall(u2(R.t0, -Dp), u2(R.t1, -Dp), F, RT, K.lobby, 0.45, 0.55, F);
+    geo.wall(u2(R.t0, 0), u2(R.t0, -Dp), F, RT, K.concrete, 0, 0.45);
+    geo.wall(u2(R.t1, 0), u2(R.t1, -Dp), F, RT, K.concrete, 0, 0.45);
+    // The opening's frame: its posts and the transom (at the glass's, 2.6 m).
+    for (const t of [R.t0, R.t1]) geo.box(U(t, 0.05, 0), fDir, fN, 0.08, 0.12, F, RT, K.metal, 0, 0.6);
+    geo.box(U((R.t0 + R.t1) / 2, 0.05, 0), fDir, fN, Wd, 0.1, PY + 2.6, PY + 2.66, K.metal, 0, 0.6);
+    // You: on a chair at a desk just inside, turned from the plaza towards the arriving eye (MEM_CAIR.yaw), so the hold
+    // sees you three-quarter on, the screen's light on your face.
+    const fz = fN.clone().multiplyScalar(Math.cos(MEM_CAIR.yaw)).addScaledVector(fDir, -Math.sin(MEM_CAIR.yaw));
+    const fx = new Vector3(fz.z, 0, -fz.x);
+    const O = wv(MEM_CAIR_AT.you[0], F, MEM_CAIR_AT.you[1]);
+    const L = (x: number, y: number, z: number) => O.clone().addScaledVector(fx, x).addScaledVector(fz, z).setY(F + y);
+    const D = DESK_Y;
+    geo.box(L(0, 0, 0.75), fx, fz, 1.4, 0.7, F + D - 0.035, F + D, K.wood, 0, 0.6);
+    for (const [du, dv] of [[-0.66, -0.31], [0.66, -0.31], [-0.66, 0.31], [0.66, 0.31]] as const)
+      geo.box(L(du, 0, 0.75 + dv), fx, fz, 0.04, 0.04, F, F + D - 0.035, K.metal, 0, 0.6, false);
+    geo.box(L(0, 0, -0.02), fx, fz, 0.5, 0.5, F, F + 0.03, K.metal, 0, 0.55);
+    geo.box(L(0, 0, -0.02), fx, fz, 0.05, 0.05, F + 0.03, F + SEAT_Y - 0.05, K.metal, 0, 0.55, false);
+    geo.box(L(0, 0, -0.02), fx, fz, 0.46, 0.44, F + SEAT_Y - 0.05, F + SEAT_Y, K.metal, 0, 0.55);
+    geo.box(L(0, 0, -0.25), fx, fz, 0.44, 0.05, F + SEAT_Y + 0.1, F + SEAT_Y + 0.55, K.metal, 0, 0.55);
+    // The laptop (its screen always on: w 1), a cup beside it.
+    geo.box(L(0, 0, 0.64), fx, fz, 0.34, 0.24, F + D, F + D + 0.018, K.metal, 0, 0.6);
+    {
+      const z0 = 0.76;
+      const z1 = 0.82;
+      const y0 = D + 0.018;
+      const y1 = D + 0.24;
+      geo.quad(L(-0.17, y0, z0), L(0.17, y0, z0), L(0.17, y1, z1), L(-0.17, y1, z1), K.screen, [[0, 0], [0.34, 0], [0.34, 0.22], [0, 0.22]], 1, 0.6);
+      geo.quad(L(-0.17, y0, z0 + 0.008), L(0.17, y0, z0 + 0.008), L(0.17, y1, z1 + 0.008), L(-0.17, y1, z1 + 0.008), K.metal, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.6);
+    }
+    geo.box(L(0.42, 0, 0.62), fx, fz, 0.08, 0.08, F + D, F + D + 0.1, K.paper, 0, 0.6);
+    return {
+      O,
+      yaw: Math.atan2(fz.x, fz.z),
+      floor: F,
+      /** The laptop screen's middle, and its top edge (where the lines of code leave it). */
+      screen: L(0, D + 0.13, 0.79),
+      screenTop: L(0, D + 0.25, 0.82),
+      /** The room's light (above you, in front): your warm rim. */
+      light: L(0.3, 2.4, 0.9),
+      room: U((R.t0 + R.t1) / 2, -Dp / 2, F + 2.2),
+      /** The gaze at the hold: on you. */
+      aim: O.clone().setY(F + 1.0),
+      /** The station's box: you, the chair and the desk set. */
+      box: [-0.7, 0.7].flatMap((x) => [-0.35, 1.0].flatMap((z) => [0, 1.45].map((y) => L(x, y, z)))),
+      /** What the toasts never cover: you (head to seat) and the laptop. */
+      keep: [
+        ...[-0.32, 0.32].flatMap((x) => [-0.3, 0.35].flatMap((z) => [SEAT_Y - 0.1, 1.42].map((y) => L(x, y, z)))),
+        ...[-0.18, 0.18].flatMap((x) => [0.62, 0.84].flatMap((z) => [D, D + 0.25].map((y) => L(x, y, z)))),
+      ],
+      /** The toasts' spots, one per event in turn (route.ts MEM_TOASTS): over your left shoulder, by the laptop, beside
+       * you on the left, over your right shoulder. */
+      spots: [L(-0.6, 1.8, -0.1), L(0.8, D + 0.4, 0.85), L(-0.95, 1.05, 0.1), L(0.6, 1.95, 0.2)],
+      /** The city cut (city.ts uCut): the opening's span, the room's depth and a little past the glass, plaza to ceiling. */
+      cut: { c: U((R.t0 + R.t1) / 2, -Dp / 2 + 0.25, PY + 2.14), h: new Vector3(Wd / 2 - 0.02, Dp / 2 + 0.5, 2.24) },
+    };
+  })();
 
   // ── Plaza furniture: picnic tables (OSM benches), planters, bike stands, lamp posts. ──
   const tables = MEMORIAL.benches.map((p) => wv(p[0], PY, p[1]));
@@ -1465,8 +1577,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   pools.push([door.clone().addScaledVector(fN, 6).setY(PY + 0.5), 5]);
   pools.push([signC.clone().addScaledVector(sN, 1.4).setY(signC.y + 1.6), 3.2]);
   pools.push([P(La + 3, tName, G0 + 1.5), 6]);
-  // The study room's ceiling light (its shelves and floor in their colours).
+  // The study room's ceiling light (its shelves and floor in their colours); the CAIR room's.
   pools.push([study.room, 3.2]);
+  pools.push([cair.room, 3.6]);
   const poolU = mainMat.uniforms.uPool!.value as Vector4[];
   pools.slice(0, POOLS).forEach(([p, r], i) => poolU[i]!.set(p.x, p.y, p.z, r));
   mainMat.uniforms.uPoolN!.value = Math.min(POOLS, pools.length);
@@ -1619,7 +1732,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
 
   // ── The AWS banner (BANNER): dark fabric, lit from within as its station plays; its text from the yaml (the
   // certification's date and title: JourneyStage's data-memorial). Both sides (the back mirrored back to reading). ──
-  const awsMark = (JSON.parse(document.querySelector<HTMLElement>('.stage')?.dataset.memorial ?? '[]') as { id: string; which: string; date: string; title?: string }[]).find((m) => m.id === 'aws-solutions-architect' && m.which === 'start');
+  const awsMark = (JSON.parse(document.querySelector<HTMLElement>('.stage')?.dataset.memorial ?? '[]') as { id: string; which: string; date: string; title?: string; badge?: string }[]).find((m) => m.id === 'aws-solutions-architect' && m.which === 'start');
   const accentHex = getComputedStyle(document.documentElement).getPropertyValue('--signal-accent').trim() || '#ffb547';
   const BW = 512;
   const BH = Math.round((BW * BANNER.h) / BANNER.w);
@@ -1630,11 +1743,11 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     c.strokeRect(26, 26, BW - 52, BH - 52);
     c.textAlign = 'center';
     c.fillStyle = accentHex;
-    c.font = '500 64px ui-monospace, "SF Mono", Menlo, monospace';
-    c.fillText(awsMark?.date ?? '', BW / 2, 170);
-    c.fillRect(BW / 2 - 60, 214, 120, 4);
+    c.font = '500 58px ui-monospace, "SF Mono", Menlo, monospace';
+    c.fillText(awsMark?.date ?? '', BW / 2, 132);
+    c.fillRect(BW / 2 - 60, 168, 120, 4);
     c.fillStyle = '#efece6';
-    c.font = '600 66px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    c.font = '600 54px "Helvetica Neue", Helvetica, Arial, sans-serif';
     // The title, wrapped to the banner's width.
     const words = (awsMark?.title ?? '').split(/\s+/).filter(Boolean);
     const lines: string[] = [];
@@ -1643,7 +1756,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       if (cur && c.measureText(`${cur} ${w}`).width <= BW - 110) lines[lines.length - 1] = `${cur} ${w}`;
       else lines.push(w);
     }
-    lines.forEach((l, i) => c.fillText(l, BW / 2, 330 + i * 84));
+    lines.forEach((l, i) => c.fillText(l, BW / 2, 252 + i * 64));
   });
   const bannerMat = new ShaderMaterial({
     uniforms: { uTex: { value: bannerTex }, uOn: { value: 0 }, uText: { value: 0 }, uInk: shared.uInk },
@@ -1682,6 +1795,161 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   );
   bannerMesh.frustumCulled = false;
   root.add(bannerMesh);
+
+  // ── The AWS badge (BADGE): the image as issued, on both faces of the banner under its text (the back mirrored back,
+  // as the banner's), drawn exactly (its own colours, alpha blended); a soft glow of its own shape behind it. Lit with
+  // the banner's text (its opacity). ──
+  const badgeTex = new TextureLoader().load(withBase(awsMark?.badge ?? ''), () => journey.invalidate());
+  badgeTex.colorSpace = SRGBColorSpace;
+  badgeTex.anisotropy = 4;
+  const badgeUni = { uTex: { value: badgeTex }, uOn: { value: 0 } };
+  const badgeVert = /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+  const badgeMat = new ShaderMaterial({
+    uniforms: badgeUni,
+    vertexShader: badgeVert,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uTex;
+      uniform float uOn;
+      varying vec2 vUv;
+      void main() {
+        vec2 uv = gl_FrontFacing ? vUv : vec2(1.0 - vUv.x, vUv.y);
+        vec4 t = texture2D(uTex, uv);
+        gl_FragColor = vec4(t.rgb, t.a * uOn);
+        #include <colorspace_fragment>
+      }`,
+    side: DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const badgeGlowMat = new ShaderMaterial({
+    uniforms: badgeUni,
+    vertexShader: badgeVert,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uTex;
+      uniform float uOn;
+      varying vec2 vUv;
+      void main() {
+        // The badge's own shape, blurred (its mipmaps, sampled round): a soft cool halo spilling past its edge.
+        vec2 uv = (vUv - 0.5) * ${BADGE.glow.toFixed(2)} + 0.5;
+        float a = 0.0;
+        for (int i = 0; i < 12; i++) {
+          float an = float(i) * 0.5236;
+          vec2 q = uv + vec2(cos(an), sin(an)) * 0.07;
+          a += texture2D(uTex, clamp(q, 0.0, 1.0), 4.0).a * step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
+        }
+        a /= 12.0;
+        vec2 e = abs(vUv - 0.5) * 2.0;
+        a *= 1.0 - smoothstep(0.75, 1.0, max(e.x, e.y));
+        gl_FragColor = vec4(vec3(0.42, 0.55, 1.0) * a * 0.55 * uOn, 1.0);
+      }`,
+    side: DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    toneMapped: false,
+  });
+  /** The badge's centre on the banner: under the title (the texture's layout: bannerTex). */
+  const badgeC = bannerC.clone().setY(bannerC.y + BANNER.h * (1 - BADGE_V));
+  const quadAt = (c: Vector3, w: number, off: number) => {
+    const gq = new BufferGeometry();
+    const o = bannerN.clone().multiplyScalar(off);
+    const a = c.clone().addScaledVector(bannerA, -w / 2).add(o).setY(c.y - w / 2);
+    const b = c.clone().addScaledVector(bannerA, w / 2).add(o).setY(c.y - w / 2);
+    const pts = [a, b, b.clone().setY(c.y + w / 2), a, b.clone().setY(c.y + w / 2), a.clone().setY(c.y + w / 2)];
+    gq.setAttribute('position', new BufferAttribute(new Float32Array(pts.flatMap((q) => [q.x, q.y, q.z])), 3));
+    gq.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), 2));
+    return gq;
+  };
+  // (One quad just off each face: from either side the other is behind the banner.)
+  const badges = [1, -1].flatMap((sd) => [
+    Object.assign(new Mesh(quadAt(badgeC, BADGE.w * BADGE.glow, sd * 0.008), badgeGlowMat), { renderOrder: 13 }),
+    Object.assign(new Mesh(quadAt(badgeC, BADGE.w, sd * 0.014), badgeMat), { renderOrder: 14 }),
+  ]);
+  for (const m of badges) {
+    m.frustumCulled = false;
+    root.add(m);
+  }
+
+  // ── The CAIR station: you (you.ts, the same figure) at the lobby's laptop; lines of code drifting up from its screen
+  // (soft amber, camera-facing bars like lines of code with their indents; late layer, additive). ──
+  const youCair = createYou(shared, warm);
+  youCair.root.position.copy(cair.O);
+  youCair.root.rotation.y = cair.yaw;
+  root.add(youCair.root);
+  const NC = CAIR_ROOM.code.n[phone ? 1 : 0];
+  const codeGeo = new BufferGeometry();
+  {
+    // Each line two words (bars) with a gap, an indent of 0–3 steps; its own phase, sideways spread and widths.
+    const CORN = [0, -1, 1, -1, 1, 1, 0, 1];
+    const pos: number[] = [];
+    const corner: number[] = [];
+    const seed: number[] = [];
+    const idx: number[] = [];
+    let q = 0;
+    for (let i = 0; i < NC; i++) {
+      const ph = (i + 0.37 * h01(i, 1)) / NC;
+      const side = h01(i, 2) - 0.5;
+      const indent = Math.floor(h01(i, 3) * 4) * 0.035;
+      const w1 = 0.04 + 0.11 * h01(i, 4);
+      const w2 = h01(i, 5) < 0.3 ? 0 : 0.03 + 0.12 * h01(i, 6);
+      for (const [x0, w] of [
+        [indent, w1],
+        [indent + w1 + 0.025, w2],
+      ] as const) {
+        if (w <= 0) continue;
+        for (let k = 0; k < 4; k++) {
+          pos.push(cair.screenTop.x, cair.screenTop.y, cair.screenTop.z);
+          corner.push(CORN[k * 2]!, CORN[k * 2 + 1]!);
+          seed.push(ph, side, x0, w);
+        }
+        idx.push(q, q + 1, q + 2, q, q + 2, q + 3);
+        q += 4;
+      }
+    }
+    codeGeo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    codeGeo.setAttribute('aCorner', new BufferAttribute(new Float32Array(corner), 2));
+    codeGeo.setAttribute('aSeed', new BufferAttribute(new Float32Array(seed), 4));
+    codeGeo.setIndex(idx);
+  }
+  const codeMat = new ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOn: { value: 0 }, uWarm: { value: warm } },
+    vertexShader: /* glsl */ `
+      attribute vec2 aCorner;
+      attribute vec4 aSeed;
+      uniform float uTime;
+      varying float vA;
+      varying vec2 vQ;
+      void main() {
+        float ph = fract(uTime / ${CAIR_ROOM.code.period.toFixed(1)} + aSeed.x);
+        // Rising from the screen's top edge, a little sideways drift; in quickly, out slowly as it nears the top.
+        vec4 mv = modelViewMatrix * vec4(position + vec3(0.0, ph * ${CAIR_ROOM.code.rise.toFixed(2)}, 0.0), 1.0);
+        mv.x += aSeed.y * 0.32 + sin(uTime * 0.4 + aSeed.x * 6.28) * 0.015 * ph - 0.11 + aSeed.z + aCorner.x * aSeed.w;
+        mv.y += aCorner.y * 0.006;
+        vA = smoothstep(0.0, 0.12, ph) * (1.0 - smoothstep(0.45, 1.0, ph));
+        vQ = aCorner;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uWarm;
+      uniform float uOn;
+      varying float vA;
+      varying vec2 vQ;
+      void main() {
+        float e = 1.0 - smoothstep(0.4, 1.0, abs(vQ.y));
+        gl_FragColor = vec4(uWarm * vec3(1.0, 0.82, 0.5) * 0.85 * e * vA * uOn, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    toneMapped: false,
+  });
+  const code = late(new Mesh(codeGeo, codeMat));
+  code.frustumCulled = false;
+  code.renderOrder = 12;
+  root.add(code);
 
   // ── Snow falling: flakes in a box round the camera, wrapped (late layer, additive, tiny). ──
   const NS = SNOW.n[phone ? 1 : 0];
@@ -1811,8 +2079,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     pack: h01(i, 15) < 0.55 ? 1 : 0,
     size: 0.92 + 0.14 * h01(i, 16),
   }));
-  // Groups standing: on the plaza (near the tables and the tower), at the University Centre's door.
-  const groupAt = [wv(12, 0, -2), wv(28, 0, -20), wv(-2, 0, -12), door.clone().addScaledVector(fN, 4.2).addScaledVector(fDir, -4), door.clone().addScaledVector(fN, 3.6).addScaledVector(fDir, 4.5)];
+  // Groups standing: on the plaza (near the tables and the tower), by the University Centre's front (one along it, clear
+  // of the CAIR detour), at its door.
+  const groupAt = [wv(12, 0, -2), wv(28, 0, -20), wv(-2, 0, -12), door.clone().addScaledVector(fN, 2.0).addScaledVector(fDir, -12.9), door.clone().addScaledVector(fN, 3.6).addScaledVector(fDir, 4.5)];
   const standing: { p: Vector3; yaw: number; phase: number; pack: number }[] = [];
   for (let i = 0; standing.length < nS; i++) {
     const c = groupAt[i % groupAt.length]!;
@@ -1852,7 +2121,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     const m = marks.find((x) => x.id === s.content && x.which === s.which);
     return m ? `${m.date} · ${m.label}` : '';
   };
-  for (const id of ['study', 'grad', 'aws']) if (!STATIONS.some((x) => x.id === id)) throw new Error(`memorial: route.ts has no station '${id}'`);
+  for (const id of ['study', 'grad', 'aws', 'cair']) if (!STATIONS.some((x) => x.id === id)) throw new Error(`memorial: route.ts has no station '${id}'`);
   const rigs = STATIONS.map((st, i) => ({ st, i }));
   /** A station's moment at journey position u: 0 before its first cue, 1 from its second, the scroll's share between. */
   const momentOf = (id: string, f: { u: number; entry: { cues: Record<string, number> } }, phone: boolean) => {
@@ -1902,7 +2171,14 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       layer.setFlags((id) => hidden.has(id), { hidden: true });
       layer.setWindows((id) => id === MEMORIAL.osm.universityCentre, UC_LIGHTS);
       for (const [id, l] of lit) layer.setWindows((x) => x === id, l);
+      // The University Centre cut open on the CAIR room.
+      const u = layer.material.uniforms;
+      (u.uCutC!.value as Vector3).copy(cair.cut.c);
+      (u.uCutA!.value as Vector3).copy(fDir);
+      (u.uCutB!.value as Vector3).copy(fN);
+      (u.uCutH!.value as Vector3).copy(cair.cut.h);
     } else {
+      (layer.material.uniforms.uCutH!.value as Vector3).set(0, 0, 0);
       layer.setFlags(() => true, { recede: true });
       layer.setFlags((id) => hidden.has(id), { hidden: false });
       layer.setWindows(() => true, baseLights);
@@ -1954,7 +2230,6 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const towerAim = wv(0, PY + 19, 0);
   /** Graduation's gaze: between the clock and the shield. */
   const gradAim = wv(0, PY + (CLOCK.y + SHIELD.y) / 2, 0);
-  const doorAim = door.clone().setY(PY + 3.4);
   let arrive: { aspect: number; pos: Vector3; target: Vector3 } | null = null;
   const pickOff = 31;
   const pickMat = new MeshBasicMaterial({ visible: false });
@@ -1997,14 +2272,16 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         eyeAt(s0, v);
         const off = arrive.pos.clone().sub(v);
         cam3.addScaledVector(off, 1 - smooth(s0, s0 + 14, sig));
-        // Looking on along the path, 9 m ahead; up at the tower from the foot of the steps; at the door at the end.
-        eyeAt(Math.min(sig + 9, MEM_EYE_LENGTH), tgt3);
-        // (Eased onto the door over the 10 m before the look-ahead runs out of walk: switched at once, the view lurched
-        // 18° in half a vh.)
-        tgt3.lerp(doorAim, smooth(MEM_EYE_LENGTH - 19, MEM_EYE_LENGTH - 9, sig));
+        // Looking on along the path, 9 m ahead (past the CAIR hold, on along the way it arrives); up at the tower from the
+        // foot of the steps.
+        if (sig + 9 <= MEM_EYE_LENGTH) eyeAt(sig + 9, tgt3);
+        else {
+          eyeAt(MEM_EYE_LENGTH, tgt3);
+          eyeAt(MEM_EYE_LENGTH - 0.5, v);
+          tgt3.addScaledVector(tgt3.clone().sub(v).setY(0).normalize(), sig + 9 - MEM_EYE_LENGTH);
+        }
         const up = smooth(152, 168, vb) * (1 - smooth(182, 198, vb));
         tgt3.lerp(towerAim, up * 0.32);
-        tgt3.lerp(doorAim, smooth(240, 262, vb));
         // Graduation (station 'grad'): as the walk climbs the steps the gaze rises to the clock and the shield (and with
         // the beam), and levels out again onto the plaza at the top (turned evenly, eased both ways).
         const cg = e.cues;
@@ -2043,8 +2320,18 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const dYou = studyAim.clone().sub(cam3).normalize();
           tgt3.copy(cam3).addScaledVector(turnTowards(dPath, dYou, ws), len);
         }
-        // Into the end move's first key over the last few vh (the spline takes over after the dwell).
-        const out = smooth(262, 270, vb);
+        // The CAIR station (route.ts MEM_CAIR): as the detour curves in under the University Centre's canopy the eyes turn
+        // onto you through the lobby glass, and stay on you through the moment (turned evenly, eased: turnTowards).
+        const wc = smooth(e.cues.cair! - 30, e.cues.cair! - 8, f.u);
+        if (wc > 0) {
+          const len = Math.max(2, tgt3.distanceTo(cam3));
+          const dPath = tgt3.clone().sub(cam3).normalize();
+          const dYou = cair.aim.clone().sub(cam3).normalize();
+          tgt3.copy(cam3).addScaledVector(turnTowards(dPath, dYou, wc), len);
+        }
+        // Into the end move's first key over the last few vh (the spline takes over after the dwell: the end move is the
+        // pull-back from the CAIR hold, lifting to the sky).
+        const out = smooth(MEM_DWELL_LENGTH - MEM_CAIR.out, MEM_DWELL_LENGTH, vh);
         cam.pos.copy(cam3).lerp(cam.pos, out);
         cam.target.copy(tgt3).lerp(cam.target, out);
         look.copy(cam.target);
@@ -2194,10 +2481,18 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       beamMat.uniforms.uResH!.value = res.y;
       beam.visible = G.beamOn > 0;
 
-      // ── The AWS station (scrubbed by scroll): the banner's fabric lights from within, then its text. ──
+      // ── The AWS station (scrubbed by scroll): the banner's fabric lights from within, then its text and the badge. ──
       const ap = momentOf('aws', f, phoneCam);
       bannerMat.uniforms.uOn!.value = f.reduced ? (ap > 0 ? 1 : 0) : smooth(0, 0.5, ap);
       bannerMat.uniforms.uText!.value = f.reduced ? (ap > 0 ? 1 : 0) : smooth(0.25, 0.75, ap);
+      badgeUni.uOn.value = bannerMat.uniforms.uText!.value as number;
+      for (const m of badges) m.visible = badgeUni.uOn.value > 0;
+
+      // ── The CAIR station: you code the whole time (typing; ambient), lines of code drifting up from the screen. ──
+      const cp = momentOf('cair', f, phoneCam);
+      youCair.update(time, { lamp: cair.light, lampOn: 0.75, book: null, motion, screen: cair.screen, screenOn: 0.6 + 0.4 * st.on });
+      codeMat.uniforms.uTime!.value = motion ? time : 2.2;
+      codeMat.uniforms.uOn!.value = st.on;
 
       // ── The stations' tags and their boxes on the page (buttons). ──
       const side = v.copy(cam.position).sub(TC).dot(ax) > 0 ? 1 : -1;
@@ -2205,7 +2500,15 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const stationOf = (id: string) => {
         if (id === 'study') return { pts: study.box, p: sp, start: c.study!, from: MEM_CLEAR, to: c.corner! - e.dwellStart };
         if (id === 'aws') return { pts: bannerPts, p: ap, start: c.aws!, from: c.aws! - e.dwellStart, to: c.arch! + 9 - e.dwellStart };
+        if (id === 'cair') return { pts: cair.box, p: cp, start: c.cair!, from: c.cair! - 14 - e.dwellStart, to: e.end - e.dwellStart };
         return { pts: gradBox, p: gp, start: c.grad!, from: c.grad! - e.dwellStart, to: c.arch! - e.dwellStart };
+      };
+      /** A station tag's label (CSS px): over its brackets' top-left corner. */
+      const labelRect = (i: number, b: { x0: number; y0: number }) => {
+        const ls = tags.labelSize(i, f.pixelRatio, phone ? 0.8 : 1);
+        const lw = ls.w / f.pixelRatio;
+        const lh = ls.h / f.pixelRatio;
+        return { x0: b.x0 - 8, x1: b.x0 + lw + 8, y0: b.y0 - lh - 12, y1: b.y0 + 6 };
       };
       for (const r of rigs) {
         const S0 = stationOf(r.st.id);
@@ -2214,7 +2517,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         const active = !frozen && S0.p < 1;
         // The tag's lock and its label typing on follow scroll too (TAG_S seconds of its animation per vh).
         const age = frozen ? 9 : Math.max(0, f.u - S0.start) * TAG_S;
-        tags.set(r.i, show && !r.st.untagged ? { ...box, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level: active ? 1 : DONE, priority: 3, hidden: box.behind, canFlip: true, scale: phone ? 0.8 : 1 } : null);
+        // (Ongoing (CAIR): its label pulses, still under reduced motion.)
+        const level = r.st.ongoing ? (frozen ? 1 : 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(time * 2.4))) : active ? 1 : DONE;
+        tags.set(r.i, show && !r.st.untagged ? { ...box, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level, priority: 3, hidden: box.behind, canFlip: true, scale: phone ? 0.8 : 1 } : null);
         if (f.live) {
           const x0 = ((box.cx - box.hx) / res.x) * innerWidth;
           const x1 = ((box.cx + box.hx) / res.x) * innerWidth;
@@ -2222,7 +2527,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const y1 = (1 - (box.cy - box.hy) / res.y) * innerHeight;
           const vhNow = f.u - e.dwellStart;
           const on = f.active && !box.behind && vhNow >= S0.from && vhNow < S0.to && x0 > 0 && x1 < innerWidth && y0 > 0 && y1 < innerHeight && y1 - y0 > 24;
-          journey.stations[r.st.id] = { x0, y0, x1, y1, on, label: LABELS[r.i]! };
+          // (CAIR: its label is clickable too: the button reaches up over the tag's label, above the box's top-left.)
+          const lab = r.st.id === 'cair' && show ? labelRect(r.i, { x0, y0 }) : null;
+          journey.stations[r.st.id] = lab ? { x0: Math.min(x0, lab.x0), y0: Math.min(y0, lab.y0), x1: Math.max(x1, lab.x1), y1, on, label: LABELS[r.i]! } : { x0, y0, x1, y1, on, label: LABELS[r.i]! };
         }
       }
       tags.end(f.dt, f.pixelRatio, frozen);
@@ -2260,14 +2567,26 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           // (You and the laptop; and the station tag's label over its brackets' top-left corner.)
           avoid: [
             css(projectBox(study.keep, cam, res)),
-            (() => {
-              const b = css(sb);
-              const ls = tags.labelSize(rigs.find((r) => r.st.id === 'study')!.i, f.pixelRatio, phone ? 0.8 : 1);
-              const lw = ls.w / f.pixelRatio;
-              const lh = ls.h / f.pixelRatio;
-              return { x0: b.x0 - 8, x1: b.x0 + lw + 8, y0: b.y0 - lh - 12, y1: b.y0 + 6 };
-            })(),
+            labelRect(rigs.find((r) => r.st.id === 'study')!.i, css(sb)),
           ],
+        };
+        // The CAIR toasts round you (each event its own spot: StationCards.astro), one after another from `toasts`; the
+        // last stays until the end move, as the toasts go with the stop.
+        const cb = projectBox(cair.box, cam, res);
+        const co = smooth(c.cairDone!, e.end, f.u);
+        journey.pops.cair = {
+          ...css(cb),
+          at: f.u - c.toasts!,
+          share: MEM_TOASTS.share,
+          fade: f.reduced ? 1e-3 : MEM_TOASTS.fade,
+          overlap: f.reduced ? 0 : MEM_TOASTS.overlap,
+          out: f.reduced ? (co > 0.5 ? 1 : 0) : co,
+          on: f.active && !cb.behind && f.u >= c.toasts! - 2 && f.u < e.end,
+          spots: cair.spots.map((q) => {
+            const b = projectBox([q], cam, res);
+            return { x: (b.cx / res.x) * innerWidth, y: (1 - b.cy / res.y) * innerHeight };
+          }),
+          avoid: [css(projectBox(cair.keep, cam, res)), labelRect(rigs.find((r) => r.st.id === 'cair')!.i, css(cb))],
         };
         // The terms' line in the HUD (HudPlace.astro): from `spin` to graduation, gold with the tower.
         const tIn = smooth(c.spin!, c.spin! + 3, f.u) * (1 - smooth(c.gradDone!, c.gradDone! + 5, f.u));
@@ -2313,15 +2632,18 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     },
     dispose() {
       stage(false);
-      for (const m of [glow, snow, beam]) unlate(m);
+      for (const m of [glow, snow, beam, code]) unlate(m);
       tags.dispose();
       you.dispose();
+      youCair.dispose();
+      delete journey.pops.cair;
       for (const r of rigs) delete journey.stations[r.st.id];
       delete journey.pops.study;
       if (st.terms) journey.emit('terms', null);
       figs.dispose();
-      for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, beamGeo, bannerMesh.geometry, signMesh.geometry, libName.geometry]) x.dispose();
-      for (const m of [mainMat, faceMat, glowMat, snowMat, pickMat, beamMat, bannerMat, signMat, libTextMat]) m.dispose();
+      for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, beamGeo, codeGeo, bannerMesh.geometry, signMesh.geometry, libName.geometry, ...badges.map((m) => m.geometry)]) x.dispose();
+      for (const m of [mainMat, faceMat, glowMat, snowMat, pickMat, beamMat, codeMat, badgeMat, badgeGlowMat, bannerMat, signMat, libTextMat]) m.dispose();
+      badgeTex.dispose();
       signTex.dispose();
       bannerTex.dispose();
       libTex.dispose();
