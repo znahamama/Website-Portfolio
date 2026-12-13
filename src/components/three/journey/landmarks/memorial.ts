@@ -5,6 +5,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   Color,
+  DoubleSide,
   Group,
   MathUtils,
   Mesh,
@@ -18,7 +19,7 @@ import {
   Vector4,
   type PerspectiveCamera,
 } from 'three';
-import { MEM_CLEAR, MEM_DETOUR, MEM_DETOUR_LINE, MEM_DETOUR_WALK, memWalkAt, MEM_EYE_LENGTH, MEM_SHIFT, MEMORIAL, memBaseVh, memEyeAt, memEyeSigma, memNearDetour, ROUTE, type Station } from '../../../../journey/route';
+import { MEM_CLEAR, MEM_COURSES, MEM_DATES, MEM_DETOUR, MEM_DETOUR_LINE, MEM_DETOUR_WALK, memWalkAt, MEM_EYE_LENGTH, memDwellVh, MEMORIAL, memBaseVh, memEyeAt, memEyeSigma, memNearDetour, ROUTE, type Station } from '../../../../journey/route';
 import { journey } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { baseLights, loadCity, PAINT_MAX, type CityData } from '../city/city';
@@ -75,22 +76,41 @@ const LIB_BASE = { ground: 3.8, band: 4.6, recess: 1.3, bay: 6.1 } as const;
  */
 const STUDY = { u: 60, half: 2.65, depth: 4.2, yaw: 0.8, ceiling: 0.42 } as const;
 /**
- * The tower station ('grad', graduation): the clock's spin on the way to the tower (the minute hand's turns, the hour
- * hand's a twelfth; not whole, so after graduation the hands ease on to whole turns, which is the real time again).
- * Its moment is scrubbed by scroll (route.ts cues grad → gradDone).
+ * The tower station ('grad', graduation): the clock's spin on the way to the tower while its dates step through the
+ * terms (route.ts MEM_DATES; the minute hand's turns, the hour hand's a twelfth, faster as the dates advance; not whole,
+ * so after graduation the hands ease on to whole turns, which is the real time again). Its moment is scrubbed by scroll
+ * (route.ts cues grad → gradDone, MEM_GRAD_VH).
  */
 const GRAD = { turns: 20.37 } as const;
-/** Graduation at its phase g (0..1): the hands frozen, then easing back; the face's flare and warmth, the shield, the
- * floodlight. */
+/** Graduation at its phase g (0..1): the hands stop; the face flares and turns gold, the shield glows, the tower is
+ * floodlit gold; then the beam rises from the roof (the gaze rising with it, `lift`), finished well before the walk
+ * goes on; at the very end the hands ease on to the real time. The gold and the beam stay. */
 function gradOf(g: number) {
   return {
-    back: smooth(0.5, 1, g),
-    flare: smooth(0, 0.12, g) * (1 - smooth(0.32, 0.7, g)),
-    warm: smooth(0, 0.15, g) * (1 - 0.5 * smooth(0.4, 1, g)),
-    shield: smooth(0.08, 0.5, g),
-    tower: smooth(0.12, 0.65, g),
+    back: smooth(0.86, 1, g),
+    flare: smooth(0, 0.08, g) * (1 - smooth(0.25, 0.55, g)),
+    warm: smooth(0, 0.12, g),
+    shield: smooth(0.04, 0.3, g),
+    tower: smooth(0.06, 0.35, g),
+    beamOn: smooth(0.26, 0.32, g),
+    rise: smooth(0.3, 0.78, g),
+    lift: smooth(0.2, 0.7, g),
   };
 }
+/** Graduation's beam: a shaft of gold light from the tower's roof, its height (m: short enough to stand whole in the
+ * frame from the foot of the steps, fading out towards its top) and its half-widths (core, halo; m). */
+const BEAM = { h: 36, core: 0.42, halo: 3.2 } as const;
+/**
+ * The AWS station ('aws'): a banner on the plaza's lamp past the arch (MEMORIAL.lamps[lamp], OSM street_lamp
+ * 8439120711: in frame through the arch from the top of the steps and as the walk crosses to it, desktop and phones,
+ * measured), hung on two arms on the side away from the walk, facing the point `face` (tower metres, so it is seen
+ * through the arch); its size and its bottom's height above the plaza (m). It lights up between the station's cues
+ * (scrolled), its text the certification's date and title (the yaml).
+ */
+const BANNER = { lamp: 0, w: 1.25, h: 2.6, y: 2.2, gap: 0.16, face: [-3, 4] } as const;
+/** The clock's date (route.ts MEM_DATES) and graduation keep the clock inside this share of the frame's half-width and
+ * half-height (desktop, phones): room for its date beside it. */
+const CLOCK_IN = { x: [0.6, 0.55], y: [0.75, 0.75] } as const;
 /** The library's ground floor (m above the sea): between the north corner's ground and the east corner's. */
 const LIB_FLOOR = 62.6;
 /** Night: how much of each terrace row's glass is lit at the start (step 2 drives uRowLit row by row). */
@@ -133,7 +153,7 @@ type Span = { start: number; dwellStart: number; end: number };
  */
 function snowAmount(u: number, e: Span) {
   const into = 0.04 * smooth(e.start, e.start + 12, u) + 0.96 * smooth(e.start + 12, e.dwellStart, u) ** 1.6;
-  return into * (1 - smooth(e.dwellStart + 262 + MEM_SHIFT, e.end + 34, u));
+  return into * (1 - smooth(e.dwellStart + memDwellVh(262), e.end + 34, u));
 }
 /**
  * Step 2's hook: the seasons while the clock spins (snow in the winter terms, none in the others). It multiplies
@@ -1395,8 +1415,33 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     return [-1, 1].flatMap((i) => [PY + SHIELD.y - SHIELD.h / 2 - 0.4, PY + CLOCK.y + CLOCK.r + 0.4].map((yy) => c.clone().addScaledVector(r, i * 1.9).setY(yy)));
   });
   const gradBox = [0, 1, 2, 3].map(() => new Vector3());
+  /** The clock alone, on each broad face (its centre and a box round it): its date goes beside it, the gaze keeps it in frame. */
+  const clockFace = [-1, 1].map((side) => {
+    const n = ax.clone().multiplyScalar(side);
+    const r = new Vector3(n.z, 0, -n.x);
+    const c = TC.clone().addScaledVector(n, S.d / 2 + 0.05).setY(PY + CLOCK.y);
+    return { c, box: [-1, 1].flatMap((i) => [-1, 1].map((j) => c.clone().addScaledVector(r, i * (CLOCK.r + 0.2)).setY(c.y + j * (CLOCK.r + 0.2)))) };
+  });
+  const sideTmp = new Vector3();
+  const clockSide = (p: Vector3) => (sideTmp.copy(p).sub(TC).dot(ax) > 0 ? 1 : 0);
   /** The clock's turns from the story (added to the real time's). */
   const story = { minute: 0, hour: 0 };
+
+  // ── The AWS banner's place (BANNER) and its two arms off the post. ──
+  const bannerLamp = lampPts[BANNER.lamp]!;
+  const bannerN = wv(BANNER.face[0], 0, BANNER.face[1]).sub(bannerLamp).setY(0).normalize();
+  // (Its text reads left to right from the side it faces: across = the viewer's right.)
+  const bannerA = new Vector3(bannerN.z, 0, -bannerN.x);
+  // On the side away from the walk (its nearest point: the vertex past the lamp).
+  const wNear = wv(MEMORIAL.walk[22]![0], 0, MEMORIAL.walk[22]![1]);
+  const bannerSide = wNear.sub(bannerLamp).setY(0).dot(bannerA) > 0 ? -1 : 1;
+  const bannerC = bannerLamp.clone().addScaledVector(bannerA, bannerSide * (BANNER.gap + BANNER.w / 2)).setY(bannerLamp.y + BANNER.y);
+  for (const yy of [BANNER.y + BANNER.h + 0.05, BANNER.y + 0.25]) {
+    const mid = bannerLamp.clone().addScaledVector(bannerA, (bannerSide * (BANNER.gap + BANNER.w)) / 2).setY(0);
+    geo.box(mid, bannerA, bannerN, BANNER.gap + BANNER.w + 0.06, 0.05, bannerLamp.y + yy - 0.03, bannerLamp.y + yy + 0.03, K.metal, 0, 0.5);
+  }
+  /** The banner's corners (world): its button's box. */
+  const bannerPts = [0, 1].flatMap((i) => [0, 1].map((j) => bannerC.clone().addScaledVector(bannerA, (i - 0.5) * BANNER.w).setY(bannerC.y + j * BANNER.h)));
 
   // ── The structures' mesh. ──
   const mainGeo = geo.geometry();
@@ -1496,6 +1541,143 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   glow.frustumCulled = false;
   glow.renderOrder = 11;
   root.add(glow);
+
+  // ── Graduation's beam (BEAM): a vertical shaft of gold light from the tower's roof, a ribbon turned to face the camera
+  // about its axis. A hot core and a soft halo, fading towards its top; while rising, a bright head climbs; risen, a
+  // slow pulse. Never narrower than a couple of pixels. Additive, no depth written: the late layer. ──
+  const beamBase = TC.clone().setY(PY + S.h + 0.05);
+  const beamGeo = new BufferGeometry();
+  beamGeo.setAttribute('position', new BufferAttribute(new Float32Array(12), 3));
+  beamGeo.setAttribute('aQ', new BufferAttribute(new Float32Array([-1, 0, 1, 0, 1, 1, -1, 1]), 2));
+  beamGeo.setIndex([0, 1, 2, 0, 2, 3]);
+  const beamMat = new ShaderMaterial({
+    uniforms: {
+      uGold: { value: new Color(1.0, 0.76, 0.34) },
+      uBase: { value: beamBase },
+      uH: { value: BEAM.h },
+      uCore: { value: BEAM.core },
+      uHalo: { value: BEAM.halo },
+      uResH: { value: 800 },
+      uRise: { value: 0 },
+      uOn: { value: 0 },
+      uHead: { value: 0 },
+      uPulse: { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec2 aQ;
+      uniform vec3 uBase;
+      uniform float uH, uCore, uHalo, uResH;
+      varying vec2 vQ;
+      varying float vCore, vHalo;
+      void main() {
+        vec3 toCam = cameraPosition - uBase;
+        toCam.y = 0.0;
+        float d = length(toCam);
+        vec3 dir = d > 1e-3 ? toCam / d : vec3(0.0, 0.0, 1.0);
+        vec3 right = vec3(dir.z, 0.0, -dir.x);
+        // Metres per pixel at the beam's distance: the core at least 1.5 px across, the halo at least 8.
+        float mpp = max(d, 1.0) * 2.0 / max(1.0, projectionMatrix[1][1] * uResH);
+        vCore = max(uCore, 0.75 * mpp);
+        vHalo = max(uHalo, 4.0 * mpp);
+        vQ = vec2(aQ.x * vHalo, aQ.y * uH);
+        vec3 w = uBase + right * aQ.x * vHalo + vec3(0.0, aQ.y * uH, 0.0);
+        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uGold;
+      uniform float uH, uRise, uOn, uHead, uPulse;
+      varying vec2 vQ;
+      varying float vCore, vHalo;
+      void main() {
+        float x = abs(vQ.x);
+        float y = vQ.y;
+        float top = uRise * uH;
+        // Below the rising head only (a soft edge); brightest at the roof, fading out towards its top.
+        float shown = 1.0 - smoothstep(top - 2.0, top + 0.5, y);
+        float fade = (0.55 + 0.45 * exp(-y / 10.0)) * smoothstep(0.0, 0.6, y) * (1.0 - smoothstep(0.5 * uH, uH, y));
+        float core = exp(-(x * x) / (vCore * vCore));
+        float halo = exp(-3.2 * x / vHalo) * max(0.0, 1.0 - x / vHalo) * 0.3;
+        float hd = (y - top) / 3.0;
+        float head = uHead * exp(-hd * hd) * (core * 2.4 + halo * 1.5) * (1.0 - smoothstep(0.7 * uH, uH, y));
+        float I = ((core * 1.9 + halo) * fade * shown * uPulse + head) * uOn;
+        gl_FragColor = vec4(uGold * I, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    toneMapped: false,
+  });
+  const beam = late(new Mesh(beamGeo, beamMat));
+  beam.frustumCulled = false;
+  beam.renderOrder = 12;
+  beam.visible = false;
+  root.add(beam);
+
+  // ── The AWS banner (BANNER): dark fabric, lit from within as its station plays; its text from the yaml (the
+  // certification's date and title: JourneyStage's data-memorial). Both sides (the back mirrored back to reading). ──
+  const awsMark = (JSON.parse(document.querySelector<HTMLElement>('.stage')?.dataset.memorial ?? '[]') as { id: string; which: string; date: string; title?: string }[]).find((m) => m.id === 'aws-solutions-architect' && m.which === 'start');
+  const accentHex = getComputedStyle(document.documentElement).getPropertyValue('--signal-accent').trim() || '#ffb547';
+  const BW = 512;
+  const BH = Math.round((BW * BANNER.h) / BANNER.w);
+  const bannerTex = textTexture(BW, BH, (c) => {
+    c.clearRect(0, 0, BW, BH);
+    c.strokeStyle = 'rgba(231,229,224,0.55)';
+    c.lineWidth = 4;
+    c.strokeRect(26, 26, BW - 52, BH - 52);
+    c.textAlign = 'center';
+    c.fillStyle = accentHex;
+    c.font = '500 64px ui-monospace, "SF Mono", Menlo, monospace';
+    c.fillText(awsMark?.date ?? '', BW / 2, 170);
+    c.fillRect(BW / 2 - 60, 214, 120, 4);
+    c.fillStyle = '#efece6';
+    c.font = '600 66px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    // The title, wrapped to the banner's width.
+    const words = (awsMark?.title ?? '').split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    for (const w of words) {
+      const cur = lines.at(-1);
+      if (cur && c.measureText(`${cur} ${w}`).width <= BW - 110) lines[lines.length - 1] = `${cur} ${w}`;
+      else lines.push(w);
+    }
+    lines.forEach((l, i) => c.fillText(l, BW / 2, 330 + i * 84));
+  });
+  const bannerMat = new ShaderMaterial({
+    uniforms: { uTex: { value: bannerTex }, uOn: { value: 0 }, uText: { value: 0 }, uInk: shared.uInk },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uTex;
+      uniform float uOn, uText;
+      uniform vec3 uInk;
+      varying vec2 vUv;
+      void main() {
+        vec2 uv = gl_FrontFacing ? vUv : vec2(1.0 - vUv.x, vUv.y);
+        vec4 t = texture2D(uTex, uv);
+        // The fabric: near the night's ink unlit; lit from within, a warm dark glow, brightest in its middle.
+        float mid = 1.0 - 0.35 * length((uv - 0.5) * vec2(1.6, 1.0));
+        vec3 fab = mix(uInk * 1.8 + 0.035, vec3(0.13, 0.1, 0.085) * mid, uOn);
+        vec3 col = mix(fab, t.rgb * mix(0.14, 1.45, uText), t.a);
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+  const bannerMesh = new Mesh(
+    (() => {
+      const gq = new BufferGeometry();
+      const a = bannerC.clone().addScaledVector(bannerA, -BANNER.w / 2);
+      const b = bannerC.clone().addScaledVector(bannerA, BANNER.w / 2);
+      const pts = [a, b, b.clone().setY(b.y + BANNER.h), a, b.clone().setY(b.y + BANNER.h), a.clone().setY(a.y + BANNER.h)];
+      gq.setAttribute('position', new BufferAttribute(new Float32Array(pts.flatMap((q) => [q.x, q.y, q.z])), 3));
+      gq.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), 2));
+      return gq;
+    })(),
+    bannerMat,
+  );
+  bannerMesh.frustumCulled = false;
+  root.add(bannerMesh);
 
   // ── Snow falling: flakes in a box round the camera, wrapped (late layer, additive, tiny). ──
   const NS = SNOW.n[phone ? 1 : 0];
@@ -1666,7 +1848,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     const m = marks.find((x) => x.id === s.content && x.which === s.which);
     return m ? `${m.date} · ${m.label}` : '';
   };
-  for (const id of ['study', 'grad']) if (!STATIONS.some((x) => x.id === id)) throw new Error(`memorial: route.ts has no station '${id}'`);
+  for (const id of ['study', 'grad', 'aws']) if (!STATIONS.some((x) => x.id === id)) throw new Error(`memorial: route.ts has no station '${id}'`);
   const rigs = STATIONS.map((st, i) => ({ st, i }));
   /** A station's moment at journey position u: 0 before its first cue, 1 from its second, the scroll's share between. */
   const momentOf = (id: string, f: { u: number; entry: { cues: Record<string, number> } }, phone: boolean) => {
@@ -1824,10 +2006,21 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         const cg = e.cues;
         // (Cues are journey positions: f.u, not the dwell's vh.)
         const wg = smooth(cg.grad! - 10, cg.grad!, f.u) * (1 - smooth(cg.gradDone!, cg.gradDone! + 12, f.u));
+        const phoneCam = pc.aspect < 0.9;
         if (wg > 0) {
           const len = tgt3.distanceTo(cam3);
           const dWalk = tgt3.clone().sub(cam3).normalize();
           const dUp = gradAim.clone().sub(cam3).normalize();
+          // As the beam rises the gaze rises with it, to the middle (in angle) of the shield's foot and the beam's top:
+          // the shield, the clock and the whole beam in frame.
+          const lift = gradOf(momentOf('grad', f, phoneCam)).lift;
+          if (lift > 0) {
+            const dist = Math.hypot(TC.x - cam3.x, TC.z - cam3.z);
+            const eB = Math.atan2(PY + SHIELD.y - SHIELD.h / 2 - 0.8 - cam3.y, dist);
+            const eT = Math.atan2(PY + S.h + BEAM.h - cam3.y, dist);
+            const hi = TC.clone().setY(cam3.y + dist * Math.tan((eB + eT) / 2)).sub(cam3).normalize();
+            turnTowards(dUp, hi, lift);
+          }
           tgt3.copy(cam3).addScaledVector(turnTowards(dWalk, dUp, wg), len);
         }
         const k = smooth(MEM_CLEAR, MEM_CLEAR + 22, vh);
@@ -1843,6 +2036,38 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const dPath = tgt3.clone().sub(cam3).normalize();
           const dYou = studyAim.clone().sub(cam3).normalize();
           tgt3.copy(cam3).addScaledVector(turnTowards(dPath, dYou, ws), len);
+        }
+        // The clock in frame from the walkway along the library to graduation (approved 2026-12-13): wherever the walk's
+        // own look would leave it out (or too near the edge for its date beside it: CLOCK_IN), the eyes lean towards
+        // it just enough (the least turn that brings it in, found by halving).
+        const wl = smooth(cg.spin! - 2, cg.spin! + 6, f.u) * (1 - smooth(cg.gradDone!, cg.gradDone! + 12, f.u));
+        if (wl > 0) {
+          const cc = clockFace[clockSide(cam3)]!.c;
+          const len = tgt3.distanceTo(cam3);
+          const d0 = tgt3.clone().sub(cam3).normalize();
+          const dc = cc.clone().sub(cam3).normalize();
+          const ty = Math.tan(MathUtils.degToRad(pc.fov) / 2);
+          const lx = ty * pc.aspect * CLOCK_IN.x[phoneCam ? 1 : 0];
+          const ly = ty * CLOCK_IN.y[phoneCam ? 1 : 0];
+          const UP = new Vector3(0, 1, 0);
+          const outBy = (d: Vector3) => {
+            const right = d.clone().cross(UP).normalize();
+            const up = right.clone().cross(d);
+            const q = cc.clone().sub(cam3);
+            const z = q.dot(d);
+            if (z <= 1e-3) return Infinity;
+            return Math.max(Math.abs(q.dot(right) / z) / lx, Math.abs(q.dot(up) / z) / ly);
+          };
+          if (outBy(d0) > 1) {
+            let lo = 0;
+            let hi = 1;
+            for (let i = 0; i < 18; i++) {
+              const m = (lo + hi) / 2;
+              if (outBy(turnTowards(d0.clone(), dc, m)) > 1) lo = m;
+              else hi = m;
+            }
+            tgt3.copy(cam3).addScaledVector(turnTowards(d0, dc, hi * wl), len);
+          }
         }
         // Into the end move's first key over the last few vh (the spline takes over after the dwell).
         const out = smooth(262, 270, vb);
@@ -1986,13 +2211,26 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       faceMat.uniforms.uFaceWarm!.value = G.warm;
       faceMat.uniforms.uShield!.value = 0.5 + 0.5 * G.shield;
       faceMat.uniforms.uShieldGlow!.value = G.shield * (0.75 + 0.5 * G.flare);
-      mainMat.uniforms.uTowerLit!.value = G.tower * 0.5;
+      mainMat.uniforms.uTowerLit!.value = G.tower * 0.6;
+      // The beam: on, rising (its head climbing), then a slow pulse; it stays.
+      beamMat.uniforms.uOn!.value = G.beamOn;
+      beamMat.uniforms.uRise!.value = G.rise;
+      beamMat.uniforms.uHead!.value = f.reduced ? 0 : G.beamOn * (1 - smooth(0.9, 1, G.rise));
+      beamMat.uniforms.uPulse!.value = f.reduced ? 1 : 1 + 0.14 * Math.sin(time * 1.3) * smooth(0.9, 1, G.rise);
+      beamMat.uniforms.uResH!.value = res.y;
+      beam.visible = G.beamOn > 0;
+
+      // ── The AWS station (scrubbed by scroll): the banner's fabric lights from within, then its text. ──
+      const ap = momentOf('aws', f, phoneCam);
+      bannerMat.uniforms.uOn!.value = f.reduced ? (ap > 0 ? 1 : 0) : smooth(0, 0.5, ap);
+      bannerMat.uniforms.uText!.value = f.reduced ? (ap > 0 ? 1 : 0) : smooth(0.25, 0.75, ap);
 
       // ── The stations' tags and their boxes on the page (buttons). ──
       const side = v.copy(cam.position).sub(TC).dot(ax) > 0 ? 1 : -1;
       for (let k = 0; k < 4; k++) gradBox[k]!.copy(gradFace[side > 0 ? 1 : 0]![k]!);
       const stationOf = (id: string) => {
         if (id === 'study') return { pts: study.box, p: sp, start: c.study!, from: MEM_CLEAR, to: c.corner! - e.dwellStart };
+        if (id === 'aws') return { pts: bannerPts, p: ap, start: c.aws!, from: c.aws! - e.dwellStart, to: c.arch! + 9 - e.dwellStart };
         return { pts: gradBox, p: gp, start: c.grad!, from: c.grad! - e.dwellStart, to: c.arch! - e.dwellStart };
       };
       for (const r of rigs) {
@@ -2002,7 +2240,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         const active = !frozen && S0.p < 1;
         // The tag's lock and its label typing on follow scroll too (TAG_S seconds of its animation per vh).
         const age = frozen ? 9 : Math.max(0, f.u - S0.start) * TAG_S;
-        tags.set(r.i, show ? { ...box, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level: active ? 1 : DONE, priority: 3, hidden: box.behind, canFlip: true, scale: phone ? 0.8 : 1 } : null);
+        tags.set(r.i, show && !r.st.untagged ? { ...box, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level: active ? 1 : DONE, priority: 3, hidden: box.behind, canFlip: true, scale: phone ? 0.8 : 1 } : null);
         if (f.live) {
           const x0 = ((box.cx - box.hx) / res.x) * innerWidth;
           const x1 = ((box.cx + box.hx) / res.x) * innerWidth;
@@ -2015,23 +2253,40 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       }
       tags.end(f.dt, f.pixelRatio, frozen);
 
-      // The study's course pops (the page lays them out round the box, StationCards.astro): where they are (vh since
-      // the first, of how many), and how far they have gone over the pull-back.
+      // The stations' sequences (the page shows them beside the box, one entry at a time: StationCards.astro): the
+      // study's course box (from `courses`, each its share; the last goes over the pull-back) and the clock's dates
+      // (from `spin`, each MEM_DATES.step; the last, the BSc's end, goes as graduation's tag types on). Scrolled; under
+      // reduced motion, no fades.
       if (f.live) {
-        const box = projectBox(study.box, cam, res);
         const D = MEM_DETOUR;
         const vhNow = f.u - e.dwellStart;
-        const out = smooth(c.studyDone!, c.studyDone! + D.popOut, f.u);
+        const css = (b: ReturnType<typeof projectBox>) => ({
+          x0: ((b.cx - b.hx) / res.x) * innerWidth,
+          x1: ((b.cx + b.hx) / res.x) * innerWidth,
+          y0: (1 - (b.cy + b.hy) / res.y) * innerHeight,
+          y1: (1 - (b.cy - b.hy) / res.y) * innerHeight,
+        });
+        const sb = projectBox(study.box, cam, res);
+        const so = smooth(c.studyDone!, c.studyDone! + D.popOut, f.u);
         journey.pops.study = {
-          x0: ((box.cx - box.hx) / res.x) * innerWidth,
-          x1: ((box.cx + box.hx) / res.x) * innerWidth,
-          y0: (1 - (box.cy + box.hy) / res.y) * innerHeight,
-          y1: (1 - (box.cy - box.hy) / res.y) * innerHeight,
-          at: f.reduced ? (vhNow >= D.courses ? Infinity : -1) : vhNow - D.courses,
-          span: D.coursesEnd - D.courses,
-          pop: D.pop,
-          out: f.reduced ? (out > 0 ? 1 : 0) : out,
-          on: f.active && !box.behind && vhNow >= D.study && vhNow < D.studyDone + D.popOut,
+          ...css(sb),
+          at: vhNow - D.courses,
+          share: MEM_COURSES.share,
+          fade: f.reduced ? 1e-3 : MEM_COURSES.fade,
+          out: f.reduced ? (so > 0 ? 1 : 0) : so,
+          on: f.active && !sb.behind && vhNow >= D.study && vhNow < D.studyDone + D.popOut,
+        };
+        const cb = projectBox(clockFace[clockSide(cam.position)]!.box, cam, res);
+        const cbox = css(cb);
+        const co = smooth(c.grad! + 0.5, c.grad! + 2.5, f.u);
+        const inFrame = cbox.x1 > 0 && cbox.x0 < innerWidth && cbox.y1 > 0 && cbox.y0 < innerHeight;
+        journey.pops.grad = {
+          ...cbox,
+          at: f.u - c.spin!,
+          share: MEM_DATES.step,
+          fade: f.reduced ? 1e-3 : MEM_DATES.fade,
+          out: f.reduced ? (co > 0 ? 1 : 0) : co,
+          on: f.active && !cb.behind && inFrame && f.u >= c.spin! && f.u < c.grad! + 2.5,
         };
       }
 
@@ -2057,10 +2312,12 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           life: { walkers: nW, standing: nS, seated: nT, snow: NS },
           triangles: mainGeo.attributes.position!.count / 3,
           clock: [hh, Math.floor(mm)],
-          moments: { study: +sp.toFixed(3), grad: +gp.toFixed(3) },
+          moments: { study: +sp.toFixed(3), grad: +gp.toFixed(3), aws: +ap.toFixed(3) },
           turns: [+story.minute.toFixed(2), +story.hour.toFixed(2)],
           /** The library's frame (u along its north-east side from the north corner, v inwards, y): world metres. */
           lib: { La, Lb, floor: G0, at: (u: number, v: number, y: number) => P(u, v, y).toArray() },
+          /** Tower metres (x, z) and a height above the sea: world metres. */
+          tw: (x: number, z: number, y: number) => wv(x, y, z).toArray(),
           /** The library station's box (you, the chair, the desk set): world corners. */
           study: study.box.map((q) => q.toArray()),
         };
@@ -2068,15 +2325,17 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     },
     dispose() {
       stage(false);
-      for (const m of [glow, snow]) unlate(m);
+      for (const m of [glow, snow, beam]) unlate(m);
       tags.dispose();
       you.dispose();
       for (const r of rigs) delete journey.stations[r.st.id];
       delete journey.pops.study;
+      delete journey.pops.grad;
       figs.dispose();
-      for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, signMesh.geometry, libName.geometry]) x.dispose();
-      for (const m of [mainMat, faceMat, glowMat, snowMat, pickMat, signMat, libTextMat]) m.dispose();
+      for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, beamGeo, bannerMesh.geometry, signMesh.geometry, libName.geometry]) x.dispose();
+      for (const m of [mainMat, faceMat, glowMat, snowMat, pickMat, beamMat, bannerMat, signMat, libTextMat]) m.dispose();
       signTex.dispose();
+      bannerTex.dispose();
       libTex.dispose();
     },
   };

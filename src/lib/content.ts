@@ -249,7 +249,28 @@ export interface TimelineMark {
   label: string;
   /** No end date: still going (its marker pulses). */
   ongoing: boolean;
+  /** The entry's title (a certification's without its exam code): the AWS banner's text. */
+  title: string;
 }
+
+/** The terms from an education's start to its end, four months a step (SEP, JAN, MAY): "SEP 2021" … "MAY 2025". */
+export function termDates(start: string, end: string): string[] {
+  const out: string[] = [];
+  let [y, m] = start.split('-').map(Number) as [number, number];
+  const [ey, em] = end.split('-').map(Number) as [number, number];
+  while (y < ey || (y === ey && m <= em)) {
+    out.push(formatMonth(`${y}-${String(m).padStart(2, '0')}`).toUpperCase());
+    m += 4;
+    if (m > 12) {
+      m -= 12;
+      y++;
+    }
+  }
+  return out;
+}
+
+/** A course's grade as the site shows it: "A · 95". */
+export const courseGrade = (c: { grade: string; mark: number }) => `${c.grade} · ${c.mark}`;
 
 /**
  * The timeline's markers, oldest first, from the entries' dates and titles: an education's start and end (its title's
@@ -263,13 +284,13 @@ export function experienceMarks(items: Experience[]): TimelineMark[] {
     if (isTodo(e.start)) continue;
     const end = e.end && !isTodo(e.end) ? e.end : undefined;
     if (e.kind === 'education') {
-      marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: head(e.title), ongoing: false });
-      if (end) marks.push({ id, which: 'end', at: end, date: up(end), label: `${head(e.title)} COMPLETE`, ongoing: false });
+      marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: head(e.title), ongoing: false, title: e.title });
+      if (end) marks.push({ id, which: 'end', at: end, date: up(end), label: `${head(e.title)} COMPLETE`, ongoing: false, title: e.title });
     } else if (e.kind === 'certification') {
       const c = code(e.title);
       const first = e.title.split(/\s+/)[0]!;
-      marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: c ? `${first} ${c}` : withoutCode(e.title), ongoing: false });
-    } else marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: head(e.org), ongoing: !end });
+      marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: c ? `${first} ${c}` : withoutCode(e.title), ongoing: false, title: withoutCode(e.title) });
+    } else marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: head(e.org), ongoing: !end, title: e.title });
   }
   return marks.sort((a, b) => a.at.localeCompare(b.at)).map(({ at: _, ...m }) => m);
 }

@@ -8,10 +8,10 @@ end: 2025-05
 summary: Bachelor of Science in Computer Science.
 bullets: []
 courses:
-  - { code: COMP 2006, title: Computer Networking, grade: A (95) }
-  - { code: COMP 4768, title: Software Development for Mobile Devices, grade: A (92) }
-  - { code: COMP 2007, title: Intro to Information Management, grade: A (91) }
-  - { code: COMP 4304, title: Data Visualization, grade: A (88) }
-  - { code: COMP 2005, title: Software Engineering, grade: A (82) }
+  - { code: COMP 2006, title: Computer Networking, grade: A, mark: 95 }
+  - { code: COMP 4768, title: Software Development for Mobile Devices, grade: A, mark: 92 }
+  - { code: COMP 2007, title: Intro to Information Management, grade: A, mark: 91 }
+  - { code: COMP 4304, title: Data Visualization, grade: A, mark: 88 }
+  - { code: COMP 2005, title: Software Engineering, grade: A, mark: 82 }
 highlight: Term GPA 4.00 · Winter 2023
 status: ready

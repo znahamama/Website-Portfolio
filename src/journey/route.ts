@@ -201,8 +201,7 @@ export interface Stop extends EntryBase {
   /**
    * Clickable stations in the dwell (Memorial University's): each opens a card for one of the stop's experience entries
    * (StationCards.astro), labelled with one of its dates (lib/content.ts experienceMarks: start or end). Its moment
-   * plays from the first cue to the second (beats.ts), the camera held until it has; phones may hold elsewhere (their
-   * own cue pair), where the station reads at their framing.
+   * is scrubbed by scroll from the first cue to the second; phones may use their own cue pair.
    */
   stations?: readonly Station[];
 }
@@ -214,6 +213,11 @@ export interface Station {
   /** Which of its dates labels it. */
   which: 'start' | 'end';
   cues: { desktop: readonly [string, string]; phone: readonly [string, string] };
+  /** A sequence the page shows beside it one entry at a time (StationCards.astro, stations.ts; journey.pops): the
+   * entry's courses then its highlight in a box ('courses'), or the terms from its start to its end ('terms'). */
+  seq?: 'courses' | 'terms';
+  /** No scene tag (its label is in the scene itself: the AWS banner). */
+  untagged?: boolean;
 }
 
 /**
@@ -796,20 +800,33 @@ export const MEM_DETOUR = {
   holdDir: [-1, 0],
   /** The way the pull-back leaves the hold (library frame): back out from the glass, a little along towards the corner. */
   pull: [-0.3, -1],
-  /** The study's moment (dwell vh): it arrives at `study`, stands still, and pulls back from `studyDone`. */
+  /** The study's moment (dwell vh): it arrives at `study`, stands still, and pulls back from `studyDone` (the courses'
+   * end: `courses` + MEM_COURSES.n × MEM_COURSES.share). */
   study: 88,
-  studyDone: 148,
+  studyDone: 94 + 6 * 11.5,
   /** The lamp is on by this (dwell vh). */
   lamp: 92,
-  /** The courses (bsc-memorial.yaml `courses`, then its highlight) pop up evenly from `courses` to `coursesEnd`, each
-   * over `pop` vh; they go over the pull-back's first `popOut` vh. */
-  courses: 96,
-  coursesEnd: 136,
-  pop: 4,
+  /** The courses' box (bsc-memorial.yaml `courses`, then its highlight) from here: MEM_COURSES. The last entry goes over
+   * the pull-back's first `popOut` vh. */
+  courses: 94,
   popOut: 5,
   /** The pull-back's mean speed, as a share of the walk's where it rejoins (eased in from standing still). */
   pullPace: 0.42,
 } as const;
+/**
+ * The study's course box (one entry at a time: each course, then the term GPA): how many entries (the yaml's courses
+ * and its highlight; StationCards.astro checks), each one's equal share of the hold (vh) and its fade in and out (vh):
+ * 9.1 vh at full opacity each.
+ */
+export const MEM_COURSES = { n: 6, share: 11.5, fade: 1.2 } as const;
+/**
+ * The clock's dates (station 'grad'): the terms from the BSc's start to its end (bsc-memorial.yaml, four months a
+ * step: SEP, JAN, MAY), one at a time beside the clock from `spin`; each `step` vh (its change `fade` vh), so the last
+ * (the BSc's end) arrives at `grad`. StationCards.astro checks the count.
+ */
+export const MEM_DATES = { n: 12, step: 9.5, fade: 1.1 } as const;
+/** Graduation's moment (vh): the hands stop, the face and the tower turn gold, the beam rises (GRAD in memorial.ts). */
+export const MEM_GRAD_VH = 18;
 /** The library's frame (u, v) as tower metres. */
 function memLib(u: number, v: number): [number, number] {
   const L = MEMORIAL.library;
@@ -877,10 +894,44 @@ export const MEM_EXTRA_M = MEM_CURVE.length - (MEM_CURVE.sB - MEM_CURVE.sA);
 export const MEM_REJOIN = Math.round(MEM_DETOUR.studyDone + (MEM_CURVE.length - MEM_CURVE.holdS) / (MEM_DETOUR.pullPace * memSlope(MEM_DETOUR.vhB)));
 /** How many vh more the stretch takes than the walk it replaces. */
 export const MEM_SHIFT = MEM_REJOIN - MEM_DETOUR.vhB;
+/**
+ * After the detour the walk as it was, stretched in two places (approved 2026-12-13, Part B): along the library to the
+ * foot of the steps (the clock's dates: MEM_DATES), and the pause at the foot (graduation and its beam: MEM_GRAD_VH).
+ * Each adds `add` vh over a range of the walk's own vh [a, b] with cosine ramps `r` vh long, so the walk slows and
+ * speeds up again smoothly (no jump in speed). The two overlap a little so the speed never bumps between them.
+ */
+function memPlateau(a: number, b: number, r: number) {
+  const total = b - a - r;
+  const cum = (x: number) => {
+    if (x <= a) return 0;
+    if (x >= b) return total;
+    if (x < a + r) return (x - a) / 2 - (r / (2 * Math.PI)) * Math.sin((Math.PI * (x - a)) / r);
+    if (x <= b - r) return r / 2 + (x - a - r);
+    return total - (b - x) / 2 + (r / (2 * Math.PI)) * Math.sin((Math.PI * (b - x)) / r);
+  };
+  return (x: number) => cum(x) / total;
+}
+const MEM_Q1 = memPlateau(MEM_DETOUR.vhB, 168, 10);
+const MEM_Q2 = memPlateau(160, 181, 8);
+/** Graduation at the walk's own vh 169 (as it was), its moment over to 180 (then the walk climbs on). */
+const MEM_ADD2 = (MEM_GRAD_VH + 1 - 11) / (MEM_Q2(180) - MEM_Q2(169));
+const MEM_ADD1 = (MEM_DATES.n - 1) * MEM_DATES.step - (169 - MEM_DETOUR.vhB) - MEM_ADD2 * MEM_Q2(169);
+/** The dwell vh at the walk's own vh b (from the rejoin on). */
+export const memDwellVh = (b: number) => b + MEM_SHIFT + MEM_ADD1 * MEM_Q1(b) + MEM_ADD2 * MEM_Q2(b);
 /** The eye path's length (m): the walk's, plus the detour's extra. */
 export const MEM_EYE_LENGTH = MEM_WALK_LENGTH + MEM_EXTRA_M;
 /** The vh of the walk as it was (MEM_PACE's timeline) for a dwell vh outside the stretch (inside it, the vh itself). */
-export const memBaseVh = (vh: number) => (vh >= MEM_REJOIN ? vh - MEM_SHIFT : vh);
+export const memBaseVh = (vh: number) => {
+  if (vh < MEM_REJOIN) return vh;
+  let lo: number = MEM_DETOUR.vhB;
+  let hi = vh - MEM_SHIFT;
+  for (let i = 0; i < 48; i++) {
+    const m = (lo + hi) / 2;
+    if (memDwellVh(m) < vh) lo = m;
+    else hi = m;
+  }
+  return (lo + hi) / 2;
+};
 /**
  * The eye path at σ (m along it): tower metres [x, z], whether it is on the detour, and the walk's own arc length
  * there (the same σ before it, σ less the extra after it; across it, spread evenly), for the steps' heights and the
@@ -916,7 +967,7 @@ export function memEyeSigma(vh: number): number {
   const D = MEM_DETOUR;
   const C = MEM_CURVE;
   if (vh <= D.vhA) return memWalkS(vh);
-  if (vh >= MEM_REJOIN) return memWalkS(vh - MEM_SHIFT) + MEM_EXTRA_M;
+  if (vh >= MEM_REJOIN) return memWalkS(memBaseVh(vh)) + MEM_EXTRA_M;
   if (vh >= D.study && vh <= D.studyDone) return C.sA + C.holdS;
   const K: [number, number, number][] =
     vh < D.study
@@ -1431,18 +1482,19 @@ export const ROUTE: Entry[] = [
       clearance: 1.7,
     },
     dwell: {
-      // The walk as it was (270 vh) and the library station's detour (MEM_SHIFT more).
-      length: 270 + MEM_SHIFT,
+      // The walk as it was (270 vh), the library station's detour (MEM_SHIFT more) and the stretches for the clock's
+      // dates and graduation (memDwellVh).
+      length: Math.round(memDwellVh(270)),
       // The walk (landmarks/memorial.ts walks it at eye level, exactly, from memEyeSigma; these keys follow it). Held on
       // the sign under the teaser, a slow drift forward; then on along the walk, the detour to the study's window.
       shots: [
         { at: MEM_CLEAR, from: { key: 'prev', along: 1.2 }, fov: 38, mobile: { from: { key: 'prev', along: 1.2 }, fov: 40 } },
         memWalkKeyAsWas(70),
-        ...[80, MEM_DETOUR.study, MEM_DETOUR.studyDone, (MEM_DETOUR.studyDone + MEM_REJOIN) / 2, MEM_REJOIN, ...[128, 150, 168, 180, 194, 206, 218, 230, 246, 262, 270].map((v) => v + MEM_SHIFT)].map(memWalkKey),
+        ...[80, MEM_DETOUR.study, MEM_DETOUR.studyDone, (MEM_DETOUR.studyDone + MEM_REJOIN) / 2, MEM_REJOIN, ...[128, 150, 168, 180, 194, 206, 218, 230, 246, 262, 270].map(memDwellVh)].map(memWalkKey),
       ],
       fog: [
         [0, 0.0006],
-        [270 + MEM_SHIFT, 0.0006],
+        [Math.round(memDwellVh(270)), 0.0006],
       ],
       marks: { teaser: { at: 0, hold: 26 } },
       // Named points of the walk (memorial.ts): the walk starts; the library's corner; the foot of the steps (the pause
@@ -1460,23 +1512,28 @@ export const ROUTE: Entry[] = [
         study: MEM_DETOUR.study,
         lamp: MEM_DETOUR.lamp,
         courses: MEM_DETOUR.courses,
-        coursesEnd: MEM_DETOUR.coursesEnd,
         studyDone: MEM_DETOUR.studyDone,
         spin: MEM_REJOIN,
-        corner: 128 + MEM_SHIFT,
-        foot: 168 + MEM_SHIFT,
-        grad: 169 + MEM_SHIFT,
-        // (10 vh: scrubbed by scroll, within the pause at the foot of the steps.)
-        gradDone: 179 + MEM_SHIFT,
-        top: 206 + MEM_SHIFT,
-        arch: 230 + MEM_SHIFT,
-        door: 262 + MEM_SHIFT,
+        corner: memDwellVh(128),
+        foot: memDwellVh(168),
+        // (MAY 2025, the last of the clock's dates: MEM_DATES; graduation scrubbed by scroll over MEM_GRAD_VH, within
+        // the pause at the foot of the steps.)
+        grad: MEM_REJOIN + (MEM_DATES.n - 1) * MEM_DATES.step,
+        gradDone: MEM_REJOIN + (MEM_DATES.n - 1) * MEM_DATES.step + MEM_GRAD_VH,
+        top: memDwellVh(206),
+        // The AWS banner on the plaza's lamp past the arch (memorial.ts BANNER) lights up: seen through the arch from
+        // the top of the steps, as the walk crosses to it (desktop and phones: measured).
+        aws: memDwellVh(206) + 4,
+        awsDone: memDwellVh(206) + 16,
+        arch: memDwellVh(230),
+        door: memDwellVh(262),
       },
       clearance: 1.2,
     },
     stations: [
-      { id: 'study', content: 'bsc-memorial', which: 'start', cues: { desktop: ['study', 'studyDone'], phone: ['study', 'studyDone'] } },
-      { id: 'grad', content: 'bsc-memorial', which: 'end', cues: { desktop: ['grad', 'gradDone'], phone: ['grad', 'gradDone'] } },
+      { id: 'study', content: 'bsc-memorial', which: 'start', seq: 'courses', cues: { desktop: ['study', 'studyDone'], phone: ['study', 'studyDone'] } },
+      { id: 'grad', content: 'bsc-memorial', which: 'end', seq: 'terms', cues: { desktop: ['grad', 'gradDone'], phone: ['grad', 'gradDone'] } },
+      { id: 'aws', content: 'aws-solutions-architect', which: 'start', untagged: true, cues: { desktop: ['aws', 'awsDone'], phone: ['aws', 'awsDone'] } },
     ],
     land: 0,
     panel: {

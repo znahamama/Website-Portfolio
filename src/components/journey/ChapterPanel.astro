@@ -7,7 +7,7 @@
  * J4+: a stop with contact content adds a branch here.
  */
 import { Picture } from 'astro:assets';
-import { experienceDates, getContent, isTodo, projectPath } from '../../lib/content';
+import { courseGrade, experienceDates, getContent, isTodo, projectPath } from '../../lib/content';
 import { withBase } from '../../lib/url';
 import { chapterNumber, type Moment, type Stop, type TimelineEntry } from '../../journey/route';
 
@@ -158,7 +158,7 @@ const experienceChapters = entries.flatMap((te) => {
                   <ul class="highlights">
                     {x.courses.map((c) => (
                       <li>
-                        {c.code} {c.title}, {c.grade}
+                        {c.code} {c.title}, {courseGrade(c)}
                       </li>
                     ))}
                   </ul>

@@ -7,12 +7,14 @@
  * close button closes it, focus goes into it and back to the station's button. No fill: the scene's fog thickens
  * behind it (fog-bank.ts setRect), as behind the chapter panel. Everything comes from the experience yaml.
  *
- * A station that opens an entry with `courses` at its start (the library's) also has pop-ups: each course, then the
- * entry's highlight, laid out round the station by stations.ts and shown one by one as the reader scrolls (journey.pops).
- * They repeat the card's list, so screen readers skip them (aria-hidden); the card is where they read it.
+ * A station with a `seq` (route.ts) also has a sequence the page shows beside it one entry at a time as the reader
+ * scrolls (stations.ts, journey.pops): 'courses', a small box with each of the entry's courses and then its highlight
+ * (the library's); 'terms', a date beside the clock stepping through the terms from the entry's start to its end (the
+ * tower's). They repeat the card's content, so screen readers skip them (aria-hidden); the card is where they read it.
+ * The route's timing is sized for their counts (MEM_COURSES, MEM_DATES): the build checks they match.
  */
-import { experienceDates, experienceMarks, getContent } from '../../lib/content';
-import type { TimelineEntry } from '../../journey/route';
+import { courseGrade, experienceDates, experienceMarks, getContent, termDates } from '../../lib/content';
+import { MEM_COURSES, MEM_DATES, type TimelineEntry } from '../../journey/route';
 
 interface Props {
   entries: TimelineEntry[];
@@ -27,33 +29,47 @@ const stations = entries.flatMap((te) => {
   return e.stations.map((s) => {
     const item = items.find((x) => x.id === s.content)!;
     const mark = marks.find((m) => m.id === s.content && m.which === s.which);
-    return { stop: e.id, station: s, item, label: mark ? `${mark.date} · ${mark.label}` : item.data.title };
+    const x = item.data;
+    const seq =
+      s.seq === 'courses'
+        ? [...(x.courses ?? []).map((c) => ({ head: c.code, title: c.title, grade: courseGrade(c) })), ...(x.highlight ? [{ head: '', title: x.highlight, grade: '' }] : [])]
+        : s.seq === 'terms' && x.end && !String(x.start).startsWith('TODO') && !String(x.end).startsWith('TODO')
+          ? termDates(String(x.start), String(x.end)).map((d) => ({ head: '', title: d, grade: '' }))
+          : [];
+    const want = s.seq === 'courses' ? MEM_COURSES.n : s.seq === 'terms' ? MEM_DATES.n : 0;
+    if (seq.length !== want) throw new Error(`StationCards: station '${s.id}' has ${seq.length} ${s.seq} entries; route.ts is paced for ${want}`);
+    return { stop: e.id, station: s, item, seq, label: mark ? `${mark.date} · ${mark.label}` : item.data.title };
   });
 });
 ---
 
 <div class="stations" data-stations>
   {
-    stations.map(({ stop, station, item, label }) => {
+    stations.map(({ stop, station, item, seq, label }) => {
       const x = item.data;
       const id = `station-${station.id}`;
       return (
         <>
-          {station.which === 'start' && x.courses && x.courses.length > 0 && (
-            <div class="course-pops" data-pops={station.id} aria-hidden="true" hidden>
-              {x.courses.map((c) => (
-                <p class="course-pop mono">
-                  <span class="course-head">
-                    {c.code} · {c.grade}
-                  </span>
-                  <span class="course-title">{c.title}</span>
-                </p>
+          {station.seq === 'courses' && (
+            <div class="seq seq--box" data-seq={station.id} data-kind="box" aria-hidden="true" hidden>
+              <span class="ticks" />
+              {seq.map((c, k) => (
+                <div class="seq-item">
+                  <p class="mono seq-count">
+                    {k + 1} / {seq.length}
+                  </p>
+                  {c.head && <p class="mono seq-code">{c.head}</p>}
+                  <p class={c.head ? 'seq-title' : 'seq-title seq-title--line'}>{c.title}</p>
+                  {c.grade && <p class="mono seq-grade">{c.grade}</p>}
+                </div>
               ))}
-              {x.highlight && (
-                <p class="course-pop course-pop--line mono">
-                  <span class="course-head">{x.highlight}</span>
-                </p>
-              )}
+            </div>
+          )}
+          {station.seq === 'terms' && (
+            <div class="seq seq--label" data-seq={station.id} data-kind="label" aria-hidden="true" hidden>
+              {seq.map((c) => (
+                <p class="seq-item mono seq-date">{c.title}</p>
+              ))}
             </div>
           )}
           <button
@@ -91,7 +107,7 @@ const stations = entries.flatMap((te) => {
                 <ul class="station-courses">
                   {x.courses.map((c) => (
                     <li>
-                      <span class="mono">{c.code}</span> {c.title} <span class="mono grade">{c.grade}</span>
+                      <span class="mono">{c.code}</span> {c.title} <span class="mono grade">{courseGrade(c)}</span>
                     </li>
                   ))}
                 </ul>

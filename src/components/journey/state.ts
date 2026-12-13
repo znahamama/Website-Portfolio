@@ -83,16 +83,17 @@ const listeners = new Set<Listener>();
  * the scroll is through them; the page (stations.ts) lays the items out round the box and shows each by scroll.
  */
 export interface PopBox {
+  /** The station's box (CSS px, viewport). */
   x0: number;
   y0: number;
   x1: number;
   y1: number;
-  /** vh since the first item's cue (< 0 before it; Infinity: all shown, reduced motion). */
+  /** vh since the first entry's cue (< 0 before it; Infinity: the last shown, reduced motion). */
   at: number;
-  /** vh from the first item to the last, and each item's pop (vh). */
-  span: number;
-  pop: number;
-  /** How far they have gone (0 shown .. 1 gone: the pull-back). */
+  /** Each entry's share (vh) and its fade in and out (vh); the last fades only with `out`. */
+  share: number;
+  fade: number;
+  /** How far the whole sequence has gone (0 shown .. 1 gone). */
   out: number;
   on: boolean;
 }

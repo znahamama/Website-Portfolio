@@ -5,7 +5,7 @@
  */
 import JourneyLayout from '../layouts/JourneyLayout.astro';
 import TopBar from '../components/journey/TopBar.astro';
-import { experienceDates, getContent, isTodo, projectPath } from '../lib/content';
+import { courseGrade, experienceDates, getContent, isTodo, projectPath } from '../lib/content';
 import { withBase } from '../lib/url';
 
 const { site, featured, more, experience, skills } = await getContent();
@@ -101,7 +101,7 @@ import terrain from '../../public/journey/terrain.json';
                   {e.courses.map((c) => (
                     <li>
                       <p>
-                        {c.code} {c.title}, {c.grade}
+                        {c.code} {c.title}, {courseGrade(c)}
                       </p>
                     </li>
                   ))}
