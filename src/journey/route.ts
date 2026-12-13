@@ -193,6 +193,12 @@ export interface Stop extends EntryBase {
    */
   walk?: readonly (readonly [number, number])[];
   /**
+   * An approved stretch of the walk (between two of the dwell's cues) that moves back against the view: Memorial's
+   * pull-back from the study's window. traceShot leaves both of its walk checks (position along the path, steps
+   * against the view) out over it, and takes the position along the path up again from where it ends.
+   */
+  walkBack?: readonly [string, string];
+  /**
    * Clickable stations in the dwell (Memorial University's): each opens a card for one of the stop's experience entries
    * (StationCards.astro), labelled with one of its dates (lib/content.ts experienceMarks: start or end). Its moment
    * plays from the first cue to the second (beats.ts), the camera held until it has; phones may hold elsewhere (their
@@ -772,30 +778,38 @@ export function memWalkS(vh: number): number {
  * leaves the walkway where it heads straight at the library (vh MEM_DETOUR.vhA, on the straight run past the sign, so
  * the walk's corner rounding does not reach it), carries on towards the study's window and slows to a stop 3.1 m from
  * the glass in front of it (MEM_DETOUR.hold, the library's frame: u along its north-east side from the north corner, v
- * inward from the colonnade's face), holds there facing it for the moment, turns left along the colonnade (2 m clear of
- * the columns, 3 m of the lamp at u 53) and curves back out onto the walkway, rejoining it on the straight run before
- * the library's corner (its walk position at vh vhB of the walk as it was). One C¹ curve (Hermite pieces, the walk's
- * own direction at both ends), walked by arc length; the stretch takes MEM_SHIFT vh more than the walk it replaces,
- * and everything after it is the walk as it was, MEM_SHIFT vh later. The walkers, the paving and the snowbanks stay on
- * the walkway (memorial.ts paves the detour and opens the banks where it crosses them).
+ * inward from the colonnade's face). It stands still there for the moment (study → studyDone: the lamp, the courses
+ * popping up one by one), then pulls back out: backing away from the glass, still facing it (`pull`, the way it moves
+ * off), and curving left onto the walkway, which it joins on its run along the library (its walk position at vh vhB
+ * of the walk as it was: before the lamp at u 53, which it then passes as the walk always has), at the walk's speed. Two Hermite pieces walked by arc length, the
+ * speed zero where they meet (so the turn from arriving to backing off is never a jump); the stretch takes MEM_SHIFT vh
+ * more than the walk it replaces, and everything after it is the walk as it was, MEM_SHIFT vh later. The pull-back
+ * (studyDone → spin) is the stop's `walkBack`: traceShot's walk checks leave it out. The walkers, the paving and the
+ * snowbanks stay on the walkway (memorial.ts paves the detour as one surface and opens the banks where it crosses them).
  */
 export const MEM_DETOUR = {
   /** Where it leaves and rejoins the walk: vh of the walk as it was (MEM_PACE). */
   vhA: 68,
-  vhB: 95,
+  vhB: 82,
   /** The hold (library frame u, v; the glass is at v 1.3, the columns' face at v 0.05) and the way it is moving there. */
   hold: [61.2, -1.8],
   holdDir: [-1, 0],
-  /** Along the colonnade before it curves back out (u, v), and its direction there. */
-  along: [51, -2.3],
-  alongDir: [-1, -0.06],
-  /** The study's moment (dwell vh): it arrives at `study` and moves on from `studyDone`, creeping HOLD_CREEP m between. */
+  /** The way the pull-back leaves the hold (library frame): back out from the glass, a little along towards the corner. */
+  pull: [-0.3, -1],
+  /** The study's moment (dwell vh): it arrives at `study`, stands still, and pulls back from `studyDone`. */
   study: 88,
-  studyDone: 91,
-  /** Where it is back on the walkway (dwell vh). */
-  vhEnd: 117,
+  studyDone: 148,
+  /** The lamp is on by this (dwell vh). */
+  lamp: 92,
+  /** The courses (bsc-memorial.yaml `courses`, then its highlight) pop up evenly from `courses` to `coursesEnd`, each
+   * over `pop` vh; they go over the pull-back's first `popOut` vh. */
+  courses: 96,
+  coursesEnd: 136,
+  pop: 4,
+  popOut: 5,
+  /** The pull-back's mean speed, as a share of the walk's where it rejoins (eased in from standing still). */
+  pullPace: 0.42,
 } as const;
-const HOLD_CREEP = 0.25;
 /** The library's frame (u, v) as tower metres. */
 function memLib(u: number, v: number): [number, number] {
   const L = MEMORIAL.library;
@@ -821,18 +835,23 @@ const MEM_CURVE = (() => {
   };
   const P0 = memWalkAt(sA);
   const P1 = memWalkAt(sB);
-  const knots: { p: [number, number]; t: [number, number] }[] = [
-    { p: [P0[0], P0[1]], t: unit(w[2]!, w[3]!) },
-    { p: memLib(...MEM_DETOUR.hold), t: memLibDir(...MEM_DETOUR.holdDir) },
-    { p: memLib(...MEM_DETOUR.along), t: memLibDir(...MEM_DETOUR.alongDir) },
-    { p: [P1[0], P1[1]], t: unit(w[6]!, w[7]!) },
+  // Two pieces meeting at the hold, where the eye stands still: arriving (along the colonnade), leaving (backing out).
+  const H = memLib(...MEM_DETOUR.hold);
+  const pieces: { p: [number, number]; t: [number, number] }[][] = [
+    [
+      { p: [P0[0], P0[1]], t: unit(w[2]!, w[3]!) },
+      { p: H, t: memLibDir(...MEM_DETOUR.holdDir) },
+    ],
+    [
+      { p: H, t: memLibDir(...MEM_DETOUR.pull) },
+      { p: [P1[0], P1[1]], t: unit(w[5]!, w[6]!) },
+    ],
   ];
   const pts: [number, number][] = [];
   const cum: number[] = [];
   let holdS = 0;
-  for (let k = 0; k + 1 < knots.length; k++) {
-    const a = knots[k]!;
-    const b = knots[k + 1]!;
+  for (let k = 0; k < pieces.length; k++) {
+    const [a, b] = pieces[k] as [(typeof pieces)[0][0], (typeof pieces)[0][0]];
     const c = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
     const N = 400;
     for (let i = k ? 1 : 0; i <= N; i++) {
@@ -852,13 +871,16 @@ const MEM_CURVE = (() => {
   }
   return { sA, sB, pts, cum, length: cum.at(-1)!, holdS };
 })();
-/** How much longer (m) the eye's path is than the walk it replaces, and how many vh more the stretch takes. */
+/** How much longer (m) the eye's path is than the walk it replaces. */
 export const MEM_EXTRA_M = MEM_CURVE.length - (MEM_CURVE.sB - MEM_CURVE.sA);
-export const MEM_SHIFT = MEM_DETOUR.vhEnd - MEM_DETOUR.vhB;
+/** Where the pull-back is back on the walkway (dwell vh): its length at `pullPace` of the walk's speed there. */
+export const MEM_REJOIN = Math.round(MEM_DETOUR.studyDone + (MEM_CURVE.length - MEM_CURVE.holdS) / (MEM_DETOUR.pullPace * memSlope(MEM_DETOUR.vhB)));
+/** How many vh more the stretch takes than the walk it replaces. */
+export const MEM_SHIFT = MEM_REJOIN - MEM_DETOUR.vhB;
 /** The eye path's length (m): the walk's, plus the detour's extra. */
 export const MEM_EYE_LENGTH = MEM_WALK_LENGTH + MEM_EXTRA_M;
 /** The vh of the walk as it was (MEM_PACE's timeline) for a dwell vh outside the stretch (inside it, the vh itself). */
-export const memBaseVh = (vh: number) => (vh >= MEM_DETOUR.vhEnd ? vh - MEM_SHIFT : vh);
+export const memBaseVh = (vh: number) => (vh >= MEM_REJOIN ? vh - MEM_SHIFT : vh);
 /**
  * The eye path at σ (m along it): tower metres [x, z], whether it is on the detour, and the walk's own arc length
  * there (the same σ before it, σ less the extra after it; across it, spread evenly), for the steps' heights and the
@@ -887,25 +909,27 @@ export function memEyeAt(sig: number): { x: number; z: number; detour: boolean; 
 export const memNearDetour = (sig: number, m = 0) => sig > MEM_CURVE.sA - m && sig < MEM_CURVE.sA + MEM_CURVE.length + m;
 /**
  * The eye's arc length at a dwell vh: the walk's pace (MEM_PACE) outside the stretch (MEM_SHIFT vh later after it);
- * across it, Hermite pieces through the departure (the walk's speed), the hold (study → studyDone, creeping) and the
- * rejoin (the walk's speed there): never back, no jump in speed at either end.
+ * across it, Hermite pieces from the departure (the walk's speed) to the hold (standing still from study to
+ * studyDone) and from there to the rejoin (the walk's speed there): never back along the path, no jump in speed.
  */
 export function memEyeSigma(vh: number): number {
   const D = MEM_DETOUR;
   const C = MEM_CURVE;
   if (vh <= D.vhA) return memWalkS(vh);
-  if (vh >= D.vhEnd) return memWalkS(vh - MEM_SHIFT) + MEM_EXTRA_M;
-  const creep = HOLD_CREEP / (D.studyDone - D.study);
-  const K: [number, number, number][] = [
-    [D.vhA, C.sA, memSlope(D.vhA)],
-    [D.study, C.sA + C.holdS, creep],
-    [D.studyDone, C.sA + C.holdS + HOLD_CREEP, creep],
-    [D.vhEnd, C.sB + MEM_EXTRA_M, memSlope(D.vhB)],
-  ];
-  let i = 0;
-  while (K[i + 1]![0] < vh) i++;
-  const [x0, y0, m0] = K[i]!;
-  const [x1, y1, m1] = K[i + 1]!;
+  if (vh >= MEM_REJOIN) return memWalkS(vh - MEM_SHIFT) + MEM_EXTRA_M;
+  if (vh >= D.study && vh <= D.studyDone) return C.sA + C.holdS;
+  const K: [number, number, number][] =
+    vh < D.study
+      ? [
+          [D.vhA, C.sA, memSlope(D.vhA)],
+          [D.study, C.sA + C.holdS, 0],
+        ]
+      : [
+          [D.studyDone, C.sA + C.holdS, 0],
+          [MEM_REJOIN, C.sB + MEM_EXTRA_M, memSlope(D.vhB)],
+        ];
+  const [x0, y0, m0] = K[0]!;
+  const [x1, y1, m1] = K[1]!;
   const h = x1 - x0;
   const t = (vh - x0) / h;
   const t2 = t * t;
@@ -930,6 +954,8 @@ export const MEM_EYE_LINE: readonly (readonly [number, number])[] = (() => {
   });
   return out;
 })();
+/** Where the detour leaves and rejoins the walk (m along the walk as it was): memorial.ts paves the junction between. */
+export const MEM_DETOUR_WALK = { sA: MEM_CURVE.sA, sB: MEM_CURVE.sB } as const;
 /** The detour alone (tower metres), for its paving and the snowbanks' gaps. */
 export const MEM_DETOUR_LINE: readonly (readonly [number, number])[] = MEM_CURVE.pts.filter((_, i) => i % 8 === 0);
 /** The walk's key at vh as it was before the study's detour (the spline's first walk key: kept, so the dwell's spline
@@ -1371,6 +1397,8 @@ export const ROUTE: Entry[] = [
     landmark: 'memorial',
     // The eye's path (the walk with the library station's detour): traceShot checks the dwell against it.
     walk: MEM_EYE_LINE.map(([x, z]) => [x - MEM_START[0], z - MEM_START[1]] as const),
+    // The pull-back from the study's window backs away from it (approved): left out of traceShot's walk checks.
+    walkBack: ['studyDone', 'spin'],
     // Eye level on the paths: the finest terrain round the walk.
     detail: 'close',
     // From George Street's crossing: up off the street, turning north-west over the city's west end, then down over
@@ -1410,7 +1438,7 @@ export const ROUTE: Entry[] = [
       shots: [
         { at: MEM_CLEAR, from: { key: 'prev', along: 1.2 }, fov: 38, mobile: { from: { key: 'prev', along: 1.2 }, fov: 40 } },
         memWalkKeyAsWas(70),
-        ...[80, MEM_DETOUR.study, 100, MEM_DETOUR.vhEnd, ...[128, 150, 168, 180, 194, 206, 218, 230, 246, 262, 270].map((v) => v + MEM_SHIFT)].map(memWalkKey),
+        ...[80, MEM_DETOUR.study, MEM_DETOUR.studyDone, (MEM_DETOUR.studyDone + MEM_REJOIN) / 2, MEM_REJOIN, ...[128, 150, 168, 180, 194, 206, 218, 230, 246, 262, 270].map((v) => v + MEM_SHIFT)].map(memWalkKey),
       ],
       fog: [
         [0, 0.0006],
@@ -1420,8 +1448,9 @@ export const ROUTE: Entry[] = [
       // Named points of the walk (memorial.ts): the walk starts; the library's corner; the foot of the steps (the pause
       // looking up at the tower); the top; the arch; the University Centre's door. Step 2's beats hang on these.
       // The library station (memorial.ts STUDY, route stations below): you at a desk through the lit window. The eye
-      // leaves the walkway for it (MEM_DETOUR), stops 3.1 m from the glass facing it for the moment (study →
-      // studyDone, the same on phones) and curves back onto the walkway; every cue after it is MEM_SHIFT later.
+      // leaves the walkway for it (MEM_DETOUR), stops 3.1 m from the glass facing it and stands still for the moment
+      // (study → studyDone, the same on phones: the lamp, then the courses one by one), then pulls back out onto the
+      // walkway (studyDone → spin); every cue after it is MEM_SHIFT later. Every moment here is scrubbed by scroll.
       // The tower (station 'grad'): the clock's hands spin from `spin` (back on the walkway), slowly, then faster; at the
       // pause at the foot of the steps the gaze lifts to the clock and the shield, and graduation plays (grad →
       // gradDone: the hands freeze, the face flares warm, the shield glows, the tower floodlit, the hands ease back to
@@ -1429,12 +1458,16 @@ export const ROUTE: Entry[] = [
       cues: {
         walk: MEM_CLEAR,
         study: MEM_DETOUR.study,
+        lamp: MEM_DETOUR.lamp,
+        courses: MEM_DETOUR.courses,
+        coursesEnd: MEM_DETOUR.coursesEnd,
         studyDone: MEM_DETOUR.studyDone,
-        spin: MEM_DETOUR.vhEnd,
+        spin: MEM_REJOIN,
         corner: 128 + MEM_SHIFT,
         foot: 168 + MEM_SHIFT,
         grad: 169 + MEM_SHIFT,
-        gradDone: 175 + MEM_SHIFT,
+        // (10 vh: scrubbed by scroll, within the pause at the foot of the steps.)
+        gradDone: 179 + MEM_SHIFT,
         top: 206 + MEM_SHIFT,
         arch: 230 + MEM_SHIFT,
         door: 262 + MEM_SHIFT,

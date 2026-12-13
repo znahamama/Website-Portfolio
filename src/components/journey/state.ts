@@ -78,6 +78,25 @@ type Listener = (name: string, detail?: unknown) => void;
 const listeners = new Set<Listener>();
 
 /** A station's screen box (CSS px from the viewport's top left) and whether it is in view and clickable. */
+/**
+ * A station's pop-ups (Memorial's courses at the library): the scene writes where the station is (CSS px) and how far
+ * the scroll is through them; the page (stations.ts) lays the items out round the box and shows each by scroll.
+ */
+export interface PopBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** vh since the first item's cue (< 0 before it; Infinity: all shown, reduced motion). */
+  at: number;
+  /** vh from the first item to the last, and each item's pop (vh). */
+  span: number;
+  pop: number;
+  /** How far they have gone (0 shown .. 1 gone: the pull-back). */
+  out: number;
+  on: boolean;
+}
+
 export interface StationBox {
   x0: number;
   y0: number;
@@ -105,6 +124,8 @@ export const journey = {
    * can be clicked now. The page puts a real button over each (StationCards.astro).
    */
   stations: {} as Record<string, StationBox>,
+  /** Each station's pop-ups (Memorial's courses), by station id. */
+  pops: {} as Record<string, PopBox>,
   /** An open station card: its station and its box (CSS px, viewport); the fog thickens behind it. */
   card: null as null | { id: string; x0: number; y0: number; x1: number; y1: number },
   /** Pointer in normalised device coords (-1..1), and whether it is a fine pointer over the page. */

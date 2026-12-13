@@ -4,6 +4,11 @@
  * (desktop: on the side away from the station; phones: a bottom sheet). Non-modal: scroll carries on (the card closes
  * once the reader has left the stop); Esc or the close button closes it; focus goes into the card and back to the
  * button. While a card is open, journey.card holds its box for the fog behind it.
+ *
+ * A station's pop-ups (the library's courses, journey.pops) are laid out round its box every frame: desktop, two
+ * columns either side of it (the first half left, top down, then the right); phones, one column under it (over it when
+ * there is no room below). Each shows as the scroll reaches it (its own `pop` vh, evenly over `span`), and they go
+ * together over the pull-back (`out`). Hidden while the station's card is open.
  */
 import { journey } from './state';
 
@@ -76,7 +81,59 @@ export function startStations() {
     }
   });
 
+  const pops = [...root.querySelectorAll<HTMLElement>('[data-pops]')].map((el) => ({ id: el.dataset.pops!, el, items: [...el.querySelectorAll<HTMLElement>('.course-pop')] }));
+  const GAP = 14;
+  const layPops = () => {
+    for (const { id, el, items } of pops) {
+      const P = journey.pops[id];
+      const on = !!P?.on && !journey.dialog && open?.id !== id && P.out < 1;
+      el.hidden = !on;
+      if (!on || !P) continue;
+      const n = items.length;
+      const ph = phone();
+      const margin = ph ? 20 : Math.max(24, innerWidth * 0.04);
+      const top = 72;
+      const bottom = innerHeight - (ph ? 72 : 64);
+      // Desktop: columns beside the box, as wide as the room there allows.
+      const half = Math.ceil(n / 2);
+      const wL = Math.min(320, P.x0 - 32 - margin);
+      const wR = Math.min(320, innerWidth - margin - P.x1 - 32);
+      const stack = (list: HTMLElement[], x: number, w: number, align: 'left' | 'right', y0: number) => {
+        let y = y0;
+        for (const it of list) {
+          it.style.width = `${w}px`;
+          it.style.textAlign = align;
+          it.style.left = `${x}px`;
+          it.style.top = `${y}px`;
+          y += it.offsetHeight + GAP;
+        }
+        return y;
+      };
+      items.forEach((it, k) => {
+        const at = n > 1 ? (P.span * k) / (n - 1) : 0;
+        const q = Math.min(1, Math.max(0, (P.at - at) / P.pop)) * (1 - P.out);
+        it.style.visibility = q <= 0 ? 'hidden' : '';
+        it.style.opacity = `${q}`;
+        it.style.transform = `translateY(${(1 - q) * 8}px)`;
+      });
+      if (!ph && wL > 140 && wR > 140) {
+        // (Laid out with every item counted, shown or not, so none moves when the next one appears.)
+        const yL = Math.max(top, P.y0);
+        stack(items.slice(0, half), P.x0 - 32 - wL, wL, 'right', yL);
+        stack(items.slice(half), P.x1 + 32, wR, 'left', yL);
+      } else {
+        const w = Math.min(innerWidth - 2 * margin, 420);
+        const x = Math.min(Math.max(margin, (P.x0 + P.x1) / 2 - w / 2), innerWidth - margin - w);
+        // Its height first (laid out once off where it will go), then under the box or over it.
+        const h = stack(items, x, w, 'left', 0) - GAP;
+        const y = P.y1 + 24 + h <= bottom ? P.y1 + 24 : Math.max(top, P.y0 - 24 - h);
+        stack(items, x, w, 'left', y);
+      }
+    }
+  };
+
   const frame = () => {
+    layPops();
     for (const b of buttons) {
       const s = journey.stations[b.dataset.station!];
       const on = !!s?.on && !journey.dialog;

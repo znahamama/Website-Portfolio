@@ -1,5 +1,5 @@
 # Sources: resume (Drive link in site.yaml): "Bachelor of Science, Computer Science, September 2021-May 2025",
-# Ziad's brief and the legacy bio.
+# Ziad's brief and the legacy bio. Courses, grades and the term GPA: Ziad (December 2026).
 title: BSc, Computer Science
 org: Memorial University of Newfoundland
 kind: education
@@ -7,4 +7,11 @@ start: 2021-09
 end: 2025-05
 summary: Bachelor of Science in Computer Science.
 bullets: []
+courses:
+  - { code: COMP 2006, title: Computer Networking, grade: A (95) }
+  - { code: COMP 4768, title: Software Development for Mobile Devices, grade: A (92) }
+  - { code: COMP 2007, title: Intro to Information Management, grade: A (91) }
+  - { code: COMP 4304, title: Data Visualization, grade: A (88) }
+  - { code: COMP 2005, title: Software Engineering, grade: A (82) }
+highlight: Term GPA 4.00 · Winter 2023
 status: ready

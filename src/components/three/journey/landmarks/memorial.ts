@@ -18,16 +18,14 @@ import {
   Vector4,
   type PerspectiveCamera,
 } from 'three';
-import { MEM_CLEAR, MEM_DETOUR, MEM_DETOUR_LINE, MEM_EYE_LENGTH, MEM_SHIFT, MEMORIAL, memBaseVh, memEyeAt, memEyeSigma, memNearDetour, ROUTE, type Station } from '../../../../journey/route';
+import { MEM_CLEAR, MEM_DETOUR, MEM_DETOUR_LINE, MEM_DETOUR_WALK, memWalkAt, MEM_EYE_LENGTH, MEM_SHIFT, MEMORIAL, memBaseVh, memEyeAt, memEyeSigma, memNearDetour, ROUTE, type Station } from '../../../../journey/route';
 import { journey } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
 import { baseLights, loadCity, PAINT_MAX, type CityData } from '../city/city';
 import type { SharedCity } from '../city/shared';
 import { nanSafe, SAFE_N, withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
-import { createBeats } from './beats';
 import { createFigures, STEP } from './figures';
-import { createNight } from './george-night';
 import { projectBox, TagLayer } from './tags';
 import { createYou, DESK_Y, SEAT_Y } from './you';
 import type { Landmark, LandmarkContext } from './types';
@@ -54,8 +52,8 @@ import type { Landmark, LandmarkContext } from './types';
  *  - the entrance sign: maroon, "MEMORIAL UNIVERSITY" in plain type (no logo, no wordmark). Illustrative placement.
  *
  * The Signal look at night, as George Street: charcoal, fine edges, warm light, colour only where light lands (the
- * lamps' pools reveal the brick, the grass, the wood, the sign's maroon: uPool). The service road is George Street's
- * wet street (george-night.ts). Life, dim, in the background the whole time: students walking both ways on the paths
+ * lamps' pools reveal the brick, the grass, the wood, the sign's maroon: uPool). The service road is the ground's own
+ * between its snowbanks (no wet sheen: the campus is snowy, and the sheen read as a black puddle). Life, dim, in the background the whole time: students walking both ways on the paths
  * and the steps (some with backpacks), groups talking on the plaza and at the University Centre's door, people at the
  * picnic tables, light snow falling, snowbanks along the road and the paths. Capped on phones.
  *
@@ -73,15 +71,15 @@ const LIB_BASE = { ground: 3.8, band: 4.6, recess: 1.3, bay: 6.1 } as const;
  * desk just inside the glass. `u`: the bay's middle along the north-east side from the north corner (m; mid-way between
  * the columns at 56.8 and 63.1, where the approved walk sees the desk largest while it is still in frame: measured,
  * route.ts cues); `half` the opening's half-width, `depth` the room's; `yaw` how far you sit turned from the window
- * towards the approaching walk (radians); the ceiling's brightness; the moment's real-time minimum (s).
+ * towards the approaching walk (radians); the ceiling's brightness. Its moment is scrubbed by scroll (route.ts cues).
  */
-const STUDY = { u: 60, half: 2.65, depth: 4.2, yaw: 0.8, ceiling: 0.42, minS: 5.5 } as const;
+const STUDY = { u: 60, half: 2.65, depth: 4.2, yaw: 0.8, ceiling: 0.42 } as const;
 /**
  * The tower station ('grad', graduation): the clock's spin on the way to the tower (the minute hand's turns, the hour
- * hand's a twelfth; not whole, so after graduation the hands ease on to whole turns, which is the real time again),
- * the moment's least seconds.
+ * hand's a twelfth; not whole, so after graduation the hands ease on to whole turns, which is the real time again).
+ * Its moment is scrubbed by scroll (route.ts cues grad → gradDone).
  */
-const GRAD = { turns: 20.37, minS: 5 } as const;
+const GRAD = { turns: 20.37 } as const;
 /** Graduation at its phase g (0..1): the hands frozen, then easing back; the face's flare and warmth, the shield, the
  * floodlight. */
 function gradOf(g: number) {
@@ -365,15 +363,16 @@ void main()`,
       lit += uWarm * w * 0.55 * (0.75 + 0.25 * (1.0 - fract(cell.y))) * pane * night * solid;
       alb = vec3(0.0);
     } else if (kind == ${K.baseband}) {
-      // The library's concrete band: one window strip (dark, a few lit).
+      // The library's concrete band: one window strip, every pane warm-lit (dimmer than the terraces; some brighter).
+      // (Mostly unlit, it read as a row of black windows.)
       if (q.y > 1.4 && q.y < 3.0) {
         vec2 cell = vec2(q.x / 3.05, (q.y - 1.4) / 1.6);
         vec2 aw = max(fwidth(cell), vec2(1e-4));
         float fa = farOf(aw);
         float pane = mix(paneOf(fract(cell), aw, vec2(0.04, 0.06), vec2(0.96, 0.94)), 0.81, fa);
-        float on = mix(step(hash13(vec3(floor(cell.x), w, 11.0)), 0.4), 0.4, fa);
+        float on = mix(0.45 + 0.55 * step(hash13(vec3(floor(cell.x), w, 11.0)), 0.4), 0.67, fa);
         lit = mix(lit, lit * 0.3, pane);
-        lit += uWarm * 0.22 * on * pane * night * solid;
+        lit += uWarm * 0.2 * on * pane * night * solid;
       }
     } else if (kind == ${K.canopy}) {
       // The canopy's underside: lit, a grid of downlights.
@@ -702,7 +701,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       // lowest row flickered where it meets the ground), and its top.
       const a3 = a2.clone().addScaledVector(n, -0.12);
       const b3 = b2.clone().addScaledVector(n, -0.12);
-      geo.wall([a3.x, a3.z], [b3.x, b3.z], libGround, G0 + 0.02, K.concrete, 0, 0.5);
+      // Where the ground falls below the floor (towards the north corner) the plinth is a lower row of glazing, warm-lit
+      // and dimmer than the floor above (as unlit concrete it read as a row of black windows), under a slim floor band.
+      geo.wall([a3.x, a3.z], [b3.x, b3.z], libGround, G0 - 0.3, K.lobby, 0.1, 0.5, libGround);
+      geo.wall([a3.x, a3.z], [b3.x, b3.z], G0 - 0.3, G0 + 0.02, K.concrete, 0, 0.5);
       geo.quad(a3.clone().setY(G0 + 0.02), a2.clone().setY(G0 + 0.02), b2.clone().setY(G0 + 0.02), b3.clone().setY(G0 + 0.02), K.concrete, [[0, 0], [0, 1], [1, 1], [1, 0]], 0, 0.5, [false, false, false, false]);
     }
     // The base's roof: the strip in front of the first terrace (the rest is under the terraces and the roof).
@@ -1003,6 +1005,39 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     for (let i = 0; i + 1 < detourLine.length; i++) d = Math.min(d, segDist(x, z, [detourLine[i]!.x, detourLine[i]!.z], [detourLine[i + 1]!.x, detourLine[i + 1]!.z]));
     return d;
   };
+  /**
+   * The junction (the detour off the walkway to the study's window and back onto it): one paved surface, the detour's
+   * width, the walkway's pieces beside it and the forecourt the two enclose in front of the window, as a field (< 0
+   * paved: a signed distance, m). `core` is the detour and the forecourt; the paths' pieces near it join it (`rects`).
+   */
+  const PAVE_HALF = 1.1;
+  const loop: V2[] = [...detourLine.map((p): V2 => [p.x, p.z])];
+  for (let sw = MEM_DETOUR_WALK.sB; sw > MEM_DETOUR_WALK.sA; sw -= 0.5) {
+    const [x, z] = memWalkAt(sw);
+    const w = wv(x, 0, z);
+    loop.push([w.x, w.z]);
+  }
+  const loopSigned = (x: number, z: number) => {
+    let d = Infinity;
+    for (let i = 0; i < loop.length; i++) d = Math.min(d, segDist(x, z, loop[i]!, loop[(i + 1) % loop.length]!));
+    return inside(loop, x, z) ? -d : d;
+  };
+  const coreField = (x: number, z: number) => Math.min(detourDist(x, z) - PAVE_HALF, loopSigned(x, z));
+  /** The paths' pieces taken into the junction's surface: [a, b] centre line, each PAVE_HALF either side. */
+  const rects: [Vector3, Vector3][] = [];
+  const rectField = (x: number, z: number) => {
+    let d = Infinity;
+    for (const [a, b] of rects) {
+      const L = Math.hypot(b.x - a.x, b.z - a.z);
+      const tx = (b.x - a.x) / L;
+      const tz = (b.z - a.z) / L;
+      const t = (x - a.x) * tx + (z - a.z) * tz;
+      const sn = Math.abs(-(x - a.x) * tz + (z - a.z) * tx);
+      d = Math.min(d, Math.max(sn - PAVE_HALF, -t, t - L));
+    }
+    return d;
+  };
+  const junction = (x: number, z: number) => Math.min(coreField(x, z), rectField(x, z));
 
   // ── Paths: the walk and the campus footways near it, a pale strip on the ground (not on the deck or the steps). ──
   const pathLines: Vector3[][] = [];
@@ -1010,8 +1045,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     const near = (x: number, z: number) => Math.hypot(x - T0.x - 30, z - T0.z - 20) < 150;
     const walkLine = MEMORIAL.walk.slice(1, MEMORIAL.at.foot + 1).map((p) => wv(p[0], 0, p[1]));
     pathLines.push(walkLine);
-    // The library station's detour (route.ts MEM_DETOUR): a path off the walkway to the study's window and back.
-    pathLines.push(detourLine);
+    // (The library station's detour is paved with the junction, below.)
     for (const r of data.paths ?? []) {
       if (r[1] === 3) continue;
       const pts: Vector3[] = [];
@@ -1038,12 +1072,69 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           if (onPlaza(mid.x, mid.z) || inside(ucRing, mid.x, mid.z) || inside(libRing, mid.x, mid.z) || segDist(mid.x, mid.z, [sFoot.x, sFoot.z], [sTop.x, sTop.z]) < STAIR_W / 2) continue;
           if (covered(p0, p1)) continue;
           laid.push([[p0.x, p0.z], [p1.x, p1.z]]);
+          // Near the junction a piece is part of its one surface (laid below), not a strip of its own over it.
+          if (coreField(mid.x, mid.z) < 1.5) {
+            rects.push([p0.clone(), p1.clone()]);
+            continue;
+          }
           const q = [p0.clone().sub(sd), p1.clone().sub(sd), p1.clone().add(sd), p0.clone().add(sd)];
           for (const v of q) v.y = g(v.x, v.z) + 0.07;
           geo.quad(q[0]!, q[1]!, q[2]!, q[3]!, K.paving, q.map((v): V2 => [v.x, v.z]), 0, 0.6, [false, false, false, false]);
         }
       }
     }
+    // The junction's surface: the field outlined by marching squares (cells of CELL m; each cell's paved part, its
+    // corners interpolated onto the field's zero), on the ground; only the outline draws its edge.
+    const CELL = 0.25;
+    const xs = [...loop.map((p) => p[0]), ...rects.flatMap(([a, b]) => [a.x, b.x])];
+    const zs = [...loop.map((p) => p[1]), ...rects.flatMap(([a, b]) => [a.z, b.z])];
+    const x0 = Math.min(...xs) - 2;
+    const z0 = Math.min(...zs) - 2;
+    const nx = Math.ceil((Math.max(...xs) + 2 - x0) / CELL);
+    const nz = Math.ceil((Math.max(...zs) + 2 - z0) / CELL);
+    const F = new Float32Array((nx + 1) * (nz + 1));
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) F[j * (nx + 1) + i] = junction(x0 + i * CELL, z0 + j * CELL);
+    const at = (x: number, z: number) => new Vector3(x, g(x, z) + 0.07, z);
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        // The cell's corners in order round it, and its paved polygon: inside corners and the crossings between.
+        const cs: [number, number, number][] = [
+          [i, j, F[j * (nx + 1) + i]!],
+          [i + 1, j, F[j * (nx + 1) + i + 1]!],
+          [i + 1, j + 1, F[(j + 1) * (nx + 1) + i + 1]!],
+          [i, j + 1, F[(j + 1) * (nx + 1) + i]!],
+        ];
+        if (cs.every((c) => c[2] >= 0)) continue;
+        const ring: { x: number; z: number; cross: boolean }[] = [];
+        for (let k = 0; k < 4; k++) {
+          const [ai, aj, fa] = cs[k]!;
+          const [bi, bj, fb] = cs[(k + 1) % 4]!;
+          if (fa < 0) ring.push({ x: x0 + ai * CELL, z: z0 + aj * CELL, cross: false });
+          if (fa < 0 !== fb < 0) {
+            const t = fa / (fa - fb);
+            ring.push({ x: x0 + (ai + (bi - ai) * t) * CELL, z: z0 + (aj + (bj - aj) * t) * CELL, cross: true });
+          }
+        }
+        // Fan from the first point; an edge between two crossings is the outline.
+        const P0 = at(ring[0]!.x, ring[0]!.z);
+        const n = ring.length;
+        const edge = (a: number, b: number) => ring[a]!.cross && ring[b % n]!.cross;
+        for (let k = 1; k + 1 < n; k++) {
+          let B = at(ring[k]!.x, ring[k]!.z);
+          let C = at(ring[k + 1]!.x, ring[k + 1]!.z);
+          let eAB = k === 1 && edge(0, 1);
+          let eBC = edge(k, k + 1);
+          let eCA = k + 2 === n && edge(k + 1, 0);
+          // (Facing up: the builder takes the face's normal from its winding.)
+          if (new Vector3().subVectors(B, P0).cross(new Vector3().subVectors(C, P0)).y < 0) {
+            [B, C] = [C, B];
+            [eAB, eCA] = [eCA, eAB];
+          }
+          // (No outline, as the paths' strips have none: one surface with the walkway's.)
+          void eAB, eBC, eCA;
+          geo.tri(P0, B, C, K.paving, [P0.x, P0.z], [B.x, B.z], [C.x, C.z], 0, 0.6, false, false, false);
+        }
+      }
   }
 
   // ── Snowbanks: along the road's edges, by the sign, and in stretches along the walk's paths. ──
@@ -1057,7 +1148,20 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     [78, 57.4],
   ].map((p) => W(p));
   {
+    /**
+     * A bank `off` metres beside a line (+ left), in pieces of about 1.2 m. A piece is left out where the junction's
+     * paving reaches it (the eye walks there), or where it folds over itself on the inside of a bend (nearer the line
+     * elsewhere than its offset: inside out, it drew a dark fan); where a run of pieces ends, the last tapers to the
+     * ground over its length, so a cut bank ends cleanly, never in an open cross-section.
+     */
     const bank = (line: Vector3[], off: number, wid: number, hgt: number, salt: number, every = 0) => {
+      const lineDist = (x: number, z: number) => {
+        let d = Infinity;
+        for (let i = 0; i + 1 < line.length; i++) d = Math.min(d, segDist(x, z, [line[i]!.x, line[i]!.z], [line[i + 1]!.x, line[i + 1]!.z]));
+        return d;
+      };
+      type Piece = { a: Vector3; b: Vector3; sd: Vector3; t0: number; t1: number; seed: number; keep: boolean };
+      const pieces: Piece[] = [];
       for (let i = 0; i + 1 < line.length; i++) {
         const a = line[i]!;
         const b = line[i + 1]!;
@@ -1069,25 +1173,40 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const t0 = k / n;
           const t1 = (k + 1) / n;
           const seed = i * 100 + k + salt;
-          if (every && Math.floor((i * 37 + k) / 6) % every !== 0) continue;
-          // Open where the study's detour crosses the bank (the eye walks through it otherwise).
+          let keep = !(every && Math.floor((i * 37 + k) / 6) % every !== 0);
           const mid = a.clone().lerp(b, (t0 + t1) / 2).addScaledVector(sd, off);
-          if (detourDist(mid.x, mid.z) < 1.5 + wid / 2) continue;
-          const prof = (t: number) => {
-            const p = a.clone().lerp(b, t).addScaledVector(sd, off);
-            const hh = hgt * (0.85 + 0.3 * h01(Math.round(seed / 4), 9));
-            return [-1, -0.5, 0, 0.5, 1].map((s) => {
-              const q = p.clone().addScaledVector(sd, (s * wid) / 2);
-              q.y = g(q.x, q.z) + hh * Math.sqrt(Math.max(0, 1 - s * s)) - 0.05;
-              if (onPlaza(q.x, q.z)) q.y = PY + 0.02;
-              return q;
-            });
-          };
-          const A = prof(t0);
-          const Bq = prof(t1);
-          for (let j = 0; j < 4; j++) geo.quad(A[j]!, Bq[j]!, Bq[j + 1]!, A[j + 1]!, K.snow, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.75, [false, false, false, false]);
+          const ends = [t0, t1].map((t) => a.clone().lerp(b, t).addScaledVector(sd, off));
+          if (junction(mid.x, mid.z) < 0.4 + wid / 2) keep = false;
+          if ([mid, ...ends].some((q) => lineDist(q.x, q.z) < Math.abs(off) - 0.25)) keep = false;
+          pieces.push({ a, b, sd, t0, t1, seed, keep });
         }
       }
+      pieces.forEach((pc, idx) => {
+        if (!pc.keep) return;
+        const { a, b, sd, t0, t1, seed } = pc;
+        // Tapered to nothing at an end with no piece beyond it.
+        const open0 = !pieces[idx - 1]?.keep;
+        const open1 = !pieces[idx + 1]?.keep;
+        const prof = (t: number, end: number) => {
+          const p = a.clone().lerp(b, t).addScaledVector(sd, off);
+          const hh = hgt * (0.85 + 0.3 * h01(Math.round(seed / 4), 9)) * end;
+          const ww = wid * (0.4 + 0.6 * end);
+          return [-1, -0.5, 0, 0.5, 1].map((sx) => {
+            const q = p.clone().addScaledVector(sd, (sx * ww) / 2);
+            q.y = g(q.x, q.z) + hh * Math.sqrt(Math.max(0, 1 - sx * sx)) - 0.05;
+            if (onPlaza(q.x, q.z)) q.y = PY + 0.02;
+            return q;
+          });
+        };
+        // (A tapered piece in two halves, so its slope is a curve, not one long wedge.)
+        const ts = open0 || open1 ? [t0, (t0 + t1) / 2, t1] : [t0, t1];
+        const endOf = (t: number) => Math.min(open0 ? smooth(t0, t1, t) * (open1 ? 2 : 1) : 1, open1 ? smooth(t1, t0, t) * (open0 ? 2 : 1) : 1, 1);
+        for (let m = 0; m + 1 < ts.length; m++) {
+          const A = prof(ts[m]!, endOf(ts[m]!));
+          const Bq = prof(ts[m + 1]!, endOf(ts[m + 1]!));
+          for (let j = 0; j < 4; j++) geo.quad(A[j]!, Bq[j]!, Bq[j + 1]!, A[j + 1]!, K.snow, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.75, [false, false, false, false]);
+        }
+      });
     };
     const road = ROAD_PTS.map(([x, z]) => new Vector3(x, 0, z));
     bank(road, 4.8, 1.6, 0.6, 1);
@@ -1303,8 +1422,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   pools.slice(0, POOLS).forEach(([p, r], i) => poolU[i]!.set(p.x, p.y, p.z, r));
   mainMat.uniforms.uPoolN!.value = Math.min(POOLS, pools.length);
 
-  // ── The wet road (George Street's, george-night.ts): the service road by the sign (its sheen; no reflections). ──
-  const night = createNight({ shared, root, g, street: ROAD_PTS, walls: [], doors: [], centre: wv(MEMORIAL.walk[0]![0], 0, MEMORIAL.walk[0]![1]), reach: 70, warm, half: 3.8 });
+  // (No wet road: George Street's sheen without its reflections read as a black puddle on the service road by the sign,
+  // fading in and out as the walk passed. The road is the ground's own, between its snowbanks.)
 
   // ── Glow: lamp heads (a hot core and a halo), the canopy's downlights, the sign's ground light. Late layer. ──
   const glowPts: { p: Vector3; c: number; size: number; core: number; gate?: number }[] = [
@@ -1537,8 +1656,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   you.root.rotation.y = study.yaw;
   root.add(you.root);
 
-  // ── The stations (route.ts stations): their moments (beats.ts; phones hold at their own cues), their labels (the
-  // experience yaml's dates: JourneyStage's data-memorial), and the box each puts on the page for its button. ──
+  // ── The stations (route.ts stations): their moments (scrubbed by scroll between their cues; phones may use their own
+  // cues), their labels (the experience yaml's dates: JourneyStage's data-memorial), and the box each puts on the page
+  // for its button. ──
   const memStop = ROUTE.find((r) => r.id === 'memorial-university');
   const STATIONS: readonly Station[] = (memStop?.kind === 'stop' && memStop.stations) || [];
   const marks: { id: string; which: string; date: string; label: string }[] = JSON.parse(document.querySelector<HTMLElement>('.stage')?.dataset.memorial ?? '[]');
@@ -1546,20 +1666,24 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     const m = marks.find((x) => x.id === s.content && x.which === s.which);
     return m ? `${m.date} · ${m.label}` : '';
   };
-  /** Each station's least seconds (its moment's beat). */
-  const MIN_S: Record<string, number> = { study: STUDY.minS, grad: GRAD.minS };
   for (const id of ['study', 'grad']) if (!STATIONS.some((x) => x.id === id)) throw new Error(`memorial: route.ts has no station '${id}'`);
-  const rigs = STATIONS.map((st, i) => {
-    const of = (mobile: boolean) => createBeats({ name: `memorial-${st.id}`, cues: mobile ? st.cues.phone : st.cues.desktop, minS: [MIN_S[st.id] ?? 4], loop: false });
-    return { st, i, desktop: of(false), phone: of(true) };
-  });
-  const rigOf = (id: string) => rigs.find((r) => r.st.id === id)!;
-  const beatsFor = (id: string, aspect: number) => (aspect < 0.9 ? rigOf(id).phone : rigOf(id).desktop);
+  const rigs = STATIONS.map((st, i) => ({ st, i }));
+  /** A station's moment at journey position u: 0 before its first cue, 1 from its second, the scroll's share between. */
+  const momentOf = (id: string, f: { u: number; entry: { cues: Record<string, number> } }, phone: boolean) => {
+    const st = STATIONS.find((x) => x.id === id)!;
+    const [a, b] = phone ? st.cues.phone : st.cues.desktop;
+    const ca = f.entry.cues[a];
+    const cb = f.entry.cues[b];
+    if (ca === undefined || cb === undefined) throw new Error(`memorial: route.ts has no cue '${ca === undefined ? a : b}'`);
+    return MathUtils.clamp((f.u - ca) / (cb - ca), 0, 1);
+  };
   const LABELS = STATIONS.map(labelOf);
   const tags = new TagLayer(shared, STATIONS.length, LABELS.map((l) => l || ' '));
   for (const m of tags.meshes) root.add(m);
   /** Tags: the active station's label full-strength accent; a station done at DONE. */
   const DONE = 0.5;
+  /** A station tag's lock and typing, scrubbed by scroll: seconds of its animation per vh past its cue. */
+  const TAG_S = 0.25;
 
   // ── State. ──
   const keep = new Set<number>();
@@ -1577,6 +1701,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const tgt3 = new Vector3();
   const lit = new Map<number, { lit: number; gain: number }>();
   const nearIds = data.buildings.filter((r) => keep.has(r[0]!) && !hidden.has(r[0]!)).map((r) => r[0]!);
+  // The University Centre is staged brighter than the city's base; the switcher steps round that, not the base (round
+  // the base, picking it dropped a whole facade of lit panes at once, and evicting it lit them all again: the flicker).
+  const UC_LIGHTS = { lit: 0.55, gain: 0.55 };
+  const ownLights = (id: number) => (id === MEMORIAL.osm.universityCentre ? UC_LIGHTS : baseLights(id));
 
   // On screen, the campus's state is asserted every frame (whatever another stop or a jump left in the shared layer);
   // off, it is undone once.
@@ -1586,7 +1714,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     if (on) {
       layer.setFlags((id) => keep.has(id), { recede: false });
       layer.setFlags((id) => hidden.has(id), { hidden: true });
-      layer.setWindows((id) => id === MEMORIAL.osm.universityCentre, { lit: 0.55, gain: 0.55 });
+      layer.setWindows((id) => id === MEMORIAL.osm.universityCentre, UC_LIGHTS);
       for (const [id, l] of lit) layer.setWindows((x) => x === id, l);
     } else {
       layer.setFlags(() => true, { recede: true });
@@ -1615,17 +1743,24 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
    */
   const eyeAt = (sig: number, out: Vector3) => {
     const e = memEyeAt(sig);
-    if (memNearDetour(sig, 1.8)) out.set(T0.x + e.x, 0, T0.z + e.z);
-    else {
-      out.set(0, 0, 0);
+    out.set(T0.x + e.x, 0, T0.z + e.z);
+    // Off the detour the walk's corners rounded (an average along it); blended in over 1.8–3.6 m from the detour, so
+    // a corner near where it leaves or rejoins the walk never makes a step.
+    const round = memNearDetour(sig, 1.8) ? 0 : memNearDetour(sig, 3.6) ? 0.5 : 1;
+    if (round > 0) {
+      let d = 3.6;
+      if (round < 1) for (d = 1.8; d < 3.6 && memNearDetour(sig, d); d += 0.05);
+      const w = round === 1 ? 1 : smooth(1.8, 3.6, d);
+      let ax = 0;
+      let az = 0;
       const n = 5;
       for (let i = 0; i < n; i++) {
         const q = memEyeAt(sig + (i - 2) * 0.9);
-        out.x += q.x;
-        out.z += q.z;
+        ax += q.x;
+        az += q.z;
       }
-      out.x = T0.x + out.x / n;
-      out.z = T0.z + out.z / n;
+      out.x = MathUtils.lerp(out.x, T0.x + ax / n, w);
+      out.z = MathUtils.lerp(out.z, T0.z + az / n, w);
     }
     out.y = groundAtS(e.s, out.x, out.z) + MEMORIAL.eye;
     return out;
@@ -1656,9 +1791,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const e = f0.entry;
       if (f0.u < e.dwellStart || f0.u > e.end) return;
       const pc = f0.camera as PerspectiveCamera;
-      // A station's moment still playing holds the walk where scroll would show it (beats.ts; live frames only).
-      const hu = Math.min(...rigs.map((r) => (pc.aspect < 0.9 ? r.phone : r.desktop).cameraU(f0)));
-      const f = hu < f0.u - 1e-3 ? { ...f0, u: hu } : f0;
+      // (Scroll-driven: the camera is exactly the scroll's, never held for a moment.)
+      const f = f0;
       const vh = f.u - e.dwellStart;
       // Held on the sign under the teaser: the route's spline (a slow drift on). Then the walk, blending in from there.
       if (vh >= MEM_CLEAR) {
@@ -1700,9 +1834,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         const from = arrive.target.clone().sub(arrive.pos).add(cam3);
         tgt3.lerp(from, 1 - k);
         // The study's window (route.ts MEM_DETOUR): the eyes turn onto you as the detour slows towards the glass, stay
-        // there through the moment, and turn back onto the path as it moves on (eased both ways, turned evenly:
-        // turnTowards).
-        const ws = smooth(MEM_DETOUR.study - 12, MEM_DETOUR.study, vh) * (1 - smooth(MEM_DETOUR.studyDone, MEM_DETOUR.studyDone + 20, vh));
+        // there through the moment and the first part of the pull-back (backing away, still facing you), and turn onto
+        // the walkway as it curves onto it (eased both ways, turned evenly: turnTowards).
+        const pullEnd = e.cues.spin! - e.dwellStart;
+        const ws = smooth(MEM_DETOUR.study - 12, MEM_DETOUR.study, vh) * (1 - smooth(MEM_DETOUR.studyDone + 0.45 * (pullEnd - MEM_DETOUR.studyDone), pullEnd + 4, vh));
         if (ws > 0) {
           const len = tgt3.distanceTo(cam3);
           const dPath = tgt3.clone().sub(cam3).normalize();
@@ -1780,14 +1915,14 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       if (motion && time > st.switchAt && nearIds.length) {
         st.switchAt = time + 2.5 + 4 * Math.random();
         const id = nearIds[Math.floor(Math.random() * nearIds.length)]!;
-        const base = baseLights(id);
+        const base = ownLights(id);
         const cur = lit.get(id)?.lit ?? base.lit;
         const next = MathUtils.clamp(cur + (Math.random() < 0.5 ? -1 : 1) * (0.03 + 0.04 * Math.random()), Math.max(0, base.lit - 0.08), base.lit + 0.1);
         lit.set(id, { lit: next, gain: base.gain });
         if (lit.size > 12) {
           const old = lit.keys().next().value!;
           lit.delete(old);
-          layer.setWindows((x) => x === old, baseLights(old));
+          layer.setWindows((x) => x === old, ownLights(old));
         }
       }
       // The city's kept buildings take their colour where the lamps' light lands on them.
@@ -1820,16 +1955,14 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       }
       figs.commit(FIGS, true);
 
-      // ── The wet road: no reflections. (George Street's streaks, fed the lamps here, ran down the ground as amber
-      // "rain" where the walk turns off the road; the campus is snowy, not wet: the road keeps only its dark sheen.) ──
-      night.update({ camera: cam, res, pixelRatio: f.pixelRatio, visible: near }, { time, motion, on: st.on, breath: 0.5, phase: 0, sender: { level: 0, pulse: 0 }, receiver: { level: 0, pulse: 0 } }, [], []);
-
       for (const pk of picks) pk.layers.set(f.active && f.u >= e.dwellStart - 5 ? 0 : pickOff);
 
-      // ── The library station: the lamp clicks on, the label types on, a page turns; you study the whole time. ──
-      const sb = beatsFor('study', cam.aspect).update(f);
-      const sp = Math.min(1, sb.p);
-      const lampOn = f.reduced ? 1 : smooth(0, 0.2, sp);
+      // ── The library station (scrubbed by scroll): the lamp comes on, the label types on, the courses pop up one by one
+      // (the page's course pops, StationCards.astro), a page turns; you study the whole time. ──
+      const phoneCam = cam.aspect < 0.9;
+      const c = e.cues;
+      const sp = momentOf('study', f, phoneCam);
+      const lampOn = f.reduced ? (sp > 0 ? 1 : 0) : smooth(c.study!, c.lamp!, f.u);
       mainMat.uniforms.uStudy!.value = lampOn;
       (mainMat.uniforms.uStudyL!.value as Vector4).set(study.bulb.x, study.bulb.y, study.bulb.z, 1.5);
       glowMat.uniforms.uStudy!.value = lampOn;
@@ -1838,13 +1971,11 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       cam.updateMatrixWorld();
       const frozen = !motion;
 
-      // ── The tower station (graduation): the hands spin on the way (by scroll: slowly, then faster), freeze at the
-      // foot of the steps, the face flares warm, the shield glows, the tower floodlit; the hands ease back to real
+      // ── The tower station (graduation, scrubbed by scroll): the hands spin on the way (slowly, then faster), freeze at
+      // the foot of the steps, the face flares warm, the shield glows, the tower floodlit; the hands ease back to real
       // time. Reduced motion: no spin; past the cue, the final state. ──
-      const gb = beatsFor('grad', cam.aspect).update(f);
-      const gp = Math.min(1, gb.p);
+      const gp = momentOf('grad', f, phoneCam);
       const G = gradOf(f.reduced ? (gp > 0 ? 1 : 0) : gp);
-      const c = e.cues;
       const y = MathUtils.clamp((f.u - c.spin!) / (c.grad! - c.spin!), 0, 1);
       const spinT = f.reduced ? 0 : GRAD.turns * (0.25 * y + 0.75 * y * y);
       story.minute = f.reduced ? 0 : gp > 0 ? MathUtils.lerp(GRAD.turns, Math.ceil(GRAD.turns), G.back) : spinT;
@@ -1861,15 +1992,16 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const side = v.copy(cam.position).sub(TC).dot(ax) > 0 ? 1 : -1;
       for (let k = 0; k < 4; k++) gradBox[k]!.copy(gradFace[side > 0 ? 1 : 0]![k]!);
       const stationOf = (id: string) => {
-        if (id === 'study') return { pts: study.box, p: sp, minS: STUDY.minS, from: MEM_CLEAR, to: c.corner! - e.dwellStart };
-        return { pts: gradBox, p: gp, minS: GRAD.minS, from: c.grad! - e.dwellStart, to: c.arch! - e.dwellStart };
+        if (id === 'study') return { pts: study.box, p: sp, start: c.study!, from: MEM_CLEAR, to: c.corner! - e.dwellStart };
+        return { pts: gradBox, p: gp, start: c.grad!, from: c.grad! - e.dwellStart, to: c.arch! - e.dwellStart };
       };
       for (const r of rigs) {
         const S0 = stationOf(r.st.id);
         const box = projectBox(S0.pts, cam, res);
         const show = f.active && S0.p > 0;
         const active = !frozen && S0.p < 1;
-        const age = frozen ? 9 : S0.p * S0.minS;
+        // The tag's lock and its label typing on follow scroll too (TAG_S seconds of its animation per vh).
+        const age = frozen ? 9 : Math.max(0, f.u - S0.start) * TAG_S;
         tags.set(r.i, show ? { ...box, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level: active ? 1 : DONE, priority: 3, hidden: box.behind, canFlip: true, scale: phone ? 0.8 : 1 } : null);
         if (f.live) {
           const x0 = ((box.cx - box.hx) / res.x) * innerWidth;
@@ -1882,6 +2014,26 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         }
       }
       tags.end(f.dt, f.pixelRatio, frozen);
+
+      // The study's course pops (the page lays them out round the box, StationCards.astro): where they are (vh since
+      // the first, of how many), and how far they have gone over the pull-back.
+      if (f.live) {
+        const box = projectBox(study.box, cam, res);
+        const D = MEM_DETOUR;
+        const vhNow = f.u - e.dwellStart;
+        const out = smooth(c.studyDone!, c.studyDone! + D.popOut, f.u);
+        journey.pops.study = {
+          x0: ((box.cx - box.hx) / res.x) * innerWidth,
+          x1: ((box.cx + box.hx) / res.x) * innerWidth,
+          y0: (1 - (box.cy + box.hy) / res.y) * innerHeight,
+          y1: (1 - (box.cy - box.hy) / res.y) * innerHeight,
+          at: f.reduced ? (vhNow >= D.courses ? Infinity : -1) : vhNow - D.courses,
+          span: D.coursesEnd - D.courses,
+          pop: D.pop,
+          out: f.reduced ? (out > 0 ? 1 : 0) : out,
+          on: f.active && !box.behind && vhNow >= D.study && vhNow < D.studyDone + D.popOut,
+        };
+      }
 
       // ?debug: what the walk looks at (fitCheck: in frame, clear of the teaser), the eye's height, the life.
       if (journey.traceShot && f.active) {
@@ -1905,7 +2057,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           life: { walkers: nW, standing: nS, seated: nT, snow: NS },
           triangles: mainGeo.attributes.position!.count / 3,
           clock: [hh, Math.floor(mm)],
-          beats: rigs.map((r) => ({ id: r.st.id, desktop: { p: +r.desktop.st.p.toFixed(3), cam: +r.desktop.st.cam.toFixed(1) }, phone: { p: +r.phone.st.p.toFixed(3), cam: +r.phone.st.cam.toFixed(1) } })),
+          moments: { study: +sp.toFixed(3), grad: +gp.toFixed(3) },
           turns: [+story.minute.toFixed(2), +story.hour.toFixed(2)],
           /** The library's frame (u along its north-east side from the north corner, v inwards, y): world metres. */
           lib: { La, Lb, floor: G0, at: (u: number, v: number, y: number) => P(u, v, y).toArray() },
@@ -1920,7 +2072,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       tags.dispose();
       you.dispose();
       for (const r of rigs) delete journey.stations[r.st.id];
-      night.dispose();
+      delete journey.pops.study;
       figs.dispose();
       for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, signMesh.geometry, libName.geometry]) x.dispose();
       for (const m of [mainMat, faceMat, glowMat, snowMat, pickMat, signMat, libTextMat]) m.dispose();

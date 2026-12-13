@@ -154,6 +154,15 @@ const experienceChapters = entries.flatMap((te) => {
                   {x.org} · {experienceDates(x)}
                 </p>
                 <p class="text">{x.summary}</p>
+                {x.courses && x.courses.length > 0 && (
+                  <ul class="highlights">
+                    {x.courses.map((c) => (
+                      <li>
+                        {c.code} {c.title}, {c.grade}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {x.bullets.length > 0 && (
                   <ul class="highlights">
                     {x.bullets.map((b) => (

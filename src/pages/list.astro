@@ -96,6 +96,17 @@ import terrain from '../../public/journey/terrain.json';
                 {!isTodo(e.start) && ` · ${experienceDates(e)}`}
               </p>
               <p>{e.summary}</p>
+              {e.courses && e.courses.length > 0 && (
+                <ul>
+                  {e.courses.map((c) => (
+                    <li>
+                      <p>
+                        {c.code} {c.title}, {c.grade}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {e.bullets.length > 0 && (
                 <ul>
                   {e.bullets.map((b) => (

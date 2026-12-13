@@ -135,6 +135,10 @@ const experience = defineCollection({
       bullets: z.array(z.string().min(1)).default([]),
       /** One standout line, shown apart from the bullets. */
       highlight: z.string().min(1).optional(),
+      /** Courses with their grades (education; Memorial's library station pops them up one by one). */
+      courses: z
+        .array(z.strictObject({ code: z.string().min(1), title: z.string().min(1), grade: z.string().min(1) }))
+        .optional(),
       /** Real counts the source gives (CAIR's card animates them). */
       stats: z
         .strictObject({

@@ -288,6 +288,27 @@ html:not(.scene-live) .station-card { background: var(--signal-fog); }
 .station-card .highlights { margin: 0.75rem 0 0; }
 .station-card .highlight, .chapter .highlight, .doc .highlight { color: var(--signal-paper); }
 .station-card .chapter-links { margin-top: 1rem; padding-top: 0; border-top: 0; }
+/* The card's courses: code, title, grade on one line each. */
+.station-card .station-courses { margin: 0.75rem 0 0; padding: 0; list-style: none; }
+.station-card .station-courses li { margin: 0.15rem 0 0; }
+.station-card .station-courses .mono { color: var(--signal-paper); font-size: 0.75rem; }
+.station-card .station-courses .grade { color: var(--signal-accent); }
+
+/* A station's pop-ups (the library's courses): the scene's tag style (mono, the accent), no fill; placed and shown by
+   stations.ts as the reader scrolls. */
+.course-pops { position: fixed; inset: 0; pointer-events: none; }
+.course-pops[hidden] { display: none; }
+.course-pop {
+  position: absolute; margin: 0; box-sizing: border-box; will-change: transform, opacity;
+  letter-spacing: 0.08em; line-height: 1.35; text-transform: none;
+}
+.course-pop .course-head { display: block; color: var(--signal-accent); font-size: 0.8125rem; }
+.course-pop .course-title { display: block; margin-top: 0.1rem; color: var(--signal-paper); font-size: 0.75rem; letter-spacing: 0.04em; }
+.course-pop--line .course-head { color: var(--signal-paper); }
+@media (max-width: 640px) {
+  .course-pop .course-head { font-size: 0.75rem; }
+  .course-pop .course-title { font-size: 0.6875rem; }
+}
 
 /* Debug panel (?debug) */
 .debug {

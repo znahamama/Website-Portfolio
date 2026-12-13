@@ -6,6 +6,10 @@
  * the station on the side away from it (phones: a bottom sheet). The card is not modal: scroll carries on, Esc or its
  * close button closes it, focus goes into it and back to the station's button. No fill: the scene's fog thickens
  * behind it (fog-bank.ts setRect), as behind the chapter panel. Everything comes from the experience yaml.
+ *
+ * A station that opens an entry with `courses` at its start (the library's) also has pop-ups: each course, then the
+ * entry's highlight, laid out round the station by stations.ts and shown one by one as the reader scrolls (journey.pops).
+ * They repeat the card's list, so screen readers skip them (aria-hidden); the card is where they read it.
  */
 import { experienceDates, experienceMarks, getContent } from '../../lib/content';
 import type { TimelineEntry } from '../../journey/route';
@@ -35,6 +39,23 @@ const stations = entries.flatMap((te) => {
       const id = `station-${station.id}`;
       return (
         <>
+          {station.which === 'start' && x.courses && x.courses.length > 0 && (
+            <div class="course-pops" data-pops={station.id} aria-hidden="true" hidden>
+              {x.courses.map((c) => (
+                <p class="course-pop mono">
+                  <span class="course-head">
+                    {c.code} · {c.grade}
+                  </span>
+                  <span class="course-title">{c.title}</span>
+                </p>
+              ))}
+              {x.highlight && (
+                <p class="course-pop course-pop--line mono">
+                  <span class="course-head">{x.highlight}</span>
+                </p>
+              )}
+            </div>
+          )}
           <button
             type="button"
             class="station-btn"
@@ -66,6 +87,15 @@ const stations = entries.flatMap((te) => {
                 </p>
               )}
               <p class="text">{x.summary}</p>
+              {x.courses && x.courses.length > 0 && (
+                <ul class="station-courses">
+                  {x.courses.map((c) => (
+                    <li>
+                      <span class="mono">{c.code}</span> {c.title} <span class="mono grade">{c.grade}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {x.bullets.length > 0 && (
                 <ul class="highlights">
                   {x.bullets.map((b) => (

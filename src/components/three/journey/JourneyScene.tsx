@@ -664,7 +664,14 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           const walk = te.entry.kind === 'stop' ? te.entry.walk?.map(([x, z]) => [a.x + x, a.z + z] as const) : undefined;
           let walkS = 0;
           let walkK = 0;
-          const walkAlong = (x: number, z: number) => {
+          // An approved stretch that backs away against the view (route.ts \`walkBack\`: Memorial's pull-back): left out
+          // of both walk checks; the position along the path is taken up again from where it ends.
+          const wb = te.entry.kind === 'stop' ? te.entry.walkBack : undefined;
+          const wbA = wb ? te.cues[wb[0]] : undefined;
+          const wbB = wb ? te.cues[wb[1]] : undefined;
+          if (wb && (wbA === undefined || wbB === undefined)) throw new Error(`traceShot: ${te.entry.id}'s walkBack names a missing cue`);
+          const exempt = (u0: number) => wbA !== undefined && wbB !== undefined && u0 > wbA && u0 <= wbB;
+          const walkAlong = (x: number, z: number, wide = false) => {
             if (!walk) return 0;
             let best = Infinity;
             let at = walkS;
@@ -673,7 +680,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
               const [ax, az] = walk[k]!;
               const [bx, bz] = walk[k + 1]!;
               const L = Math.hypot(bx - ax, bz - az);
-              if (k >= walkK - 1 && k <= walkK + 3) {
+              if (k >= walkK - 1 && (wide || k <= walkK + 3)) {
                 const tt = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (L * L)));
                 const d = Math.hypot(x - ax - (bx - ax) * tt, z - az - (bz - az) * tt);
                 if (d < best) {
@@ -715,12 +722,15 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
             const clear = p.y - terrain.at(p.x, p.z);
             minClear = Math.min(minClear, clear);
             const last = samples[i - 1];
-            const onWalk = walk && uu >= te.dwellStart ? walkAlong(p.x, p.z) : 0;
-            if (walk && uu >= te.dwellStart && last && last.u >= te.dwellStart && walkS - onWalk > back) {
+            const ex = exempt(uu);
+            // (Over the exempt stretch the nearest point is searched on along the whole rest of the path: backing away
+            // past where it came in, the next few segments are not where it is.)
+            const onWalk = walk && uu >= te.dwellStart ? walkAlong(p.x, p.z, ex) : 0;
+            if (walk && !ex && uu >= te.dwellStart && last && last.u >= te.dwellStart && !exempt(last.u) && walkS - onWalk > back) {
               back = walkS - onWalk;
               backAt = uu;
             }
-            if (walk && uu >= te.dwellStart) walkS = Math.max(walkS, onWalk);
+            if (walk && uu >= te.dwellStart) walkS = ex ? onWalk : Math.max(walkS, onWalk);
             if (last && (!(axis || walk) || uu <= te.dwellStart) && dist - last.dist > worst) {
               worst = dist - last.dist;
               at = uu;
@@ -729,7 +739,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
               back = last.along! - along;
               backAt = uu;
             }
-            samples.push({ u: uu, dist, dist3: Math.hypot(p.x - a.x, p.y - a.ground, p.z - a.z), y: p.y, clear, forward: i > 0 ? p.clone().sub(prev).dot(view) : 0, along });
+            samples.push({ u: uu, dist, dist3: Math.hypot(p.x - a.x, p.y - a.ground, p.z - a.z), y: p.y, clear, forward: i > 0 && !ex ? p.clone().sub(prev).dot(view) : 0, along });
             prev.copy(p);
           }
           const lane = axis || walk ? { worstBack: back, at: backAt } : undefined;
