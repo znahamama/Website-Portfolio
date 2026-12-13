@@ -8,9 +8,9 @@
  * behind it (fog-bank.ts setRect), as behind the chapter panel. Everything comes from the experience yaml.
  *
  * A station with a `seq` (route.ts) also has a sequence the page shows beside it one entry at a time as the reader
- * scrolls (stations.ts, journey.pops): 'courses', a small box with each of the entry's courses and then its highlight
- * (the library's); 'terms', a date beside the clock stepping through the terms from the entry's start to its end (the
- * tower's). They repeat the card's content, so screen readers skip them (aria-hidden); the card is where they read it.
+ * scrolls (stations.ts, journey.pops): 'courses', small boxes, each of the entry's courses and then its highlight, each
+ * at its own spot round the station (the library's). ('terms' is the HUD's line: HudPlace.astro.) They repeat the
+ * card's content, so screen readers skip them (aria-hidden); the card is where they read it.
  * The route's timing is sized for their counts (MEM_COURSES, MEM_DATES): the build checks they match.
  */
 import { courseGrade, experienceDates, experienceMarks, getContent, termDates } from '../../lib/content';
@@ -51,10 +51,10 @@ const stations = entries.flatMap((te) => {
       return (
         <>
           {station.seq === 'courses' && (
-            <div class="seq seq--box" data-seq={station.id} data-kind="box" aria-hidden="true" hidden>
-              <span class="ticks" />
+            <div class="seq seq--boxes" data-seq={station.id} aria-hidden="true" hidden>
               {seq.map((c, k) => (
-                <div class="seq-item">
+                <div class="seq-item seq-box">
+                  <span class="ticks" />
                   <p class="mono seq-count">
                     {k + 1} / {seq.length}
                   </p>
@@ -62,13 +62,6 @@ const stations = entries.flatMap((te) => {
                   <p class={c.head ? 'seq-title' : 'seq-title seq-title--line'}>{c.title}</p>
                   {c.grade && <p class="mono seq-grade">{c.grade}</p>}
                 </div>
-              ))}
-            </div>
-          )}
-          {station.seq === 'terms' && (
-            <div class="seq seq--label" data-seq={station.id} data-kind="label" aria-hidden="true" hidden>
-              {seq.map((c) => (
-                <p class="seq-item mono seq-date">{c.title}</p>
               ))}
             </div>
           )}

@@ -213,8 +213,9 @@ export interface Station {
   /** Which of its dates labels it. */
   which: 'start' | 'end';
   cues: { desktop: readonly [string, string]; phone: readonly [string, string] };
-  /** A sequence the page shows beside it one entry at a time (StationCards.astro, stations.ts; journey.pops): the
-   * entry's courses then its highlight in a box ('courses'), or the terms from its start to its end ('terms'). */
+  /** A sequence the page shows one entry at a time: the entry's courses then its highlight in small boxes round the
+   * station ('courses': StationCards.astro, stations.ts, journey.pops), or the terms from its start to its end on the
+   * HUD's line ('terms': HudPlace.astro). */
   seq?: 'courses' | 'terms';
   /** No scene tag (its label is in the scene itself: the AWS banner). */
   untagged?: boolean;
@@ -814,15 +815,16 @@ export const MEM_DETOUR = {
   pullPace: 0.42,
 } as const;
 /**
- * The study's course box (one entry at a time: each course, then the term GPA): how many entries (the yaml's courses
- * and its highlight; StationCards.astro checks), each one's equal share of the hold (vh) and its fade in and out (vh):
- * 9.1 vh at full opacity each.
+ * The study's course boxes (one entry at a time, each at its own spot round you: memorial.ts study.spots; each course,
+ * then the term GPA): how many entries (the yaml's courses and its highlight; StationCards.astro checks), each one's
+ * equal share of the hold (vh), its fade in and out (vh), and how far its fades reach past its share into the
+ * neighbours' (vh: one fades out as the next fades in): 11.5 + 2 × 0.8 − 2 × 1.6 = 9.9 vh at full opacity each.
  */
-export const MEM_COURSES = { n: 6, share: 11.5, fade: 1.2 } as const;
+export const MEM_COURSES = { n: 6, share: 11.5, fade: 1.6, overlap: 0.8 } as const;
 /**
- * The clock's dates (station 'grad'): the terms from the BSc's start to its end (bsc-memorial.yaml, four months a
- * step: SEP, JAN, MAY), one at a time beside the clock from `spin`; each `step` vh (its change `fade` vh), so the last
- * (the BSc's end) arrives at `grad`. StationCards.astro checks the count.
+ * The terms (station 'grad', `seq: 'terms'`): from the BSc's start to its end (bsc-memorial.yaml, four months a step:
+ * SEP, JAN, MAY), the HUD's line (HudPlace.astro) from `spin`, each term `step` vh, so the last (the BSc's end)
+ * arrives at `grad`. StationCards.astro checks the count.
  */
 export const MEM_DATES = { n: 12, step: 9.5, fade: 1.1 } as const;
 /** Graduation's moment (vh): the hands stop, the face and the tower turn gold, the beam rises (GRAD in memorial.ts). */
@@ -895,43 +897,54 @@ export const MEM_REJOIN = Math.round(MEM_DETOUR.studyDone + (MEM_CURVE.length - 
 /** How many vh more the stretch takes than the walk it replaces. */
 export const MEM_SHIFT = MEM_REJOIN - MEM_DETOUR.vhB;
 /**
- * After the detour the walk as it was, stretched in two places (approved 2026-12-13, Part B): along the library to the
- * foot of the steps (the clock's dates: MEM_DATES), and the pause at the foot (graduation and its beam: MEM_GRAD_VH).
- * Each adds `add` vh over a range of the walk's own vh [a, b] with cosine ramps `r` vh long, so the walk slows and
- * speeds up again smoothly (no jump in speed). The two overlap a little so the speed never bumps between them.
+ * After the detour (2026-12-13, Part B, approved): the walk's own path at its own pace table in dwell vh from the rejoin
+ * (`MEM_AFTER`, vh after `MEM_REJOIN`), so the clock's dates (MEM_DATES) fill the walk along the library and
+ * graduation plays on the climb up the steps: no pause at their foot, one continuous movement, the climb slow enough
+ * for graduation and its beam to read. A monotone cubic from the rejoin's speed (never back, no jump in speed).
  */
-function memPlateau(a: number, b: number, r: number) {
-  const total = b - a - r;
-  const cum = (x: number) => {
-    if (x <= a) return 0;
-    if (x >= b) return total;
-    if (x < a + r) return (x - a) / 2 - (r / (2 * Math.PI)) * Math.sin((Math.PI * (x - a)) / r);
-    if (x <= b - r) return r / 2 + (x - a - r);
-    return total - (b - x) / 2 + (r / (2 * Math.PI)) * Math.sin((Math.PI * (b - x)) / r);
-  };
-  return (x: number) => cum(x) / total;
+export const MEM_AFTER = { corner: 46, foot: 90, top: 132, arch: 156, endNear: 188, end: 196 } as const;
+const MEM_PACE2: readonly (readonly [number, number])[] = [
+  [MEM_REJOIN, memWalkS(MEM_DETOUR.vhB)],
+  [MEM_REJOIN + MEM_AFTER.corner, memS('corner')],
+  [MEM_REJOIN + MEM_AFTER.foot, memS('foot')],
+  [MEM_REJOIN + MEM_AFTER.top, memS('top') + 0.4],
+  [MEM_REJOIN + MEM_AFTER.arch, memS('arch')],
+  [MEM_REJOIN + MEM_AFTER.endNear, memS('end') - 0.2],
+  [MEM_REJOIN + MEM_AFTER.end, memS('end')],
+];
+/** The walk's arc length at a dwell vh from the rejoin on (MEM_PACE2). */
+function memPace2(vh: number): number {
+  const P = MEM_PACE2;
+  if (vh <= P[0]![0]) return P[0]![1];
+  if (vh >= P.at(-1)![0]) return P.at(-1)![1];
+  const n = P.length;
+  const d = P.slice(1).map((p, i) => (p[1] - P[i]![1]) / (p[0] - P[i]![0]));
+  const m = P.map((_, i) => (i === 0 ? Math.min(memSlope(MEM_DETOUR.vhB), 3 * d[0]!) : i === n - 1 ? d[n - 2]! : (2 * d[i - 1]! * d[i]!) / (d[i - 1]! + d[i]!)));
+  let i = 0;
+  while (P[i + 1]![0] < vh) i++;
+  const [x0, y0] = P[i]!;
+  const [x1, y1] = P[i + 1]!;
+  const h = x1 - x0;
+  const t = (vh - x0) / h;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * m[i]! + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * m[i + 1]!;
 }
-const MEM_Q1 = memPlateau(MEM_DETOUR.vhB, 168, 10);
-const MEM_Q2 = memPlateau(160, 181, 8);
-/** Graduation at the walk's own vh 169 (as it was), its moment over to 180 (then the walk climbs on). */
-const MEM_ADD2 = (MEM_GRAD_VH + 1 - 11) / (MEM_Q2(180) - MEM_Q2(169));
-const MEM_ADD1 = (MEM_DATES.n - 1) * MEM_DATES.step - (169 - MEM_DETOUR.vhB) - MEM_ADD2 * MEM_Q2(169);
-/** The dwell vh at the walk's own vh b (from the rejoin on). */
-export const memDwellVh = (b: number) => b + MEM_SHIFT + MEM_ADD1 * MEM_Q1(b) + MEM_ADD2 * MEM_Q2(b);
-/** The eye path's length (m): the walk's, plus the detour's extra. */
-export const MEM_EYE_LENGTH = MEM_WALK_LENGTH + MEM_EXTRA_M;
-/** The vh of the walk as it was (MEM_PACE's timeline) for a dwell vh outside the stretch (inside it, the vh itself). */
-export const memBaseVh = (vh: number) => {
-  if (vh < MEM_REJOIN) return vh;
-  let lo: number = MEM_DETOUR.vhB;
-  let hi = vh - MEM_SHIFT;
+/** Inverts an increasing function on [lo, hi]. */
+const memInvert = (fn: (x: number) => number, y: number, lo: number, hi: number) => {
   for (let i = 0; i < 48; i++) {
     const m = (lo + hi) / 2;
-    if (memDwellVh(m) < vh) lo = m;
+    if (fn(m) < y) lo = m;
     else hi = m;
   }
   return (lo + hi) / 2;
 };
+/** The dwell vh at the walk's own vh b (from the rejoin on): where the walk's position at b is reached. */
+export const memDwellVh = (b: number) => memInvert(memPace2, memWalkS(b), MEM_REJOIN, MEM_REJOIN + MEM_AFTER.end);
+/** The eye path's length (m): the walk's, plus the detour's extra. */
+export const MEM_EYE_LENGTH = MEM_WALK_LENGTH + MEM_EXTRA_M;
+/** The vh of the walk as it was (MEM_PACE's timeline) for a dwell vh outside the stretch (inside it, the vh itself). */
+export const memBaseVh = (vh: number) => (vh < MEM_REJOIN ? vh : memInvert(memWalkS, memPace2(vh), MEM_DETOUR.vhB, 270));
 /**
  * The eye path at σ (m along it): tower metres [x, z], whether it is on the detour, and the walk's own arc length
  * there (the same σ before it, σ less the extra after it; across it, spread evenly), for the steps' heights and the
@@ -967,7 +980,7 @@ export function memEyeSigma(vh: number): number {
   const D = MEM_DETOUR;
   const C = MEM_CURVE;
   if (vh <= D.vhA) return memWalkS(vh);
-  if (vh >= MEM_REJOIN) return memWalkS(memBaseVh(vh)) + MEM_EXTRA_M;
+  if (vh >= MEM_REJOIN) return memPace2(vh) + MEM_EXTRA_M;
   if (vh >= D.study && vh <= D.studyDone) return C.sA + C.holdS;
   const K: [number, number, number][] =
     vh < D.study
@@ -1482,19 +1495,18 @@ export const ROUTE: Entry[] = [
       clearance: 1.7,
     },
     dwell: {
-      // The walk as it was (270 vh), the library station's detour (MEM_SHIFT more) and the stretches for the clock's
-      // dates and graduation (memDwellVh).
-      length: Math.round(memDwellVh(270)),
+      // The walk to the detour, the library station's detour, then the walk at its own pace table (MEM_AFTER).
+      length: MEM_REJOIN + MEM_AFTER.end,
       // The walk (landmarks/memorial.ts walks it at eye level, exactly, from memEyeSigma; these keys follow it). Held on
       // the sign under the teaser, a slow drift forward; then on along the walk, the detour to the study's window.
       shots: [
         { at: MEM_CLEAR, from: { key: 'prev', along: 1.2 }, fov: 38, mobile: { from: { key: 'prev', along: 1.2 }, fov: 40 } },
         memWalkKeyAsWas(70),
-        ...[80, MEM_DETOUR.study, MEM_DETOUR.studyDone, (MEM_DETOUR.studyDone + MEM_REJOIN) / 2, MEM_REJOIN, ...[128, 150, 168, 180, 194, 206, 218, 230, 246, 262, 270].map(memDwellVh)].map(memWalkKey),
+        ...[80, MEM_DETOUR.study, MEM_DETOUR.studyDone, (MEM_DETOUR.studyDone + MEM_REJOIN) / 2, MEM_REJOIN, ...[20, 46, 68, 90, 104, 118, 132, 144, 156, 172, 188, 196].map((v) => MEM_REJOIN + v)].map(memWalkKey),
       ],
       fog: [
         [0, 0.0006],
-        [Math.round(memDwellVh(270)), 0.0006],
+        [MEM_REJOIN + MEM_AFTER.end, 0.0006],
       ],
       marks: { teaser: { at: 0, hold: 26 } },
       // Named points of the walk (memorial.ts): the walk starts; the library's corner; the foot of the steps (the pause
@@ -1514,19 +1526,19 @@ export const ROUTE: Entry[] = [
         courses: MEM_DETOUR.courses,
         studyDone: MEM_DETOUR.studyDone,
         spin: MEM_REJOIN,
-        corner: memDwellVh(128),
-        foot: memDwellVh(168),
-        // (MAY 2025, the last of the clock's dates: MEM_DATES; graduation scrubbed by scroll over MEM_GRAD_VH, within
-        // the pause at the foot of the steps.)
+        corner: MEM_REJOIN + MEM_AFTER.corner,
+        foot: MEM_REJOIN + MEM_AFTER.foot,
+        // (MAY 2025, the last of the clock's dates: MEM_DATES; graduation scrubbed by scroll over MEM_GRAD_VH, on the
+        // climb up the steps.)
         grad: MEM_REJOIN + (MEM_DATES.n - 1) * MEM_DATES.step,
         gradDone: MEM_REJOIN + (MEM_DATES.n - 1) * MEM_DATES.step + MEM_GRAD_VH,
-        top: memDwellVh(206),
+        top: MEM_REJOIN + MEM_AFTER.top,
         // The AWS banner on the plaza's lamp past the arch (memorial.ts BANNER) lights up: seen through the arch from
         // the top of the steps, as the walk crosses to it (desktop and phones: measured).
-        aws: memDwellVh(206) + 4,
-        awsDone: memDwellVh(206) + 16,
-        arch: memDwellVh(230),
-        door: memDwellVh(262),
+        aws: MEM_REJOIN + MEM_AFTER.top + 4,
+        awsDone: MEM_REJOIN + MEM_AFTER.top + 16,
+        arch: MEM_REJOIN + MEM_AFTER.arch,
+        door: MEM_REJOIN + MEM_AFTER.arch + 32,
       },
       clearance: 1.2,
     },

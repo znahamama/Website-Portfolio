@@ -4,8 +4,11 @@
  * moves between entries), and on phones the TRANSMISSION readout. During the cannon
  * shot, RANGE: the ball's horizontal distance to the splash, from the real battery
  * and splash positions (the scene emits it; see landmarks/shot.ts rangeAt).
- * Decorative: the same information is in the beats and the map.
+ * On the walk to Memorial Tower, the terms' line (a station's `seq: 'terms'`, route.ts): "SEP 2021 ━━━●─── MAY 2025"
+ * with the current term beside it, filling as the reader walks and gold with the tower at graduation (the scene emits
+ * `terms`: memorial.ts). Decorative: the same information is in the beats, the map, the teaser and the cards.
  */
+import { getContent, termDates } from '../../lib/content';
 import type { Timeline } from '../../journey/route';
 
 interface Props {
@@ -15,11 +18,31 @@ const { timeline } = Astro.props;
 const fmt = (lat: number, lon: number) => `${lat.toFixed(4)}° N ${Math.abs(lon).toFixed(4)}° W`;
 const places = timeline.entries.map((t) => ({ id: t.entry.id, name: t.entry.name, coord: fmt(t.entry.place.lat, t.entry.place.lon) }));
 const first = places[0]!;
+// The terms: the entry of the station whose sequence is the terms (Memorial's tower: the BSc).
+const { experience } = await getContent();
+const termStation = timeline.entries.flatMap((t) => (t.entry.kind === 'stop' && t.entry.stations ? t.entry.stations : [])).find((s) => s.seq === 'terms');
+const termEntry = termStation && experience.find((x) => x.id === termStation.content)?.data;
+const terms = termEntry && termEntry.end ? termDates(String(termEntry.start), String(termEntry.end)) : [];
 ---
 
 <div class="hud hud--bl mono" aria-hidden="true" data-places={JSON.stringify(places)}>
   <span class="place"><span data-place-name>{first.name}</span><span class="coords" data-place-coord>{first.coord}</span></span>
   <span class="range" data-range>Range <span data-range-value>0.00</span> km</span>
+  {
+    terms.length > 1 && (
+      <span class="terms" data-terms={JSON.stringify(terms)} hidden>
+        {terms[0]}
+        <span class="terms-track">
+          <span class="terms-fill" />
+          <span class="terms-dot" />
+        </span>
+        {terms.at(-1)}
+        <span class="terms-now" data-terms-now>
+          {terms[0]}
+        </span>
+      </span>
+    )
+  }
   <span class="transmission--hud">
     Transmission <span data-progress-text>000</span><span class="progress-track"><span class="progress-fill"></span></span>
   </span>
@@ -36,6 +59,25 @@ const first = places[0]!;
       const m = detail as number | null;
       el.classList.toggle('on', m !== null);
       if (m !== null) value.textContent = (m / 1000).toFixed(2);
+    });
+  }
+
+  // The terms' line: where the walk is along the terms (vh since the first, each `step`), its opacity, its gold.
+  const terms = document.querySelector<HTMLElement>('[data-terms]');
+  const now = terms?.querySelector<HTMLElement>('[data-terms-now]');
+  if (terms && now) {
+    const list: string[] = JSON.parse(terms.dataset.terms!);
+    journey.on((name, detail) => {
+      if (name !== 'terms') return;
+      const t = detail as null | { at: number; step: number; alpha: number; gold: number };
+      terms.hidden = !t;
+      if (!t) return;
+      const span = t.step * (list.length - 1);
+      const k = Math.min(list.length - 1, Math.max(0, Math.floor(t.at / t.step)));
+      terms.style.opacity = `${t.alpha}`;
+      terms.style.setProperty('--p', `${Math.min(1, Math.max(0, t.at / span))}`);
+      terms.style.setProperty('--g', `${t.gold}`);
+      if (now.textContent !== list[k]) now.textContent = list[k]!;
     });
   }
 </script>

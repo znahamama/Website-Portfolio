@@ -108,9 +108,7 @@ const BEAM = { h: 36, core: 0.42, halo: 3.2 } as const;
  * (scrolled), its text the certification's date and title (the yaml).
  */
 const BANNER = { lamp: 0, w: 1.25, h: 2.6, y: 2.2, gap: 0.16, face: [-3, 4] } as const;
-/** The clock's date (route.ts MEM_DATES) and graduation keep the clock inside this share of the frame's half-width and
- * half-height (desktop, phones): room for its date beside it. */
-const CLOCK_IN = { x: [0.6, 0.55], y: [0.75, 0.75] } as const;
+
 /** The library's ground floor (m above the sea): between the north corner's ground and the east corner's. */
 const LIB_FLOOR = 62.6;
 /** Night: how much of each terrace row's glass is lit at the start (step 2 drives uRowLit row by row). */
@@ -871,6 +869,21 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       box: [-0.7, 0.7].flatMap((x) => [-0.35, 1.0].flatMap((z) => [0, 1.45].map((y) => L(x, y, z)))),
       room: P(STUDY.u, r + 2, F + 2.2),
       floor: F,
+      /** What the course boxes never cover: you (head to seat) and the laptop. */
+      keep: [
+        ...[-0.32, 0.32].flatMap((x) => [-0.3, 0.35].flatMap((z) => [SEAT_Y - 0.1, 1.42].map((y) => L(x, y, z)))),
+        ...[-0.18, 0.18].flatMap((x) => [0.62, 0.84].flatMap((z) => [D, D + 0.25].map((y) => L(x, y, z)))),
+      ],
+      /** The course boxes' spots, one per entry in turn (route.ts MEM_COURSES): above your shoulder, by the laptop,
+       * beside the bookshelf on one side, by the lamp, beside the shelf on the other side, over the desk (the GPA). */
+      spots: [
+        L(-0.45, 1.75, -0.15),
+        L(0.1, D + 0.2, 1.15),
+        P(U0 + 0.7, RV - 0.2, F + 1.7),
+        L(0.85, D + 0.55, 0.7),
+        P(U1 - 0.7, RV - 0.2, F + 1.5),
+        P(STUDY.u, r + 2.2, F + 2.05),
+      ],
     };
   })();
 
@@ -1415,15 +1428,6 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     return [-1, 1].flatMap((i) => [PY + SHIELD.y - SHIELD.h / 2 - 0.4, PY + CLOCK.y + CLOCK.r + 0.4].map((yy) => c.clone().addScaledVector(r, i * 1.9).setY(yy)));
   });
   const gradBox = [0, 1, 2, 3].map(() => new Vector3());
-  /** The clock alone, on each broad face (its centre and a box round it): its date goes beside it, the gaze keeps it in frame. */
-  const clockFace = [-1, 1].map((side) => {
-    const n = ax.clone().multiplyScalar(side);
-    const r = new Vector3(n.z, 0, -n.x);
-    const c = TC.clone().addScaledVector(n, S.d / 2 + 0.05).setY(PY + CLOCK.y);
-    return { c, box: [-1, 1].flatMap((i) => [-1, 1].map((j) => c.clone().addScaledVector(r, i * (CLOCK.r + 0.2)).setY(c.y + j * (CLOCK.r + 0.2)))) };
-  });
-  const sideTmp = new Vector3();
-  const clockSide = (p: Vector3) => (sideTmp.copy(p).sub(TC).dot(ax) > 0 ? 1 : 0);
   /** The clock's turns from the story (added to the real time's). */
   const story = { minute: 0, hour: 0 };
 
@@ -1875,7 +1879,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     if (Math.hypot(x - T0.x, z - T0.z) < KEEP) keep.add(r[0]!);
   }
   const hidden = new Set<number>([MEMORIAL.libraryCity]);
-  const st = { staged: false, on: 0, switchAt: 0 };
+  const st = { staged: false, on: 0, switchAt: 0, terms: false };
   const look = new Vector3();
   const v = new Vector3();
   const dir = new Vector3();
@@ -2001,11 +2005,13 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         const up = smooth(152, 168, vb) * (1 - smooth(182, 198, vb));
         tgt3.lerp(towerAim, up * 0.32);
         tgt3.lerp(doorAim, smooth(240, 262, vb));
-        // Graduation (station 'grad'): at the pause at the foot of the steps the gaze lifts to the clock and the shield,
-        // and comes down again as the walk climbs on (turned evenly, eased both ways).
+        // Graduation (station 'grad'): as the walk climbs the steps the gaze rises to the clock and the shield (and with
+        // the beam), and levels out again onto the plaza at the top (turned evenly, eased both ways).
         const cg = e.cues;
         // (Cues are journey positions: f.u, not the dwell's vh.)
-        const wg = smooth(cg.grad! - 10, cg.grad!, f.u) * (1 - smooth(cg.gradDone!, cg.gradDone! + 12, f.u));
+        // (On the climb up the steps: rising as it climbs from the foot to `grad`, held through graduation, levelling
+        // out onto the plaza and the arch by the top. The walk never stops.)
+        const wg = smooth(cg.foot! - 4, cg.grad!, f.u) * (1 - smooth(cg.gradDone!, cg.top! + 2, f.u));
         const phoneCam = pc.aspect < 0.9;
         if (wg > 0) {
           const len = tgt3.distanceTo(cam3);
@@ -2036,38 +2042,6 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const dPath = tgt3.clone().sub(cam3).normalize();
           const dYou = studyAim.clone().sub(cam3).normalize();
           tgt3.copy(cam3).addScaledVector(turnTowards(dPath, dYou, ws), len);
-        }
-        // The clock in frame from the walkway along the library to graduation (approved 2026-12-13): wherever the walk's
-        // own look would leave it out (or too near the edge for its date beside it: CLOCK_IN), the eyes lean towards
-        // it just enough (the least turn that brings it in, found by halving).
-        const wl = smooth(cg.spin! - 2, cg.spin! + 6, f.u) * (1 - smooth(cg.gradDone!, cg.gradDone! + 12, f.u));
-        if (wl > 0) {
-          const cc = clockFace[clockSide(cam3)]!.c;
-          const len = tgt3.distanceTo(cam3);
-          const d0 = tgt3.clone().sub(cam3).normalize();
-          const dc = cc.clone().sub(cam3).normalize();
-          const ty = Math.tan(MathUtils.degToRad(pc.fov) / 2);
-          const lx = ty * pc.aspect * CLOCK_IN.x[phoneCam ? 1 : 0];
-          const ly = ty * CLOCK_IN.y[phoneCam ? 1 : 0];
-          const UP = new Vector3(0, 1, 0);
-          const outBy = (d: Vector3) => {
-            const right = d.clone().cross(UP).normalize();
-            const up = right.clone().cross(d);
-            const q = cc.clone().sub(cam3);
-            const z = q.dot(d);
-            if (z <= 1e-3) return Infinity;
-            return Math.max(Math.abs(q.dot(right) / z) / lx, Math.abs(q.dot(up) / z) / ly);
-          };
-          if (outBy(d0) > 1) {
-            let lo = 0;
-            let hi = 1;
-            for (let i = 0; i < 18; i++) {
-              const m = (lo + hi) / 2;
-              if (outBy(turnTowards(d0.clone(), dc, m)) > 1) lo = m;
-              else hi = m;
-            }
-            tgt3.copy(cam3).addScaledVector(turnTowards(d0, dc, hi * wl), len);
-          }
         }
         // Into the end move's first key over the last few vh (the spline takes over after the dwell).
         const out = smooth(262, 270, vb);
@@ -2260,7 +2234,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       if (f.live) {
         const D = MEM_DETOUR;
         const vhNow = f.u - e.dwellStart;
-        const css = (b: ReturnType<typeof projectBox>) => ({
+        const css = (b: { cx: number; cy: number; hx: number; hy: number }) => ({
           x0: ((b.cx - b.hx) / res.x) * innerWidth,
           x1: ((b.cx + b.hx) / res.x) * innerWidth,
           y0: (1 - (b.cy + b.hy) / res.y) * innerHeight,
@@ -2268,26 +2242,40 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         });
         const sb = projectBox(study.box, cam, res);
         const so = smooth(c.studyDone!, c.studyDone! + D.popOut, f.u);
+        // The course boxes' spots round you (each entry its own: StationCards.astro), and what they must never cover
+        // (you and the laptop).
+        const spots = study.spots.map((q) => {
+          const b = projectBox([q], cam, res);
+          return { x: (b.cx / res.x) * innerWidth, y: (1 - b.cy / res.y) * innerHeight };
+        });
         journey.pops.study = {
           ...css(sb),
           at: vhNow - D.courses,
           share: MEM_COURSES.share,
           fade: f.reduced ? 1e-3 : MEM_COURSES.fade,
+          overlap: f.reduced ? 0 : MEM_COURSES.overlap,
           out: f.reduced ? (so > 0 ? 1 : 0) : so,
-          on: f.active && !sb.behind && vhNow >= D.study && vhNow < D.studyDone + D.popOut,
+          on: f.active && !sb.behind && vhNow >= D.study - 1 && vhNow < D.studyDone + D.popOut,
+          spots,
+          // (You and the laptop; and the station tag's label over its brackets' top-left corner.)
+          avoid: [
+            css(projectBox(study.keep, cam, res)),
+            (() => {
+              const b = css(sb);
+              const ls = tags.labelSize(rigs.find((r) => r.st.id === 'study')!.i, f.pixelRatio, phone ? 0.8 : 1);
+              const lw = ls.w / f.pixelRatio;
+              const lh = ls.h / f.pixelRatio;
+              return { x0: b.x0 - 8, x1: b.x0 + lw + 8, y0: b.y0 - lh - 12, y1: b.y0 + 6 };
+            })(),
+          ],
         };
-        const cb = projectBox(clockFace[clockSide(cam.position)]!.box, cam, res);
-        const cbox = css(cb);
-        const co = smooth(c.grad! + 0.5, c.grad! + 2.5, f.u);
-        const inFrame = cbox.x1 > 0 && cbox.x0 < innerWidth && cbox.y1 > 0 && cbox.y0 < innerHeight;
-        journey.pops.grad = {
-          ...cbox,
-          at: f.u - c.spin!,
-          share: MEM_DATES.step,
-          fade: f.reduced ? 1e-3 : MEM_DATES.fade,
-          out: f.reduced ? (co > 0 ? 1 : 0) : co,
-          on: f.active && !cb.behind && inFrame && f.u >= c.spin! && f.u < c.grad! + 2.5,
-        };
+        // The terms' line in the HUD (HudPlace.astro): from `spin` to graduation, gold with the tower.
+        const tIn = smooth(c.spin!, c.spin! + 3, f.u) * (1 - smooth(c.gradDone!, c.gradDone! + 5, f.u));
+        const tOn = f.active && tIn > 0;
+        if (tOn || st.terms) {
+          st.terms = tOn;
+          journey.emit('terms', tOn ? { at: f.u - c.spin!, step: MEM_DATES.step, alpha: f.reduced ? (tIn > 0 ? 1 : 0) : tIn, gold: f.reduced ? (gp > 0 ? 1 : 0) : G.warm } : null);
+        }
       }
 
       // ?debug: what the walk looks at (fitCheck: in frame, clear of the teaser), the eye's height, the life.
@@ -2330,7 +2318,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       you.dispose();
       for (const r of rigs) delete journey.stations[r.st.id];
       delete journey.pops.study;
-      delete journey.pops.grad;
+      if (st.terms) journey.emit('terms', null);
       figs.dispose();
       for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, beamGeo, bannerMesh.geometry, signMesh.geometry, libName.geometry]) x.dispose();
       for (const m of [mainMat, faceMat, glowMat, snowMat, pickMat, beamMat, bannerMat, signMat, libTextMat]) m.dispose();

@@ -5,9 +5,10 @@
  * once the reader has left the stop); Esc or the close button closes it; focus goes into the card and back to the
  * button. While a card is open, journey.card holds its box for the fog behind it.
  *
- * A station's sequence (journey.pops: the library's course box, the tower's dates) goes beside its box every frame
- * (right of it if there is room, else left, else under or over it), one entry at a time: each in its own share of
- * the scroll, fading in and out (the last stays until the sequence goes: `out`). Hidden while the station's card is open.
+ * A station's sequence (journey.pops: the library's course boxes) shows one entry at a time, each in its own share of
+ * the scroll, fading in and out (a neighbour's fades may overlap; the last stays until the sequence goes: `out`), each
+ * box at its own spot round the station (P.spots), moved out of what it must not cover (P.avoid: you, the laptop) by
+ * the least move that keeps it in the frame. Hidden while the station's card is open.
  */
 import { journey } from './state';
 
@@ -80,54 +81,59 @@ export function startStations() {
     }
   });
 
-  const seqs = [...root.querySelectorAll<HTMLElement>('[data-seq]')].map((el) => ({ id: el.dataset.seq!, box: el.dataset.kind === 'box', el, items: [...el.querySelectorAll<HTMLElement>('.seq-item')] }));
-  /** An entry's opacity: in over `fade` from its share's start, out over `fade` before its end (the last: with `out`). */
-  const alphaOf = (P: { at: number; share: number; fade: number; out: number }, k: number, n: number) => {
+  const seqs = [...root.querySelectorAll<HTMLElement>('[data-seq]')].map((el) => ({ id: el.dataset.seq!, el, items: [...el.querySelectorAll<HTMLElement>('.seq-item')] }));
+  /** An entry's opacity: in over `fade` from its share's start, out over `fade` by its end, each reaching `overlap`
+   * into the neighbours' shares (the last fades out only with `out`). */
+  const alphaOf = (P: { at: number; share: number; fade: number; overlap?: number; out: number }, k: number, n: number) => {
     const a = P.at - k * P.share;
-    const fin = Math.min(1, Math.max(0, a / P.fade));
-    const fout = k === n - 1 ? 1 : Math.min(1, Math.max(0, (P.share - a) / P.fade));
+    const ov = P.overlap ?? 0;
+    const fin = Math.min(1, Math.max(0, (a + ov) / P.fade));
+    const fout = k === n - 1 ? 1 : Math.min(1, Math.max(0, (P.share + ov - a) / P.fade));
     return fin * fout * (1 - P.out);
   };
   const layPops = () => {
-    for (const { id, box, el, items } of seqs) {
+    for (const { id, el, items } of seqs) {
       const P = journey.pops[id];
-      const on = !!P?.on && !journey.dialog && open?.id !== id && P.out < 1 && P.at >= 0;
+      const on = !!P?.on && !journey.dialog && open?.id !== id && P.out < 1;
       el.hidden = !on;
       if (!on || !P) continue;
       const n = items.length;
       const ph = phone();
-      const margin = ph ? 16 : Math.max(24, innerWidth * 0.04);
+      const margin = ph ? 12 : Math.max(24, innerWidth * 0.03);
       const top = 72;
       const bottom = innerHeight - (ph ? 72 : 64);
+      const A = P.avoid;
+      const pad = 14;
       items.forEach((it, k) => {
         const q = alphaOf(P, k, n);
         it.style.visibility = q <= 0 ? 'hidden' : '';
         it.style.opacity = `${q}`;
-        it.style.transform = box ? '' : `translateY(${(1 - q) * 4}px)`;
+        if (q <= 0) return;
+        // Round its spot (centred on it), then out of what it must not cover (you, the laptop) by the least move that
+        // keeps it in the frame; then kept in the frame.
+        const w = it.offsetWidth;
+        const h = it.offsetHeight;
+        const sp = P.spots?.[k] ?? { x: (P.x0 + P.x1) / 2, y: (P.y0 + P.y1) / 2 };
+        const clampX = (x: number) => Math.min(Math.max(margin, x), innerWidth - margin - w);
+        const clampY = (y: number) => Math.min(Math.max(top, y), bottom - h);
+        let x = clampX(sp.x - w / 2);
+        let y = clampY(sp.y - h / 2);
+        const hits = (bx: number, by: number) => (A ?? []).some((r) => bx < r.x1 + pad && bx + w > r.x0 - pad && by < r.y1 + pad && by + h > r.y0 - pad);
+        if (hits(x, y)) {
+          const inFrame = (m: { x: number; y: number }) => m.x >= margin && m.x + w <= innerWidth - margin && m.y >= top && m.y + h <= bottom;
+          const moves = (A ?? [])
+            .flatMap((r) => [
+              { x: r.x0 - pad - w, y },
+              { x: r.x1 + pad, y },
+              { x, y: r.y0 - pad - h },
+              { x, y: r.y1 + pad },
+            ])
+            .filter((m) => inFrame(m) && !hits(m.x, m.y))
+            .sort((m1, m2) => Math.hypot(m1.x - x, m1.y - y) - Math.hypot(m2.x - x, m2.y - y));
+          if (moves[0]) ({ x, y } = moves[0]);
+        }
+        it.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) + (1 - q) * 6}px)`;
       });
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
-      const cy = (P.y0 + P.y1) / 2;
-      const gap = box ? 28 : 16;
-      let x: number;
-      let y: number;
-      if (P.x1 + gap + w <= innerWidth - margin) {
-        // Beside it on the right, level with its middle.
-        x = P.x1 + gap;
-        y = cy - h / 2;
-      } else if (P.x0 - gap - w >= margin) {
-        x = P.x0 - gap - w;
-        y = cy - h / 2;
-      } else {
-        // No room beside it (phones): under it, or over it.
-        x = (P.x0 + P.x1) / 2 - w / 2;
-        y = P.y1 + gap + h <= bottom ? P.y1 + gap : P.y0 - gap - h;
-      }
-      x = Math.min(Math.max(margin, x), innerWidth - margin - w);
-      y = Math.min(Math.max(top, y), bottom - h);
-      el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-      // The box's frame: with the first entry, gone with the sequence.
-      if (box) el.style.opacity = `${Math.min(1, Math.max(0, P.at / P.fade)) * (1 - P.out)}`;
     }
   };
 

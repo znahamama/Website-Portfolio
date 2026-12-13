@@ -90,9 +90,14 @@ export interface PopBox {
   y1: number;
   /** vh since the first entry's cue (< 0 before it; Infinity: the last shown, reduced motion). */
   at: number;
-  /** Each entry's share (vh) and its fade in and out (vh); the last fades only with `out`. */
+  /** Each entry's share (vh), its fade in and out (vh), and how far its fades reach into the neighbours' shares (vh);
+   * the last fades out only with `out`. */
   share: number;
   fade: number;
+  overlap?: number;
+  /** Each entry's own spot (CSS px; its box is placed round it) and a box none of them may cover. */
+  spots?: { x: number; y: number }[];
+  avoid?: { x0: number; y0: number; x1: number; y1: number }[];
   /** How far the whole sequence has gone (0 shown .. 1 gone). */
   out: number;
   on: boolean;
