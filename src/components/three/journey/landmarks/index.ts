@@ -21,6 +21,8 @@ export const LANDMARKS: Record<Exclude<LandmarkId, 'cabot-tower'>, () => Promise
   memorial: () => import('./memorial').then((m) => inCity(m.createMemorial, 'campus')),
   // The night sky (a passing moment): the rise through the cloud into orbit, its own scene in Earth radii (orbit-pass.ts).
   'night-sky': () => import('./night-sky').then((m) => m.createNightSky),
+  // Cabot Tower (stop 6): the morning and TRANSMITTING over stop 0's tower.
+  transmit: () => import('./transmit').then((m) => m.createTransmit),
 };
 
 /**

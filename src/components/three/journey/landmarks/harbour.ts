@@ -195,7 +195,8 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
     toneMapped: false,
   });
   const radar = new Mesh(radarGeo, radarMat);
-  const endStart = ctx.timeline.entries.find((x) => x.entry.kind === 'end')?.start ?? Infinity;
+  // (Hidden from Cabot Tower's approach on: the descent at dawn.)
+  const endStart = ctx.timeline.entries.find((x) => x.entry.id === 'contact')?.start ?? Infinity;
   radar.position.set(SPLASH.x, 0.4, SPLASH.z);
   radar.frustumCulled = false;
   radar.renderOrder = 2;

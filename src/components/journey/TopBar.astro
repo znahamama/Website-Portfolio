@@ -1,6 +1,6 @@
 ---
 /**
- * The floating top bar (no band): name, [ Map ], [ List ], Résumé ↗, and the
+ * The floating top bar (no band): name, [ Map ], [ List ], Résumé ↗, [ Contact ], and the
  * TRANSMISSION readout (decorative). At the lab HUD's corner positions and type.
  * On /list/, [ Map ] links back to the journey and opens the map there.
  */
@@ -33,6 +33,10 @@ const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resu
       <span class="b">[</span>&nbsp;List&nbsp;<span class="b">]</span>
     </a>
     <a class="act" href={resume} rel="noopener">Résumé&nbsp;<span aria-hidden="true">↗</span></a>
+    {/* Cabot Tower's contact card (stop 6); on /list/, its own Contact section. */}
+    <a class="act" href={mode === 'home' ? '#contact' : '#contact-title'} data-follow={mode === 'home' ? '' : undefined}>
+      <span class="b">[</span>&nbsp;Contact&nbsp;<span class="b">]</span>
+    </a>
     {
       mode === 'home' && (
         <span class="mono transmission--bar" aria-hidden="true">

@@ -1,0 +1,105 @@
+---
+/**
+ * Cabot Tower's contact card (stop 6, route.ts TRANSMIT): in the station cards' style (the HUD's hairline frame and
+ * ticks), with the one backing on the site (nearly solid ink, no blur: journey.css), low at the right on desktop, a
+ * bottom sheet on phones. It comes in at the
+ * stop's `contact` cue and holds to the page's end, so a reader can't scroll past it by accident; it is a plain region
+ * of links (not a dialog), in the tab order while it shows and out of it otherwise. Everything comes from
+ * src/content/site.yaml: the line on what Ziad is looking for (`availability`), email, LinkedIn, GitHub and the résumé.
+ * The data credits (the temporary end's, until now) open under a [ Credits ] button; in full on /list/.
+ */
+import { getContent } from '../../lib/content';
+import { withBase } from '../../lib/url';
+import { chapterNumber, type Stop, type TimelineEntry } from '../../journey/route';
+import terrain from '../../../public/journey/terrain.json';
+
+interface Props {
+  entry: TimelineEntry;
+}
+const { entry } = Astro.props;
+const { site } = await getContent();
+const stop = entry.entry as Stop;
+const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
+const from = entry.cues.contact!;
+---
+
+<section class="station-card contact-card" id="contact-card" aria-labelledby="contact-card-title" data-contact-card data-from={from} hidden>
+  <span class="ticks" aria-hidden="true"></span>
+  <div class="station-body" data-lenis-prevent>
+    <p class="mono station-label">{chapterNumber(stop)} · Contact</p>
+    <h2 class="station-title contact-title" id="contact-card-title">{site.availability}</h2>
+    <ul class="contact-links">
+      <li>
+        <a class="act" href={`mailto:${site.socials.email}`}>
+          <span class="b">[</span>&nbsp;Email&nbsp;<span class="b">]</span>
+          <span class="contact-value">{site.socials.email}</span>
+        </a>
+      </li>
+      <li>
+        <a class="act" href={site.socials.linkedin} rel="noopener">LinkedIn&nbsp;<span aria-hidden="true">↗</span></a>
+      </li>
+      <li>
+        <a class="act" href={site.socials.github} rel="noopener">GitHub&nbsp;<span aria-hidden="true">↗</span></a>
+      </li>
+      <li>
+        <a class="act" href={resume} rel="noopener">Résumé&nbsp;<span aria-hidden="true">↗</span></a>
+      </li>
+    </ul>
+    <p class="contact-foot">
+      <button type="button" class="act end-credits-toggle" aria-expanded="false" aria-controls="end-credits">
+        <span class="b">[</span>&nbsp;Credits&nbsp;<span class="b">]</span>
+      </button>
+    </p>
+    <p class="mono credits end-credits" id="end-credits" hidden>
+      Terrain: <a href={terrain.source.dataset}>NRCan High Resolution Digital Elevation Model (HRDEM) Mosaic</a>,
+      CanElevation Series ({terrain.source.item}, DTM). {terrain.licence.attribution}{' '}
+      <a href={terrain.licence.url}>Licence</a>. Buildings, piers, quays and landmark positions ©{' '}
+      <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under the{' '}
+      <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. Coastlines and borders:{' '}
+      <a href="https://www.naturalearthdata.com/">Natural Earth</a> (public domain). City lights:{' '}
+      <a href="https://earthobservatory.nasa.gov/features/NightLights">NASA Black Marble 2016</a> (public domain), via NASA
+      GIBS. Satellites and launches: <a href="https://planet4589.org/space/gcat/">GCAT</a> (J. McDowell,
+      planet4589.org/space/gcat), <a href="https://creativecommons.org/licenses/by/4.0/">CC-BY 4.0</a>. Cabot Tower and Queen's Battery modelled from photographs; the ships are generic.
+    </p>
+  </div>
+</section>
+
+<script>
+  import { journey } from './state';
+
+  // In from the `contact` cue (fading over FADE vh), held to the page's end. While it shows: in the tab order. (No fog
+  // behind it, unlike the night's cards: in the morning the fog is pale, and thickened it read as a frosted panel; the
+  // card has its own backing.)
+  // Phones and portrait frames: a bottom sheet (stations.ts's rule).
+  const card = document.querySelector<HTMLElement>('[data-contact-card]');
+  const toggle = card?.querySelector<HTMLButtonElement>('.end-credits-toggle');
+  const credits = card?.querySelector<HTMLElement>('#end-credits');
+  if (card) {
+    const from = Number(card.dataset.from);
+    const FADE = 6;
+    const sheet = () => innerWidth <= 640 || innerWidth / innerHeight < 0.9;
+    let shown = false;
+    const update = () => {
+      const k = Math.min(1, Math.max(0, (journey.u - from) / FADE));
+      const on = k > 0;
+      if (on !== shown) {
+        shown = on;
+        card.hidden = !on;
+        if (!on && card.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      }
+      card.classList.toggle('station-card--sheet', sheet());
+      card.style.opacity = k.toFixed(3);
+    };
+    // (After scroll.ts has set journey.u for this scroll.)
+    const later = () => queueMicrotask(update);
+    window.addEventListener('scroll', later, { passive: true });
+    window.addEventListener('resize', later);
+    requestAnimationFrame(update);
+    toggle?.addEventListener('click', () => {
+      const open = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(open));
+      if (credits) credits.hidden = !open;
+      update();
+    });
+  }
+</script>

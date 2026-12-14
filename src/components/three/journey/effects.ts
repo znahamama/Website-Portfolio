@@ -28,12 +28,16 @@ export function createLights() {
     uFlashPos: { value: new Vector3() },
     uFlashColor: { value: new Color(0, 0, 0) },
     uFlashRange: { value: 12 },
+    // Cabot Tower's morning (sky-grade.ts): the low sun's warm light on the faces turned to it, the sky's cool fill on
+    // the others (premultiplied; black at night).
+    uDaySun: { value: new Color(0, 0, 0) },
+    uDaySky: { value: new Color(0, 0, 0) },
   };
 }
 export type Lights = ReturnType<typeof createLights>;
 
 const LIGHTS_DECL = /* glsl */ `
-uniform vec3 uPoolPos, uPoolColor, uFlashPos, uFlashColor;
+uniform vec3 uPoolPos, uPoolColor, uFlashPos, uFlashColor, uDaySun, uDaySky;
 uniform float uPoolRadius, uFlashRange;
 `;
 const LIGHTS_APPLY = /* glsl */ `
@@ -49,6 +53,10 @@ const LIGHTS_APPLY = /* glsl */ `
     float flash = (0.25 + 0.75 * max(dot(N, Lf / max(df, 0.001)), 0.0)) / (fq * fq);
     vec3 albedo = base * 1.6 + 0.06;
     col += (uPoolColor * pool + uFlashColor * flash) * albedo * max(solid, 0.35);
+    // The morning: warm where the sun reaches a face, cool sky light where it doesn't (more on faces turned up).
+    // (Wrapped: the low sun grazes the tops and the slopes turned its way; the faces turned from it stay in the cool.)
+    float sunL = clamp((dot(N, uLightDir) + 0.3) / 1.3, 0.0, 1.0);
+    col += (uDaySun * sunL + uDaySky * (0.45 + 0.55 * max(N.y, 0.0)) * (1.0 - sunL)) * base * solid;
   }
 `;
 

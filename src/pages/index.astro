@@ -15,7 +15,7 @@ import SkyPanel from '../components/journey/SkyPanel.astro';
 import RouteMap from '../components/journey/RouteMap.astro';
 import HudPlace from '../components/journey/HudPlace.astro';
 import ProgressDots from '../components/journey/ProgressDots.astro';
-import EndMarker from '../components/journey/EndMarker.astro';
+import ContactCard from '../components/journey/ContactCard.astro';
 import { experienceLine, experienceMarks, getContent } from '../lib/content';
 import { pacing, timeline } from '../journey/route';
 
@@ -24,7 +24,7 @@ const t = timeline();
 console.log(`[journey] pacing: ${pacing(t)}`);
 const tower = t.entries[0]!;
 const coord = `${tower.entry.place.lat.toFixed(4)}° N ${Math.abs(tower.entry.place.lon).toFixed(4)}° W`;
-const end = t.entries.at(-1)!;
+const contact = t.entries.find((te) => te.entry.id === 'contact')!;
 const projectStops = t.entries.flatMap((te) => {
   const e = te.entry;
   if (e.kind === 'end' || e.content.kind !== 'project') return [];
@@ -55,10 +55,10 @@ const memorial = experienceStops.find((x) => x.te.entry.id === 'memorial-univers
     <IntroBeats entry={tower} coord={coord} />
     {projectStops.map(({ te, project }) => <Teaser entry={te} project={project} />)}
     {experienceStops.map(({ te, line }) => <Teaser entry={te} line={line} />)}
-    <EndMarker entry={end} />
   </main>
 
   <StationCards entries={t.entries} />
+  <ContactCard entry={contact} />
   <SkyPanel />
   <ChapterPanel entries={t.entries} />
   <RouteMap timeline={t} />

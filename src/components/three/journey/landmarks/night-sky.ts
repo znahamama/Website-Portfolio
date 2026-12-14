@@ -39,6 +39,7 @@ import { JOURNEY_LAT0, NIGHT_SKY, ORIGIN, type OrbitKey } from '../../../../jour
 import { withBase } from '../../../../lib/url';
 import { journey } from '../../../journey/state';
 import { ORBIT } from '../orbit-pass';
+import { applyGrade, bindGrade, GRADE } from '../sky-grade';
 import type { Landmark, LandmarkContext, LandmarkFrame } from './types';
 import { cellIn, cellsAt, dateLabel, loadSky, monthLabel, yearShare, type SkyData } from './night-sky-data';
 
@@ -643,6 +644,10 @@ const CLOUD_FS = /* glsl */ `
   uniform vec3 uSunD;
   uniform vec3 uLight;
   uniform float uDawn;
+  // Cabot Tower's morning (sky-grade.ts GRADE.day): the deck breaks up into cells lit gold on their sunward sides, the far
+  // haze thins, and the gaps show the morning's sky (its zenith, uSkyInk) so the sun can clear the sea under it.
+  uniform float uDay;
+  uniform vec3 uSkyInk;
   // The world's depth (the descent under the deck, uUseDepth): a ray's clouds and haze stop at what it meets (Signal Hill
   // a kilometre off, not the deck's base eight kilometres on). uNearFar: the world camera's planes.
   uniform sampler2D uDepth;
@@ -683,8 +688,16 @@ const CLOUD_FS = /* glsl */ `
     vec3 dh = d - uCamUp * dot(d, uCamUp);
     vec3 sh = uSunD - uCamUp * dot(uSunD, uCamUp);
     float fa = max(dot(dh, sh) * inversesqrt(max(dot(dh, dh) * dot(sh, sh), 1e-12)), 0.0);
+    // (The same towards the world's own light: the morning's sun, whose bearing is not the dawn's.)
+    vec3 shL = uLight - uCamUp * dot(uLight, uCamUp);
+    float faL = max(dot(dh, shL) * inversesqrt(max(dot(dh, dh) * dot(shL, shL), 1e-12)), 0.0);
     white = mix(white, white * vec3(1.12, 0.96, 0.9) + vec3(0.03, 0.012, 0.004), uDawn);
     vec3 hazeC = mix(uHazeC, mix(vec3(0.16, 0.085, 0.07), vec3(0.34, 0.16, 0.08), pow(fa, 3.0)), uDawn * 0.85);
+    hazeC = mix(hazeC, mix(uSkyFog, uSkyHaze, 0.55 * pow(faL, 2.0)), uDay);
+    // (The morning: the deck opens round the sun, so it stands clear over the sea, and the cloud edges near it glow.)
+    float toSun = dot(d, uLight);
+    float sunGap = uDay * smoothstep(0.966, 0.995, toSun);
+    vec3 sunRim = vec3(1.0, 0.8, 0.55) * uDay * pow(max(toSun, 0.0), 40.0) * 0.9;
     float j = hash(gl_FragCoord.xy);
     // (What the ray meets, Earth radii along it: none without depth, or where nothing was drawn.)
     float tGeo = 1e9;
@@ -763,9 +776,11 @@ const CLOUD_FS = /* glsl */ `
           // Each cell domes up: thicker cores reach higher.
           float topH = 0.35 + 0.65 * smoothstep(0.42, 0.75, cov);
           float dist = length(xy);
-          float core = smoothstep(0.45, 0.62, cov);
+          float core = smoothstep(0.45 + 0.05 * uDay, 0.62 + 0.05 * uDay, cov);
           float dens = core * smoothstep(0.0, 0.12, hr) * smoothstep(topH, topH - 0.22, hr) * (1.0 - smoothstep(50.0, 120.0, dist));
-          float sigma = dens * 7.0 * uAmount;
+          // (The morning thins the deck overhead: the near cells clear, the far ones stay, as the dawn deck's rows.)
+          dens *= mix(1.0, smoothstep(10.0, 22.0, t * R_KM), smoothstep(0.0, 0.45, uDay));
+          float sigma = dens * 7.0 * uAmount * (1.0 - sunGap);
           float a = 1.0 - exp(-sigma * dt * R_KM);
           // Lit from below by the city (warm, near downtown), the tops cooler and lighter, the cores darker.
           float under = pow(1.0 - hr, 2.0);
@@ -776,6 +791,9 @@ const CLOUD_FS = /* glsl */ `
           vec3 top = mix(vec3(0.56, 0.24, 0.27), vec3(0.82, 0.5, 0.2), pow(fa, 2.0));
           c = mix(c, c * 0.45 + top * smoothstep(0.25, 1.0, hr) * (0.45 + 0.55 * pow(fa, 1.5)) + vec3(0.05, 0.035, 0.04), uDawn);
           c += vec3(0.16, 0.07, 0.04) * uDawn * under * pow(fa, 2.0) * smoothstep(2.0, 20.0, t * R_KM);
+          // (Undersides the sky's blue-grey, darker in the cores; the tops lit gold on their sunward flanks.)
+          vec3 dayC = mix(uSkyFog * mix(0.95, 0.6, core * (1.0 - hr)), vec3(1.0, 0.8, 0.55) * 1.1, smoothstep(0.35, 1.0, hr) * (0.2 + 0.8 * pow(faL, 1.5)));
+          c = mix(c, dayC, uDay) + sunRim;
           c = mix(c, white, uInside * 0.7);
           // Far off, into the haze.
           float hz = smoothstep(4.0, 26.0, t * R_KM);
@@ -785,7 +803,7 @@ const CLOUD_FS = /* glsl */ `
         }
         // (A ray still in the deck past 30 km: the haze closes it.)
         if (far > 0.0) {
-          float a = 0.85 * uAmount * far;
+          float a = 0.85 * uAmount * far * (1.0 - 0.8 * uDay);
           colAcc += T * a * mix(hazeC, white, uInside);
           T *= 1.0 - a;
         }
@@ -797,6 +815,7 @@ const CLOUD_FS = /* glsl */ `
     if (uUseDepth > 0.5 && uDawn > 0.0 && uAlt < uBase && dot(uCamUp, d) > 0.0 && tGeo > 1e8) {
       float up = dot(uCamUp, d);
       vec3 sky = mix(uSkyHaze, uSkyFog, smoothstep(0.0, 0.2, up));
+      sky = mix(sky, uSkyInk, smoothstep(0.1, 0.7, up) * uDay);
       float sn = max(dot(d, uLight), 0.0);
       sky += uSkyHaze * (0.22 * pow(sn, 5.0) + 0.18 * pow(sn, 48.0));
       float w = uDawn * smoothstep(0.1, 0.25, up);
@@ -1148,6 +1167,8 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
       uSunD: { value: sun },
       uLight: { value: new Vector3(0, 1, 0) },
       uDawn: { value: 0 },
+      uDay: { value: 0 },
+      uSkyInk: { value: tokens.ink.clone() },
       uDepth: { value: null as Texture | null },
       uUseDepth: { value: 0 },
       uNearFar: { value: new Vector2(0.5, 20000) },
@@ -1432,20 +1453,14 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
    * St. John's, 3° up: the warm glow on the horizon there), and the city's windows dim a little (ORBIT.dawn). Written only
    * when the weight changes; 0 puts the tokens back exactly.
    */
-  const light0 = ctx.shared.uLightDir.value.clone();
-  const DAWN = {
-    haze: new Color(0.42, 0.2, 0.13),
-    fog: new Color(0.06, 0.042, 0.045),
-    light: new Vector3(Math.sin(118 * D2R) * Math.cos(3 * D2R), Math.sin(3 * D2R), -Math.cos(118 * D2R) * Math.cos(3 * D2R)),
-  };
+  // (The colours and the light: sky-grade.ts, shared with Cabot Tower's morning.)
+  bindGrade(ctx.shared, tokens, ctx.stage, ctx.terrain.water, ctx.lights);
   const worldDawn = (k: number) => {
     if (k === st.dawn) return;
     st.dawn = k;
     ORBIT.dawn = k;
-    const sh = ctx.shared;
-    sh.uHaze.value.copy(tokens.haze).lerp(DAWN.haze, k * 0.7);
-    sh.uFog.value.copy(tokens.fog).lerp(DAWN.fog, k * 0.6);
-    sh.uLightDir.value.copy(light0).lerp(DAWN.light, k).normalize();
+    GRADE.dawn = k;
+    applyGrade();
   };
 
   /** Sets the shared ray uniforms of a fullscreen material from the camera basis. */
@@ -1730,6 +1745,8 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
       // (The world's sky colours and its sun as they stand this frame, in this frame's axes: the haze meets the sky.)
       (cloudMat.uniforms.uSkyHaze!.value as Color).copy(ctx.shared.uHaze.value);
       (cloudMat.uniforms.uSkyFog!.value as Color).copy(ctx.shared.uFog.value);
+      (cloudMat.uniforms.uSkyInk!.value as Color).copy(ctx.shared.uInk.value);
+      cloudMat.uniforms.uDay!.value = GRADE.day;
       const L = ctx.shared.uLightDir.value;
       (cloudMat.uniforms.uLight!.value as Vector3).copy(e).multiplyScalar(L.x).addScaledVector(nn, -L.z).addScaledVector(n, L.y).normalize();
       // (The horizon's haze: the world's view only, coming in as the camera leaves the light well. It measures a ray to

@@ -12,7 +12,7 @@
  * by scripts/build-satellites.mjs). Decorative: the same information is in the beats, the map, the teaser and the cards.
  */
 import { getContent, termDates } from '../../lib/content';
-import type { Timeline } from '../../journey/route';
+import { TRANSMIT, type Timeline } from '../../journey/route';
 // The night sky's finding: computed by scripts/build-satellites.mjs from GCAT, never typed here.
 import sky from '../../../public/journey/nightsky/sky.json';
 
@@ -28,9 +28,15 @@ const { experience } = await getContent();
 const termStation = timeline.entries.flatMap((t) => (t.entry.kind === 'stop' && t.entry.stations ? t.entry.stations : [])).find((s) => s.seq === 'terms');
 const termEntry = termStation && experience.find((x) => x.id === termStation.content)?.data;
 const terms = termEntry && termEntry.end ? termDates(String(termEntry.start), String(termEntry.end)) : [];
+// Cabot Tower's TRANSMITTING (stop 6): from its `transmit` cue to the page's end.
+const contact = timeline.entries.find((t) => t.entry.id === 'contact');
+const tx = contact?.cues.transmit;
+// (And its morning, from a third of the way in: the HUD's and the top bar's text take a soft shadow, journey.css .daylight.)
+const dayFrom = contact ? contact.start + TRANSMIT.day[0] + (TRANSMIT.day[1] - TRANSMIT.day[0]) / 3 : undefined;
 ---
 
-<div class="hud hud--bl mono" aria-hidden="true" data-places={JSON.stringify(places)}>
+<div class="hud hud--bl mono" aria-hidden="true" data-places={JSON.stringify(places)} data-tx-from={tx} data-day-from={dayFrom}>
+  <span class="tx" data-tx><span class="tx-dot">●</span> Transmitting</span>
   <span class="place"><span data-place-name>{first.name}</span><span class="coords" data-place-coord>{first.coord}</span><span class="alt" data-alt hidden></span><span class="year" data-year hidden></span></span>
   <span class="finding" data-finding>{sky.finding.text}</span>
   <span class="range" data-range>Range <span data-range-value>0.00</span> km</span>
@@ -56,6 +62,20 @@ const terms = termEntry && termEntry.end ? termDates(String(termEntry.start), St
 
 <script>
   import { journey } from './state';
+
+  // TRANSMITTING (Cabot Tower, stop 6; the opening's RECEIVING reversed): from the stop's `transmit` cue on, by scroll.
+  const hudBl = document.querySelector<HTMLElement>('[data-tx-from]');
+  if (hudBl) {
+    const from = Number(hudBl.dataset.txFrom);
+    const day = Number(hudBl.dataset.dayFrom);
+    const tx = () =>
+      queueMicrotask(() => {
+        hudBl.classList.toggle('tx-on', journey.u >= from);
+        document.documentElement.classList.toggle('daylight', journey.u >= day);
+      });
+    window.addEventListener('scroll', tx, { passive: true });
+    requestAnimationFrame(tx);
+  }
 
   const el = document.querySelector<HTMLElement>('[data-range]');
   const value = el?.querySelector<HTMLElement>('[data-range-value]');

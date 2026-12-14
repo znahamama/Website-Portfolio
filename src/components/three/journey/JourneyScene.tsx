@@ -42,6 +42,7 @@ import { createLights, nanSafe, withLights } from './effects';
 import { FogBank } from './fog-bank';
 import { FogBanks } from './fog-banks';
 import { LatePass, NanProbe } from './late-pass';
+import { regrade } from './sky-grade';
 import { ORBIT, OrbitPass } from './orbit-pass';
 import { coreBounds, gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
 import { createCabotTower } from './landmarks/cabot-tower';
@@ -424,6 +425,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
   useEffect(() => {
     journey.refreshTokens = () => {
       applyTokens(scene.shared, readTokens());
+      // (The dawn's and the morning's grade over them again: sky-grade.ts.)
+      regrade();
       invalidate();
     };
     journey.invalidate = invalidate;
@@ -648,6 +651,11 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       // camera's ground clearance, its glide after the splash and where the radar's centre lies.
       // ?debug: the sampled camera pose at journey position u (as traceShot samples it: the scroll's, every beat caught
       // up), for comparing the walk between versions.
+      // ?debug: the ground as drawn (metres over the sea) at x, z metres from an entry's anchor (default: the tower).
+      (journey as unknown as { __groundAt: (x: number, z: number, id?: string) => number }).__groundAt = (x, z, id = 'cabot-tower') => {
+        const a = scene.anchors.get(id)!;
+        return terrain.at(a.x + x, a.z + z);
+      };
       (journey as unknown as { __poseAt: (u: number) => number[] }).__poseAt = (u: number) => {
         const p = new Vector3();
         const q = new Vector3();

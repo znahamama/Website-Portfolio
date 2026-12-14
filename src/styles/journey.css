@@ -181,15 +181,51 @@ a { color: inherit; }
 .dialog-open .dots { opacity: 0; }
 .dialog-open .dots button { pointer-events: none; }
 
-/* The end: the note low under the tower, as high as it must be for its actions line (with [ Credits ]) to stay clear
-   of the bottom HUD's fade (it fades by the HUD rule like every block of a beat). */
-.beat--end { justify-content: flex-start; }
-.beat--end .beat-inner { margin-top: 50vh; }
-@media (max-width: 640px) { .beat--end .beat-inner { margin-top: 57vh; } }
-.end-credits { margin-top: 1rem; max-width: min(100ch, 100%); line-height: 1.5; }
-/* Open, the note rises to just under the top bar's fade line (its band, 20 px gap and 72 px ramp), so the credits end
-   clear of the bottom HUD's. */
-.beat--end .beat-inner.credits-open { margin-top: 152px; }
+/* Cabot Tower's contact card (stop 6, ContactCard.astro): a station card low at the right margin on desktop (over the
+   harbour's water, clear of the tower and the Battery), held to the page's end; a bottom sheet on phones (above the
+   HUD's foot, so TRANSMITTING stays in view). The page's most important element, so it is the one card with a backing
+   (asked for, 2026-12-14): the night's ink, nearly solid, no blur (a blurred or pale fill read as frosted fog). */
+.station-card.contact-card {
+  left: auto; right: clamp(1.25rem, 6vw, 6rem); top: auto; bottom: 4.25rem; width: min(28rem, 38vw); max-height: calc(100vh - 9rem);
+  background: color-mix(in srgb, var(--signal-ink) 86%, transparent); border-color: color-mix(in srgb, var(--signal-paper) 22%, transparent);
+  transition: opacity 200ms linear; animation: none;
+}
+.contact-card .station-body { padding: 1.5rem 1.75rem 1.5rem; }
+.contact-card .station-label { font-size: 0.8125rem; }
+.contact-title { margin-top: 0.6rem; font-size: clamp(1.75rem, 1.4vw + 1rem, 2.35rem); font-weight: 400; line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; color: var(--signal-paper); }
+.contact-links { margin: 1.1rem 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.15rem; }
+.contact-links .act { color: var(--signal-paper); font-size: 0.9375rem; min-height: 2.5rem; }
+.contact-links .contact-value { margin-left: 0.75rem; color: color-mix(in srgb, var(--signal-paper) 82%, transparent); text-transform: none; letter-spacing: 0.01em; font-size: 0.875rem; }
+.contact-foot { margin: 0.75rem 0 0; padding-top: 0.5rem; border-top: 1px solid var(--signal-line); }
+.contact-foot .act { color: var(--signal-muted); }
+.end-credits { margin-top: 0.5rem; max-width: 100%; line-height: 1.5; }
+.contact-card.station-card--sheet { inset: auto 0 3.9rem 0 !important; width: auto; max-height: 52vh; border-width: 1px 0; }
+.contact-card.station-card--sheet .station-body { padding: 1.1rem 1.25rem 1.1rem; }
+.contact-card.station-card--sheet .contact-title { font-size: 1.6rem; }
+/* The morning (HudPlace.astro sets .daylight): the top bar's and the HUD's text over a bright sky take the same soft
+   shadow on the letters, and the top bar's dim links the muted tone. */
+.daylight .topbar, .daylight .hud {
+  text-shadow: 0 0 8px color-mix(in srgb, var(--signal-ink) 85%, transparent), 0 0 18px color-mix(in srgb, var(--signal-ink) 55%, transparent);
+}
+/* The top bar in daylight (review 2026-12-14: it washed out over the gold sky): every word at full paper, a tight dark
+   shadow under the letters, and a soft shade fading down from the frame's top edge (no edge of its own: asked for as
+   the daylight exception to "no band behind the top bar"). */
+.daylight .topbar, .daylight .topbar .act, .daylight .topbar .b, .daylight .topbar .mono { color: var(--signal-paper); }
+.daylight .topbar {
+  text-shadow: 0 1px 1px color-mix(in srgb, var(--signal-ink) 95%, transparent), 0 0 4px color-mix(in srgb, var(--signal-ink) 85%, transparent), 0 0 14px color-mix(in srgb, var(--signal-ink) 60%, transparent);
+}
+.topbar::after {
+  content: ''; position: fixed; inset: 0 0 auto 0; height: 7.5rem; z-index: -1; pointer-events: none; opacity: 0;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--signal-ink) 46%, transparent), color-mix(in srgb, var(--signal-ink) 18%, transparent) 45%, transparent);
+  transition: opacity 600ms linear;
+}
+.daylight .topbar::after { opacity: 1; }
+/* TRANSMITTING (HudPlace.astro): before the place on desktop; in place of the TRANSMISSION readout on phones. */
+.tx { display: none; margin-right: 0.75rem; color: var(--signal-paper); }
+.tx-dot { color: var(--signal-accent); animation: tx-pulse 0.64s steps(1) infinite; }
+@keyframes tx-pulse { 50% { opacity: 0.25; } }
+.tx-on .tx { display: inline; }
+@media (prefers-reduced-motion: reduce) { .tx-dot { animation: none; } }
 .credits { max-width: 60ch; line-height: 1.6; text-transform: none; letter-spacing: 0.02em; font-size: 0.6875rem; }
 .credits a { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 
@@ -375,8 +411,12 @@ html:not(.scene-live) .station-card { background: var(--signal-fog); }
   .beat.teaser--top { padding-top: 5.25rem; }
   .headline { font-size: 3rem; }
   .topbar nav { gap: 1rem; }
+  /* (Five links in 390 px: the nav's brackets go and its gaps close up.) */
+  .topbar nav { gap: 0.8rem; }
+  .topbar nav .b { display: none; }
   .transmission--bar, .place { display: none; }
   .transmission--hud { display: inline; }
+  .tx-on .transmission--hud { display: none; }
   .range, .terms { position: absolute; left: 0; bottom: 1.65rem; margin-left: 0; white-space: nowrap; } /* one line above TRANSMISSION */
   .terms { bottom: 3.2rem; } /* above the chapter dots' row */
   .terms-track { width: 4.5rem; }

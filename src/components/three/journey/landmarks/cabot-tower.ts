@@ -9,6 +9,7 @@ import {
 } from '../../signal/materials';
 import { buildTower, TOWER_ROTATION_Y } from '../../signal/tower';
 import { nanSafe } from '../effects';
+import { GRADE } from '../sky-grade';
 import type { Landmark, LandmarkContext } from './types';
 
 /**
@@ -107,7 +108,8 @@ export function createCabotTower(ctx: LandmarkContext): TowerLandmark {
       points.uDraw!.value = land.uDraw!.value;
       points.uBuild!.value = land.uBuild!.value;
       points.uPixelRatio!.value = f.pixelRatio;
-      win.uniforms.uOn!.value = smooth(0.72, 1, phase);
+      // (Out in Cabot Tower's morning: sky-grade.ts.)
+      win.uniforms.uOn!.value = smooth(0.72, 1, phase) * (1 - GRADE.day);
       const strength = smooth(0.72, 0.77, q) * (1 - smooth(0.94, 0.99, q));
       if (strength === 0) s.emissionStart = -1;
       else if (s.emissionStart < 0) s.emissionStart = now;

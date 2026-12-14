@@ -149,7 +149,7 @@ export interface Place {
   source: string;
 }
 
-export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port' | 'jellybean-row' | 'george-street' | 'memorial' | 'night-sky';
+export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port' | 'jellybean-row' | 'george-street' | 'memorial' | 'night-sky' | 'transmit';
 
 interface EntryBase {
   id: string;
@@ -263,7 +263,7 @@ export function chapterNumber(e: Stop | Moment): string {
 /** `again`: shown again from that entry's start to the route's end (downtown under the night sky's descent at dawn, END),
  * and the entry loads the region's landmarks (JourneyScene loadAround), so the layer's state is the same there. */
 export const CITY_REGIONS: Record<string, { from: string; to?: string; after?: number; again?: string }> = {
-  downtown: { from: 'harbour', to: 'george-street', after: 90, again: 'end' },
+  downtown: { from: 'harbour', to: 'george-street', after: 90, again: 'contact' },
   campus: { from: 'memorial-university' },
 };
 
@@ -415,6 +415,46 @@ export const NIGHT_SKY = {
 const nightUp = (y: number): Vec3 => {
   const [x, z] = MEM_CAIR_AT.lean;
   return memRel(x, y, z);
+};
+
+/** Cabot Tower's approach's vh from the night sky's (its approach, the descent at dawn, starts where the pass ends). */
+const endAt = (nightVh: number) => nightVh - 40 - NIGHT_SKY.rise - NIGHT_SKY.pass;
+
+/**
+ * Cabot Tower (stop 6, contact; J4d step A): the morning, TRANSMITTING and the contact card (landmarks/transmit.ts,
+ * ContactCard.astro). Its approach is the night sky's descent at dawn (NIGHT_SKY.down, unchanged: the temporary end's),
+ * then `rise` vh up from the harbour over the Narrows, to the arrival from the harbour side: Signal Hill and the tower
+ * on its crest (upper third), its cliffs dropping into the Narrows, the open sea and the horizon beyond, the sun
+ * clearing it over the sea with its glitter path: the only daylight on the site, golden and low (sky-grade.ts: `day`
+ * the morning's weight, `sun` the sun's elevation; the morning sun's bearing MORNING_BEARING). From `transmit` (the arrival) rings pulse out from the mast's top and over the sea towards Cornwall,
+ * the opening's RECEIVING reversed, and the HUD reads TRANSMITTING; from `contact` the card holds to the page's end.
+ * Every vh here is from the approach's start (the dwell's own from its start: `contact`).
+ */
+export const TRANSMIT = {
+  rise: 70,
+  dwell: 200,
+  /** The dwell's vh where the contact card comes in (fully in 6 vh later). */
+  contact: 24,
+  /** The morning's weight: 0 at the first vh, 1 at the second. */
+  day: [NIGHT_SKY.descent + 2, NIGHT_SKY.descent + 62] as const,
+  /** The sun's elevation (deg) by vh: under the sea's horizon at the harbour, clearing it over the Narrows' mouth as the
+   * view comes round down the harbour, then held low (1–1.4° up, a low morning sun: just above the horizon in the arrival's frame, under the
+   * top bar). The light's own elevation never drops under the dawn's 3° (sky-grade.ts). */
+  sun: [
+    [NIGHT_SKY.descent, -3],
+    [NIGHT_SKY.descent + 50, -0.6],
+    [NIGHT_SKY.descent + 62, 0.6],
+    [NIGHT_SKY.descent + 70, 1.0],
+    [NIGHT_SKY.descent + 150, 1.2],
+    [NIGHT_SKY.descent + 270, 1.4],
+  ] as const,
+  /** The arcs' compass bearing (deg) and half-width: out through the Narrows' mouth (the wide shot) and over the open
+   * sea behind the tower (the push-in). */
+  out: 100,
+  half: 40,
+  /** The push in on the tower as TRANSMITTING begins (dwell vh): from the wide shot down the Narrows to the tower as the
+   * frame's hero (the opening's scale), the sun and its path on the sea behind it. */
+  push: [2, 26] as const,
 };
 
 // ── The route ────────────────────────────────────────────────────────────────
@@ -1983,52 +2023,67 @@ export const ROUTE: Entry[] = [
   {
     kind: 'stop',
     number: 6,
-    id: 'transmit',
+    id: 'contact',
     name: 'Cabot Tower',
     place: CABOT_TOWER,
     content: { kind: 'contact' },
-    status: 'in-progress',
+    status: 'built',
+    landmark: 'transmit',
+    // (The night sky's descent at dawn is this stop's approach, as it was the temporary end's; then the rise.)
+    approach: {
+      length: NIGHT_SKY.descent + TRANSMIT.rise,
+      shots: [
+        // (Unseen while the orbit scene is on: carried on towards the harbour, high, so the city's cells are built there.)
+        { at: 12, pos: [-3300, { sea: 2400 }, 900], target: [0, 0, 0], fov: 50, mobile: { fov: 54 } },
+        // `land`: in the deck (760–1380 m), facing the tower: the orbit's last key, converted.
+        { at: endAt(NIGHT_SKY.down.land), pos: [-2700, { sea: 1050 }, 1000], target: [0, 10, 0], fov: 50, mobile: { fov: 54 } },
+        { at: endAt(NIGHT_SKY.down.land) + 5, pos: [-2000, { sea: 600 }, 860], target: [0, 10, 0], fov: 42, mobile: { fov: 48 } },
+        { at: endAt(NIGHT_SKY.down.land) + 10, pos: [-1400, { sea: 160 }, 700], target: [-10, 0, 10], fov: 32, mobile: { fov: 38 } },
+        // Over the harbour at dawn: the lab's first frame (stop 0, pos [-1150, sea 40, 780]), a little nearer.
+        { at: NIGHT_SKY.descent, pos: [-1000, { sea: 55 }, 540], target: [-20, -15, 10], fov: 26, mobile: { fov: 32 } },
+        // The rise over the harbour into the view down the Narrows: Signal Hill and the tower on its crest on the left
+        // (upper third), its cliffs dropping into the Narrows, the open sea and the horizon beyond its mouth, the
+        // Battery's houses at the city's edge; the sun comes up over the sea (TRANSMIT.sun, sky-grade.ts MORNING_BEARING),
+        // the morning comes in (TRANSMIT.day). The distance to the tower only falls (1140 m at `rise` → 1042 at the
+        // arrival → 997 at the dwell's end). Phones look further down (the tower in their upper third, above the sheet).
+        { at: NIGHT_SKY.descent + 24, pos: [-960, { sea: 100 }, 570], target: [0, 10, 0], fov: 28, mobile: { fov: 36 } },
+        { at: NIGHT_SKY.descent + 48, pos: [-890, { sea: 165 }, 605], target: [400, { sea: 20 }, 220], fov: 32, mobile: { target: [400, { sea: -150 }, 120], fov: 42 } },
+        { at: NIGHT_SKY.descent + TRANSMIT.rise, pos: [-820, { sea: 220 }, 640], target: [563, { sea: -40 }, 53], fov: 31, mobile: { target: [436, { sea: -70 }, -85], fov: 30 } },
+      ],
+      fog: [
+        [endAt(NIGHT_SKY.down.land), 0.0002],
+        [NIGHT_SKY.descent, 0.00022],
+        [NIGHT_SKY.descent + TRANSMIT.rise, 0.00005],
+      ],
+      cues: {
+        land: endAt(NIGHT_SKY.down.land),
+        clear: endAt(NIGHT_SKY.down.clear),
+        rise: NIGHT_SKY.descent,
+        transmit: NIGHT_SKY.descent + TRANSMIT.rise,
+      },
+    },
+    dwell: {
+      length: TRANSMIT.dwell,
+      // The wide shot holds as TRANSMITTING begins, then pushes in (TRANSMIT.push) until the tower is the frame's hero,
+      // left of the middle on desktop (the card on the right, the sun and its path between), centred above the sheet on
+      // phones; then a slow drift on to the dwell's end.
+      shots: [
+        { at: TRANSMIT.push[0], pos: [-815, { sea: 219 }, 637], target: [568, { sea: -41 }, 50], fov: 31, mobile: { target: [441, { sea: -71 }, -88], fov: 30 } },
+        { at: TRANSMIT.push[1], pos: [-240, { sea: 175 }, 140], target: [678, { sea: 100 }, -214], fov: 17, mobile: { target: [643, { sea: -1 }, -329], fov: 28 } },
+        { at: TRANSMIT.dwell, pos: [-222, { sea: 174 }, 130], target: [696, { sea: 99 }, -224], fov: 17, mobile: { target: [661, { sea: -2 }, -339], fov: 28 } },
+      ],
+      fog: [[TRANSMIT.dwell, 0.00005]],
+      cues: { contact: TRANSMIT.contact },
+    },
+    land: TRANSMIT.contact + 8,
   },
 ];
 
-/** END's vh from the night sky's (its approach starts where the pass ends). */
-const endAt = (nightVh: number) => nightVh - 40 - NIGHT_SKY.rise - NIGHT_SKY.pass;
-
 /**
- * Temporary end (J4c, until Cabot Tower): the night sky's descent at dawn (NIGHT_SKY.down; landmarks/night-sky.ts keeps the
- * orbit scene on until `land`), then the city at dawn: out of the cloud deck over the harbour's west end, down over the
- * water to the lab's opening view of Cabot Tower (stop 0's first key, a little nearer), held. Its place is Signal Hill
- * (the HUD's coordinates once ALT has gone, below the cloud). Cabot Tower is next.
+ * The temporary end of the built route: none now. Cabot Tower (stop 6) closes it; step B (J4d) turns its end back into
+ * the opening frame.
  */
-export const END: End = {
-  kind: 'end',
-  id: 'end',
-  name: 'Signal Hill',
-  place: { ...CABOT_TOWER, source: 'OSM relation 7531386 (Cabot Tower, Signal Hill)' },
-  approach: {
-    length: NIGHT_SKY.descent,
-    shots: [
-      // (Unseen while the orbit scene is on: carried on towards the harbour, high, so the city's cells are built there.)
-      { at: 12, pos: [-3300, { sea: 2400 }, 900], target: [0, 0, 0], fov: 50, mobile: { fov: 54 } },
-      // `land`: in the deck (760–1380 m), facing the tower: the orbit's last key, converted.
-      { at: endAt(NIGHT_SKY.down.land), pos: [-2700, { sea: 1050 }, 1000], target: [0, 10, 0], fov: 50, mobile: { fov: 54 } },
-      { at: endAt(NIGHT_SKY.down.land) + 5, pos: [-2000, { sea: 600 }, 860], target: [0, 10, 0], fov: 42, mobile: { fov: 48 } },
-      { at: endAt(NIGHT_SKY.down.land) + 10, pos: [-1400, { sea: 160 }, 700], target: [-10, 0, 10], fov: 32, mobile: { fov: 38 } },
-      // Over the harbour: the lab's first frame (stop 0, pos [-1150, sea 40, 780]), a little nearer.
-      { at: NIGHT_SKY.descent, pos: [-1000, { sea: 55 }, 540], target: [-20, -15, 10], fov: 26, mobile: { fov: 32 } },
-    ],
-    fog: [
-      [endAt(NIGHT_SKY.down.land), 0.0002],
-      [NIGHT_SKY.descent, 0.00022],
-    ],
-    cues: { land: endAt(NIGHT_SKY.down.land), clear: endAt(NIGHT_SKY.down.clear) },
-  },
-  hold: {
-    length: 100,
-    shots: [{ at: 100, pos: [-990, { sea: 55 }, 535], target: [-20, -15, 10], fov: 26, mobile: { fov: 32 } }],
-    marks: { end: { at: 100, hold: 200 } },
-  },
-};
+export const END: End | null = null;
 
 // ── Timeline ─────────────────────────────────────────────────────────────────
 
