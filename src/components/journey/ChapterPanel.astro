@@ -121,12 +121,12 @@ const experienceChapters = entries.flatMap((te) => {
                 </a>
               )}
               {p.links.live && (
-                <a class="act" href={p.links.live} rel="noopener">
+                <a class="act" href={p.links.live} target="_blank" rel="noopener noreferrer">
                   Live demo&nbsp;<span aria-hidden="true">↗</span>
                 </a>
               )}
               {p.links.repo && (
-                <a class="act" href={p.links.repo} rel="noopener">
+                <a class="act" href={p.links.repo} target="_blank" rel="noopener noreferrer">
                   Code&nbsp;<span aria-hidden="true">↗</span>
                 </a>
               )}
@@ -173,7 +173,7 @@ const experienceChapters = entries.flatMap((te) => {
                 {x.highlight && <p class="text highlight">{x.highlight}</p>}
                 {x.link && (
                   <p class="chapter-links">
-                    <a class="act" href={x.link} rel="noopener">
+                    <a class="act" href={x.link} target="_blank" rel="noopener noreferrer">
                       Credential&nbsp;<span aria-hidden="true">↗</span>
                     </a>
                   </p>

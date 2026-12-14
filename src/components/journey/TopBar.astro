@@ -24,7 +24,7 @@ const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resu
           <span class="b">[</span>&nbsp;Map&nbsp;<span class="b">]</span>
         </button>
       ) : (
-        <a class="act" href={withBase('#map')}>
+        <a class="act" href={`${withBase('')}#map`}>
           <span class="b">[</span>&nbsp;Map&nbsp;<span class="b">]</span>
         </a>
       )
@@ -32,7 +32,7 @@ const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resu
     <a class="act" href={withBase('list/')} aria-current={mode === 'list' ? 'page' : undefined}>
       <span class="b">[</span>&nbsp;List&nbsp;<span class="b">]</span>
     </a>
-    <a class="act" href={resume} rel="noopener">Résumé&nbsp;<span aria-hidden="true">↗</span></a>
+    <a class="act" href={resume} target="_blank" rel="noopener noreferrer">Résumé&nbsp;<span aria-hidden="true">↗</span></a>
     {/* Cabot Tower's contact card (stop 6); on /list/, its own Contact section. */}
     <a class="act" href={mode === 'home' ? '#contact' : '#contact-title'} data-follow={mode === 'home' ? '' : undefined}>
       <span class="b">[</span>&nbsp;Contact&nbsp;<span class="b">]</span>

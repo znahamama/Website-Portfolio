@@ -8,6 +8,7 @@
 import { Font } from 'astro:assets';
 import '../styles/journey.css';
 import { withBase } from '../lib/url';
+import SocialMeta from '../components/meta/SocialMeta.astro';
 
 interface Props {
   title: string;
@@ -27,6 +28,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <link rel="canonical" href={canonical} />
     <meta name="theme-color" content="#08090b" />
     <link rel="icon" type="image/svg+xml" href={withBase('favicon.svg')} />
+    <SocialMeta />
     <Font cssVariable="--font-geist" preload={[{ weight: 300, style: 'normal', subset: 'latin' }]} />
     <Font cssVariable="--font-geist-mono" />
     <script is:inline>

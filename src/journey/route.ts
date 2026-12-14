@@ -2102,6 +2102,12 @@ export const ROUTE: Entry[] = [
     approach: {
       length: NIGHT_SKY.descent + TRANSMIT.rise,
       shots: [
+        // (Unseen while the orbit scene is on. A key just past the pass's end, still on the night sky's circle round its
+        // anchor (110.8 m) but 2.5 m round it towards here: it turns the spline's tangent at the pass's end along the
+        // circle, so the hidden world camera's distance to the night sky never grows over the pass (traceShot). Without it
+        // the next key pulled the pass out ~21 m and back. Nothing drawn changes: the path before the swap and from
+        // `land` on is the same.)
+        { at: 4, pos: [-3929.88, { sea: 2610 }, -291.98], target: [1536.13, { sea: 1563.48 }, 2297.01], fov: 50, mobile: { fov: 54 } },
         // (Unseen while the orbit scene is on: carried on towards the harbour, high, so the city's cells are built there.)
         { at: 12, pos: [-3300, { sea: 2400 }, 900], target: [0, 0, 0], fov: 50, mobile: { fov: 54 } },
         // `land`: in the deck (760–1380 m), facing the tower: the orbit's last key, converted.

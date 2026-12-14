@@ -62,17 +62,17 @@ import terrain from '../../public/journey/terrain.json';
                     </a>
                   )}
                   {p.links.live && (
-                    <a class="act" href={p.links.live} rel="noopener">
+                    <a class="act" href={p.links.live} target="_blank" rel="noopener noreferrer">
                       Live&nbsp;<span aria-hidden="true">↗</span>
                     </a>
                   )}
                   {p.links.demo && (
-                    <a class="act" href={p.links.demo} rel="noopener">
+                    <a class="act" href={p.links.demo} target="_blank" rel="noopener noreferrer">
                       Demo&nbsp;<span aria-hidden="true">↗</span>
                     </a>
                   )}
                   {p.links.repo && (
-                    <a class="act" href={p.links.repo} rel="noopener">
+                    <a class="act" href={p.links.repo} target="_blank" rel="noopener noreferrer">
                       Code&nbsp;<span aria-hidden="true">↗</span>
                     </a>
                   )}
@@ -119,7 +119,7 @@ import terrain from '../../public/journey/terrain.json';
               {e.highlight && <p class="highlight">{e.highlight}</p>}
               {e.link && (
                 <p class="links">
-                  <a class="act" href={e.link} rel="noopener">
+                  <a class="act" href={e.link} target="_blank" rel="noopener noreferrer">
                     Credential&nbsp;<span aria-hidden="true">↗</span>
                   </a>
                 </p>
@@ -152,9 +152,9 @@ import terrain from '../../public/journey/terrain.json';
       <h2 class="mono" id="contact-title">Contact</h2>
       <p class="links">
         <a class="act" href={`mailto:${site.socials.email}`}>{site.socials.email}</a>
-        <a class="act" href={site.socials.github} rel="noopener">GitHub&nbsp;<span aria-hidden="true">↗</span></a>
-        <a class="act" href={site.socials.linkedin} rel="noopener">LinkedIn&nbsp;<span aria-hidden="true">↗</span></a>
-        <a class="act" href={resume} rel="noopener">Résumé&nbsp;<span aria-hidden="true">↗</span></a>
+        <a class="act" href={site.socials.github} target="_blank" rel="noopener noreferrer">GitHub&nbsp;<span aria-hidden="true">↗</span></a>
+        <a class="act" href={site.socials.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn&nbsp;<span aria-hidden="true">↗</span></a>
+        <a class="act" href={resume} target="_blank" rel="noopener noreferrer">Résumé&nbsp;<span aria-hidden="true">↗</span></a>
       </p>
     </section>
 
@@ -163,13 +163,13 @@ import terrain from '../../public/journey/terrain.json';
         <span class="b">[</span>&nbsp;Back to the journey&nbsp;<span class="b">]</span>
       </a>
       <p class="credits">
-        Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under
-        the <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. Coastlines and borders:
-        <a href="https://www.naturalearthdata.com/">Natural Earth</a> (public domain). City lights:
-        <a href="https://earthobservatory.nasa.gov/features/NightLights">NASA Black Marble 2016</a> (public domain).
-        Satellites and launches: <a href="https://planet4589.org/space/gcat/">GCAT</a> (J. McDowell), CC-BY 4.0.
+        Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>, available under
+        the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL</a>. Coastlines and borders:
+        <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> (public domain). City lights:
+        <a href="https://earthobservatory.nasa.gov/features/NightLights" target="_blank" rel="noopener noreferrer">NASA Black Marble 2016</a> (public domain).
+        Satellites and launches: <a href="https://planet4589.org/space/gcat/" target="_blank" rel="noopener noreferrer">GCAT</a> (J. McDowell), CC-BY 4.0.
         Terrain: NRCan HRDEM.{' '}
-        {terrain.licence.attribution} <a href={terrain.licence.url}>Licence</a>.
+        {terrain.licence.attribution} <a href={terrain.licence.url} target="_blank" rel="noopener noreferrer">Licence</a>.
       </p>
     </footer>
   </main>

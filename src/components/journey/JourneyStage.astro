@@ -51,6 +51,7 @@ const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
   import { journey, motionForced, progressFromUrl, stopFromUrl, hashTarget } from './state';
   import { startScroll } from './scroll';
   import { startChapters } from './chapters';
+  import { startKeyboard } from './keyboard';
 
   const root = document.documentElement;
   const stage = document.querySelector<HTMLElement>('.stage')!;
@@ -65,7 +66,8 @@ const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
   } else {
     const smooth = root.classList.contains('js-motion');
     const chapters = startChapters();
-    startScroll(smooth, chapters.onEntry);
+    const scroller = startScroll(smooth, chapters.onEntry);
+    startKeyboard(scroller.lenis);
 
     // Where to start: ?stop=, ?p=, #hash (in that order).
     const startU = stopFromUrl() ?? (() => {

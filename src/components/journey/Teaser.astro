@@ -46,7 +46,7 @@ const href = p ? (p.tier === 'featured' ? withBase(projectPath(project!)) : (p.l
         </p>
       )
     }
-    <a class="act" href={href} data-open-chapter={stop.id} aria-haspopup="dialog" aria-controls="chapter">
+    <a class="act" href={href} {...(/^https?:/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {})} data-open-chapter={stop.id} aria-haspopup="dialog" aria-controls="chapter">
       <span class="b">[</span>&nbsp;Open ↵&nbsp;<span class="b">]</span>
     </a>
   </div>

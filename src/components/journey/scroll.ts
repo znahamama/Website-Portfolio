@@ -93,7 +93,28 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
     journey.laps++;
   };
 
+  /**
+   * Resize and rotation: the page's height is in vh, so a new viewport moves every journey position to a different
+   * pixel offset, and the browser keeps the old offset (a phone turned at Memorial landed at the opening). When the
+   * layout changes (the page's height or the width: not a phone's URL bar showing or hiding, which leaves both), the
+   * scroll goes back to the journey position it had, so the reader stays at the same stop, as far into it.
+   */
+  let lastU = journey.u;
+  let lastW = innerWidth;
+  let lastSH = root.scrollHeight;
+  const relayout = () => {
+    const sh = root.scrollHeight;
+    if (sh === lastSH && innerWidth === lastW) return;
+    lastSH = sh;
+    lastW = innerWidth;
+    lenis?.resize();
+    const top = toTop(lastU);
+    window.scrollTo({ top, behavior: 'instant' });
+    if (lenis) lenis.scrollTo(top, { immediate: true, force: true });
+  };
+
   const report = () => {
+    relayout();
     let raw = Math.max(0, (scrollY / max()) * span);
     const hold = !smooth || keyboard;
     journey.loopHold = !!lp && hold;
@@ -109,6 +130,7 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
     }
     const u = Math.min(total, raw);
     journey.u = u;
+    lastU = u;
     journey.progress = u / total;
     // (The bar empties over the loop's last stretch, from the opening's state coming back (route.ts LOOP open) to the
     // wrap, so it already reads as at vh 0; the number counts on.)

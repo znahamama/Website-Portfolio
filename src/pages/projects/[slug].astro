@@ -111,7 +111,7 @@ const description = `${p.title}: ${p.tagline}. ${p.summary}`.slice(0, 300);
                     <dt class="kicker text-muted">Links</dt>
                     <dd class="mt-1 flex flex-wrap gap-x-5 gap-y-1 font-semibold">
                       {linkList.map((l) => (
-                        <a class="link" href={l.href}>
+                        <a class="link" href={l.href} target="_blank" rel="noopener noreferrer">
                           {l.label} <span aria-hidden="true">↗</span>
                         </a>
                       ))}

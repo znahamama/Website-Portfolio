@@ -44,14 +44,17 @@ const stations = entries.flatMap((te) => {
             : [];
     const want = s.seq === 'courses' ? MEM_COURSES.n : s.seq === 'terms' ? MEM_DATES.n : s.seq === 'toasts' ? MEM_TOASTS.events.length : 0;
     if (seq.length !== want) throw new Error(`StationCards: station '${s.id}' has ${seq.length} ${s.seq} entries; route.ts is paced for ${want}`);
-    return { stop: e.id, station: s, item, seq, label: mark ? `${mark.date} · ${mark.label}` : item.data.title };
+    // (Where the keyboard's Tab finds it (keyboard.ts): on from its moment's first cue; scrolled to at its last.)
+    const lo = te.cues[s.cues.desktop[0]];
+    const at = te.cues[s.cues.desktop[1]];
+    return { stop: e.id, station: s, item, seq, lo, at, label: mark ? `${mark.date} · ${mark.label}` : item.data.title };
   });
 });
 ---
 
 <div class="stations" data-stations>
   {
-    stations.map(({ stop, station, item, seq, label }) => {
+    stations.map(({ stop, station, item, seq, lo, at, label }) => {
       const x = item.data;
       const id = `station-${station.id}`;
       return (
@@ -93,6 +96,8 @@ const stations = entries.flatMap((te) => {
             class="station-btn"
             data-station={station.id}
             data-stop={stop}
+            data-tab-lo={lo}
+            data-tab-at={at}
             aria-controls={id}
             aria-expanded="false"
             hidden
@@ -169,7 +174,7 @@ const stations = entries.flatMap((te) => {
               {x.highlight && <p class="text highlight">{x.highlight}</p>}
               {x.link && (
                 <p class="chapter-links">
-                  <a class="act" href={x.link} rel="noopener">
+                  <a class="act" href={x.link} target="_blank" rel="noopener noreferrer">
                     Credential&nbsp;<span aria-hidden="true">↗</span>
                   </a>
                 </p>
