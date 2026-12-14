@@ -8,8 +8,10 @@ import {
   DoubleSide,
   Group,
   MathUtils,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
+  PlaneGeometry,
   Points,
   ShaderMaterial,
   ShapeUtils,
@@ -20,7 +22,7 @@ import {
   Vector4,
   type PerspectiveCamera,
 } from 'three';
-import { MEM_CAIR, MEM_CAIR_AT, MEM_CLEAR, MEM_COURSES, MEM_DATES, MEM_DETOUR, MEM_DETOUR_LINE, MEM_DETOUR_WALK, MEM_DWELL_LENGTH, MEM_TOASTS, memUc, memWalkAt, MEM_EYE_LENGTH, MEMORIAL, memBaseVh, memEyeAt, memEyeSigma, memNearDetour, ROUTE, type Station } from '../../../../journey/route';
+import { MEM_CAIR, MEM_CAIR_AT, MEM_CAIR_SCREEN, MEM_UC_ROOF, memUcOf, MEM_CLEAR, MEM_COURSES, MEM_DATES, MEM_DETOUR, MEM_DETOUR_LINE, MEM_DETOUR_WALK, MEM_DWELL_LENGTH, MEM_TOASTS, memUc, memWalkAt, MEM_EYE_LENGTH, MEMORIAL, memBaseVh, memEyeAt, memEyeSigma, memNearDetour, ROUTE, type Station } from '../../../../journey/route';
 import { withBase } from '../../../../lib/url';
 import { journey } from '../../../journey/state';
 import { structureMaterial } from '../../signal/materials';
@@ -29,6 +31,7 @@ import type { SharedCity } from '../city/shared';
 import { nanSafe, SAFE_N, withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
 import { createFigures, STEP } from './figures';
+import { createHands } from './hands';
 import { projectBox, TagLayer } from './tags';
 import { createYou, DESK_Y, SEAT_Y } from './you';
 import type { Landmark, LandmarkContext } from './types';
@@ -119,12 +122,10 @@ const BADGE = { w: 0.86, glow: 1.5 } as const;
 /** The badge's centre down the banner (a share of its height from the top): under the date and the title's lines. */
 const BADGE_V = 0.71;
 /**
- * The CAIR station's room (stations 'cair'): the University Centre's lobby glass opens on a lit room behind it (the
- * front's frame, route.ts memUc: from t0 to t1 along it, `depth` in), the city's own building cut away there
- * (city.ts uCut). You at a laptop just inside (route.ts MEM_CAIR). Lines of code drift up from the screen (`code`: how
- * many, how high (m), a line's rise time (s)).
+ * The CAIR laptop's screen (a canvas texture, first person: stations 'cair'): its size (px; 16:10), and the type on
+ * it, desktop and phones (px: phones larger, fewer columns), redrawn at most this often while typing (s).
  */
-const CAIR_ROOM = { t0: 7.0, t1: 11.9, depth: 4.6, code: { n: [16, 10], rise: 0.85, period: 5.5 } } as const;
+const SCREEN = { w: 1280, h: 800, font: [28, 34], redraw: 1 / 14 } as const;
 
 /** The library's ground floor (m above the sea): between the north corner's ground and the east corner's. */
 const LIB_FLOOR = 62.6;
@@ -163,13 +164,16 @@ function turnTowards(a: Vector3, b: Vector3, w: number) {
 type Span = { start: number; dwellStart: number; end: number; cues: Record<string, number> };
 /**
  * How much snow is falling (0..1) along the stop: a few flakes as the approach leaves George Street, thickening to all
- * of it by the sign; after the CAIR moment it thins out as the view lifts to the sky (clear for the night
- * sky), gone by the end move's first key (route.ts END, 34 vh in).
+ * of it by the sign; none inside the University Centre's hall (CAIR); after the CAIR moment it thins out as the view
+ * lifts to the sky (clear for the night sky), gone 34 vh into the end move (route.ts END).
  */
 function snowAmount(u: number, e: Span) {
   const into = 0.04 * smooth(e.start, e.start + 12, u) + 0.96 * smooth(e.start + 12, e.dwellStart, u) ** 1.6;
-  // (After the CAIR moment: as the end move pulls back and lifts.)
-  return into * (1 - smooth(e.cues.cairDone ?? e.end, e.end + 34, u));
+  // (None indoors: from the University Centre's door until the end move has risen out of the light well; and after the
+  // CAIR moment it thins out for the night sky.)
+  const door = e.cues.cairDoor ?? Infinity;
+  const indoors = smooth(door - 1, door + 2, u) * (1 - smooth(e.end + 26, e.end + 34, u));
+  return into * (1 - indoors) * (1 - smooth(e.cues.cairDone ?? e.end, e.end + 34, u));
 }
 /**
  * Step 2's hook: the seasons while the clock spins (snow in the winter terms, none in the others). It multiplies
@@ -994,27 +998,29 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const p = o.clone().addScaledVector(fN, -0.6).addScaledVector(fDir, o === oi0 ? 0.8 : -0.8);
       geo.box(p.setY(0), fDir, fN, 0.5, 0.5, PY, y0, K.concrete, 0, 0.66, false);
     }
-    // The lobby's glass, lit, on the facade under the canopy; open on the CAIR room (CAIR_ROOM) between its frame's posts.
+    // The lobby's glass, lit, on the facade under the canopy; open at the door (MEM_CAIR.door: the walk goes in).
     const f0 = memUc(0, 0);
     const dT = door.clone().sub(wv(f0[0], PY, f0[1])).dot(fDir);
     const ucT = (t: number, o: number): V2 => {
       const [x, z] = W(memUc(t, o));
       return [x, z];
     };
-    geo.wall(ucT(dT - CAN.half + 0.8, 0.05), ucT(CAIR_ROOM.t0, 0.05), PY, y0 - 0.05, K.lobby, 0.8, 0.6, PY);
-    geo.wall(ucT(CAIR_ROOM.t1, 0.05), ucT(dT + CAN.half - 0.8, 0.05), PY, y0 - 0.05, K.lobby, 0.8, 0.6, PY);
+    geo.wall(ucT(dT - CAN.half + 0.8, 0.05), ucT(MEM_CAIR.door.t - MEM_CAIR.door.half, 0.05), PY, y0 - 0.05, K.lobby, 0.8, 0.6, PY);
+    geo.wall(ucT(MEM_CAIR.door.t + MEM_CAIR.door.half, 0.05), ucT(dT + CAN.half - 0.8, 0.05), PY, y0 - 0.05, K.lobby, 0.8, 0.6, PY);
     // The paving under the canopy, level with the deck: the plaza's outline (OSM) stops ~4.2 m short of the front, and
-    // the CAIR hold stands there (the ground below the deck showed through).
+    // the walk to the door crosses it (the ground below the deck showed through).
     const fc = door.clone().addScaledVector(fN, 2.3);
     let lo: number = PY;
     for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) lo = Math.min(lo, g(fc.x + fDir.x * a * (CAN.half + 1) + fN.x * b * 2.3, fc.z + fDir.z * a * (CAN.half + 1) + fN.z * b * 2.3));
     geo.box(fc.setY(0), fDir, fN, 2 * CAN.half + 2, 4.6, lo - 0.3, PY, K.paving, 0, 0.55);
   }
 
-  // ── The CAIR station: the room behind the opened lobby glass, the desk, you (you.ts) at a laptop. ──
+  // ── The CAIR station: the University Centre's entrance hall (a custom interior: the city's building cut away there,
+  // city.ts uCut/uCut2), its light well up through the roof (an open shaft: no glass, no frame across it), and the desk
+  // the walk sits down at (route.ts MEM_CAIR; the front's frame, memUc). ──
   const cair = (() => {
-    const R = CAIR_ROOM;
-    const Dp = R.depth;
+    const C = MEM_CAIR;
+    const H = C.hall;
     const U = (t: number, o: number, y: number) => {
       const [x, z] = memUc(t, o);
       return wv(x, y, z);
@@ -1025,73 +1031,143 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     };
     // Its floor: the plaza's level, or the ground under it where that stands higher (the terrain's grid would show).
     let F: number = PY;
-    for (let t = R.t0; t <= R.t1 + 1e-6; t += (R.t1 - R.t0) / 6)
-      for (let o = -Dp; o <= 1e-6; o += Dp / 6) {
+    for (let t = H.t0; t <= H.t1 + 1e-6; t += (H.t1 - H.t0) / 8)
+      for (let o = H.back; o <= 1e-6; o += -H.back / 8) {
         const q = U(t, o, 0);
         F = Math.max(F, g(q.x, q.z) + 0.04);
       }
-    const RT = PY + CAN.y - 0.05;
-    const Wd = R.t1 - R.t0;
-    // A pale stone floor, a lit ceiling (downlights), lit glass at the back (the lobby beyond), plain sides.
-    geo.quad(U(R.t0, 0, F), U(R.t1, 0, F), U(R.t1, -Dp, F), U(R.t0, -Dp, F), K.trim, [[0, 0], [Wd, 0], [Wd, Dp], [0, Dp]], 0, 0.5);
-    geo.quad(U(R.t0, 0, RT), U(R.t1, 0, RT), U(R.t1, -Dp, RT), U(R.t0, -Dp, RT), K.canopy, [[0, 0], [Wd, 0], [Wd, Dp], [0, Dp]], 0.7, 0.5);
-    geo.wall(u2(R.t0, -Dp), u2(R.t1, -Dp), F, RT, K.lobby, 0.45, 0.55, F);
-    geo.wall(u2(R.t0, 0), u2(R.t0, -Dp), F, RT, K.concrete, 0, 0.45);
-    geo.wall(u2(R.t1, 0), u2(R.t1, -Dp), F, RT, K.concrete, 0, 0.45);
-    // The opening's frame: its posts and the transom (at the glass's, 2.6 m).
-    for (const t of [R.t0, R.t1]) geo.box(U(t, 0.05, 0), fDir, fN, 0.08, 0.12, F, RT, K.metal, 0, 0.6);
-    geo.box(U((R.t0 + R.t1) / 2, 0.05, 0), fDir, fN, Wd, 0.1, PY + 2.6, PY + 2.66, K.metal, 0, 0.6);
-    // You: on a chair at a desk just inside, turned from the plaza towards the arriving eye (MEM_CAIR.yaw), so the hold
-    // sees you three-quarter on, the screen's light on your face.
-    const fz = fN.clone().multiplyScalar(Math.cos(MEM_CAIR.yaw)).addScaledVector(fDir, -Math.sin(MEM_CAIR.yaw));
-    const fx = new Vector3(fz.z, 0, -fz.x);
-    const O = wv(MEM_CAIR_AT.you[0], F, MEM_CAIR_AT.you[1]);
-    const L = (x: number, y: number, z: number) => O.clone().addScaledVector(fx, x).addScaledVector(fz, z).setY(F + y);
+    const top = F + H.h;
+    // The roof: the city's own box (city.ts: the middle of the ground under its footprint, + its height).
+    const roof = (() => {
+      const rec = data.buildings.find((r) => r[0] === MEMORIAL.osm.universityCentre);
+      if (!rec) return MEM_UC_ROOF;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = 3; i + 1 < rec.length; i += 2) {
+        const h = Math.max(0, g(rec[i]! / 10, rec[i + 1]! / 10));
+        lo = Math.min(lo, h);
+        hi = Math.max(hi, h);
+      }
+      return (lo + hi) / 2 + rec[1]! / 10;
+    })();
+    const [lt, lo] = memUcOf(MEM_CAIR_AT.lean);
+    const wh = C.well.half;
+    const L0 = [lt - wh, lt + wh] as const;
+    const O0 = [lo - wh, lo + wh] as const;
+    const Wd = H.t1 - H.t0;
+    const Dp = -H.back;
+    // The floor (pale stone); the ceiling (downlights) round the well's opening.
+    geo.quad(U(H.t0, 0, F), U(H.t1, 0, F), U(H.t1, H.back, F), U(H.t0, H.back, F), K.paving, [[0, 0], [Wd, 0], [Wd, Dp], [0, Dp]], 0, 0.5);
+    const ceil = (t0: number, t1: number, o0: number, o1: number) =>
+      geo.quad(U(t0, o1, top), U(t1, o1, top), U(t1, o0, top), U(t0, o0, top), K.canopy, [[t0, o1], [t1, o1], [t1, o0], [t0, o0]], 0.55, 0.5);
+    ceil(H.t0, H.t1, O0[1], 0);
+    ceil(H.t0, H.t1, H.back, O0[0]);
+    ceil(H.t0, L0[0], O0[0], O0[1]);
+    ceil(L0[1], H.t1, O0[0], O0[1]);
+    // The walls: plain plaster at the sides (the desk faces the far one, dim behind the screen), lit glass at the back
+    // (the building's lobby beyond).
+    geo.wall(u2(H.t0, 0), u2(H.t0, H.back), F, top, K.concrete, 0, 0.5, F);
+    geo.wall(u2(H.t1, 0), u2(H.t1, H.back), F, top, K.concrete, 0, 0.5, F);
+    geo.wall(u2(H.t0, H.back), u2(H.t1, H.back), F, top, K.concrete, 0, 0.5, F);
+    geo.wall(u2(H.t0 + 1.5, H.back + 0.02), u2(H.t1 - 1.5, H.back + 0.02), F + 0.2, F + 2.8, K.lobby, 0.18, 0.55, F);
+    // The front: under the canopy the lobby's glass (the UC block) with the door's opening; above the canopy a tall
+    // glazed front up to the ceiling; a band at the canopy's back and over the ceiling (where the city's wall resumes).
+    const yC = PY + CAN.y - 0.05;
+    const yT = PY + CAN.y + CAN.t;
+    geo.wall(u2(H.t0, 0.05), u2(H.t1, 0.05), yT, top, K.lobby, 0.22, 0.6, yT);
+    geo.box(U((H.t0 + H.t1) / 2, 0.0, 0), fDir, fN, Wd, 0.14, yC, yT + 0.02, K.concrete, 0, 0.55);
+    geo.box(U((H.t0 + H.t1) / 2, 0.0, 0), fDir, fN, Wd + 0.3, 0.2, top - 0.02, top + 0.6, K.concrete, 0, 0.55);
+    // The door: its frame (two posts and a header with a transom light over it; open).
+    const d0 = C.door.t - C.door.half;
+    const d1 = C.door.t + C.door.half;
+    for (const t of [d0, d1]) geo.box(U(t, 0.05, 0), fDir, fN, 0.1, 0.16, PY, yC, K.metal, 0, 0.6);
+    geo.box(U(C.door.t, 0.05, 0), fDir, fN, d1 - d0, 0.16, PY + 2.75, PY + 2.85, K.metal, 0, 0.6);
+    geo.wall(u2(d0, 0.05), u2(d1, 0.05), PY + 2.85, yC, K.lobby, 0.8, 0.6, PY);
+    // A threshold up to the hall's floor, where that stands above the plaza.
+    if (F > PY + 0.01) geo.box(U(C.door.t, -0.4, 0), fDir, fN, d1 - d0, 0.9, PY - 0.2, F, K.trim, 0, 0.5);
+    // The light well: four walls from the ceiling up through the roof, and a curb round its rim over the roof (outside
+    // the opening: nothing crosses it).
+    const yR = roof + C.well.curb;
+    const wellW = (a: [number, number], b: [number, number]) => geo.wall(u2(...a), u2(...b), top, yR, K.concrete, 0, 0.5, top);
+    wellW([L0[0], O0[0]], [L0[1], O0[0]]);
+    wellW([L0[1], O0[0]], [L0[1], O0[1]]);
+    wellW([L0[1], O0[1]], [L0[0], O0[1]]);
+    wellW([L0[0], O0[1]], [L0[0], O0[0]]);
+    const cb = 0.35;
+    geo.box(U(lt, O0[0] - cb / 2, 0), fDir, fN, 2 * (wh + cb), cb, roof - 0.3, yR, K.metal, 0, 0.55);
+    geo.box(U(lt, O0[1] + cb / 2, 0), fDir, fN, 2 * (wh + cb), cb, roof - 0.3, yR, K.metal, 0, 0.55);
+    geo.box(U(L0[0] - cb / 2, lo, 0), fDir, fN, cb, 2 * wh, roof - 0.3, yR, K.metal, 0, 0.55);
+    geo.box(U(L0[1] + cb / 2, lo, 0), fDir, fN, cb, 2 * wh, roof - 0.3, yR, K.metal, 0, 0.55);
+
+    // The desk set, in the seat's frame: S the seated eye's foot, fz its facing, fx to its right; y over the floor.
+    const S = wv(MEM_CAIR_AT.seat[0], F, MEM_CAIR_AT.seat[1]);
+    const fz = new Vector3(MEM_CAIR_AT.face[0], 0, MEM_CAIR_AT.face[1]).normalize();
+    const fx = new Vector3(-fz.z, 0, fz.x);
+    // (The set sits 8 cm nearer than its numbers: the screen MEM_CAIR_SCREEN.dist from the eye.)
+    const P3 = (x: number, y: number, z: number) => S.clone().addScaledVector(fx, x).addScaledVector(fz, z - 0.08).setY(F + y);
     const D = DESK_Y;
-    geo.box(L(0, 0, 0.75), fx, fz, 1.4, 0.7, F + D - 0.035, F + D, K.wood, 0, 0.6);
-    for (const [du, dv] of [[-0.66, -0.31], [0.66, -0.31], [-0.66, 0.31], [0.66, 0.31]] as const)
-      geo.box(L(du, 0, 0.75 + dv), fx, fz, 0.04, 0.04, F, F + D - 0.035, K.metal, 0, 0.6, false);
-    geo.box(L(0, 0, -0.02), fx, fz, 0.5, 0.5, F, F + 0.03, K.metal, 0, 0.55);
-    geo.box(L(0, 0, -0.02), fx, fz, 0.05, 0.05, F + 0.03, F + SEAT_Y - 0.05, K.metal, 0, 0.55, false);
-    geo.box(L(0, 0, -0.02), fx, fz, 0.46, 0.44, F + SEAT_Y - 0.05, F + SEAT_Y, K.metal, 0, 0.55);
-    geo.box(L(0, 0, -0.25), fx, fz, 0.44, 0.05, F + SEAT_Y + 0.1, F + SEAT_Y + 0.55, K.metal, 0, 0.55);
-    // The laptop (its screen always on: w 1), a cup beside it.
-    geo.box(L(0, 0, 0.64), fx, fz, 0.34, 0.24, F + D, F + D + 0.018, K.metal, 0, 0.6);
+    // A long table (wood), its legs; the laptop (its base, the keys, the lid's back); a notebook; a mug.
+    geo.box(P3(0, 0, 0.54), fx, fz, 1.6, 0.76, F + D - 0.035, F + D, K.wood, 0, 0.6);
+    for (const [du, dv] of [[-0.75, -0.33], [0.75, -0.33], [-0.75, 0.33], [0.75, 0.33]] as const)
+      geo.box(P3(du, 0, 0.54 + dv), fx, fz, 0.04, 0.04, F, F + D - 0.035, K.metal, 0, 0.6, false);
+    const hingeZ = 0.452;
+    geo.box(P3(0, 0, hingeZ - 0.12), fx, fz, 0.35, 0.24, F + D, F + D + 0.016, K.metal, 0, 0.6);
+    geo.quad(P3(-0.15, D + 0.0165, hingeZ - 0.15), P3(0.15, D + 0.0165, hingeZ - 0.15), P3(0.15, D + 0.0165, hingeZ - 0.025), P3(-0.15, D + 0.0165, hingeZ - 0.025), K.band, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.3);
+    const tilt = 0.26;
+    const lidH = 0.222;
+    const lid = (z: number, y: number) => [z + y * Math.sin(tilt), D + 0.016 + y * Math.cos(tilt)] as const;
     {
-      const z0 = 0.76;
-      const z1 = 0.82;
-      const y0 = D + 0.018;
-      const y1 = D + 0.24;
-      geo.quad(L(-0.17, y0, z0), L(0.17, y0, z0), L(0.17, y1, z1), L(-0.17, y1, z1), K.screen, [[0, 0], [0.34, 0], [0.34, 0.22], [0, 0.22]], 1, 0.6);
-      geo.quad(L(-0.17, y0, z0 + 0.008), L(0.17, y0, z0 + 0.008), L(0.17, y1, z1 + 0.008), L(-0.17, y1, z1 + 0.008), K.metal, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.6);
+      const [z0, y0] = lid(hingeZ + 0.006, 0);
+      const [z1, y1] = lid(hingeZ + 0.006, lidH);
+      geo.quad(P3(-0.175, y0, z0), P3(0.175, y0, z0), P3(0.175, y1, z1), P3(-0.175, y1, z1), K.metal, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.6);
     }
-    geo.box(L(0.42, 0, 0.62), fx, fz, 0.08, 0.08, F + D, F + D + 0.1, K.paper, 0, 0.6);
+    geo.box(P3(-0.46, 0, 0.36), fx, fz, 0.2, 0.26, F + D, F + D + 0.012, K.paper, 0, 0.6);
+    const mug = P3(0.4, D, 0.56);
+    geo.box(mug.clone(), fx, fz, 0.075, 0.075, F + D, F + D + 0.095, K.book, 0, 0.6);
+    geo.box(mug.clone().addScaledVector(fx, 0.05), fx, fz, 0.025, 0.02, F + D + 0.025, F + D + 0.08, K.book, 0, 0.6);
+    // The screen: a plane in the lid, its bezel inside (memorial.ts draws a canvas on it). Its middle sits where route.ts
+    // MEM_CAIR_SCREEN puts it (so the route's keys and the rig agree).
+    const [sz, sy] = lid(hingeZ, lidH / 2);
+    const screenC = P3(0, sy, sz);
+    const sUp = new Vector3(0, Math.cos(tilt), 0).addScaledVector(fz, Math.sin(tilt));
+    const sN = new Vector3().crossVectors(fx, sUp).normalize().negate();
+    const SW = 0.33;
+    const SH = 0.206;
+    const corner = (x: number, y: number) => screenC.clone().addScaledVector(fx, x * SW / 2).addScaledVector(sUp, y * SH / 2);
     return {
-      O,
-      yaw: Math.atan2(fz.x, fz.z),
-      floor: F,
-      /** The laptop screen's middle, and its top edge (where the lines of code leave it). */
-      screen: L(0, D + 0.13, 0.79),
-      screenTop: L(0, D + 0.25, 0.82),
-      /** The room's light (above you, in front): your warm rim. */
-      light: L(0.3, 2.4, 0.9),
-      room: U((R.t0 + R.t1) / 2, -Dp / 2, F + 2.2),
-      /** The gaze at the hold: on you. */
-      aim: O.clone().setY(F + 1.0),
-      /** The station's box: you, the chair and the desk set. */
-      box: [-0.7, 0.7].flatMap((x) => [-0.35, 1.0].flatMap((z) => [0, 1.45].map((y) => L(x, y, z)))),
-      /** What the toasts never cover: you (head to seat) and the laptop. */
-      keep: [
-        ...[-0.32, 0.32].flatMap((x) => [-0.3, 0.35].flatMap((z) => [SEAT_Y - 0.1, 1.42].map((y) => L(x, y, z)))),
-        ...[-0.18, 0.18].flatMap((x) => [0.62, 0.84].flatMap((z) => [D, D + 0.25].map((y) => L(x, y, z)))),
-      ],
-      /** The toasts' spots, one per event in turn (route.ts MEM_TOASTS): over your left shoulder, by the laptop, beside
-       * you on the left, over your right shoulder. */
-      spots: [L(-0.6, 1.8, -0.1), L(0.8, D + 0.4, 0.85), L(-0.95, 1.05, 0.1), L(0.6, 1.95, 0.2)],
-      /** The city cut (city.ts uCut): the opening's span, the room's depth and a little past the glass, plaza to ceiling. */
-      cut: { c: U((R.t0 + R.t1) / 2, -Dp / 2 + 0.25, PY + 2.14), h: new Vector3(Wd / 2 - 0.02, Dp / 2 + 0.5, 2.24) },
+      F,
+      top,
+      roof,
+      S,
+      fx,
+      fz,
+      /** The seated eye; the screen's middle, its axes, size and its four corners (the station's box); its normal. */
+      eye: S.clone().setY(F + C.eyeSeat),
+      screenC,
+      sUp,
+      sN,
+      SW,
+      SH,
+      box: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)],
+      /** Where the label stands: off the screen's top-left corner, clear of it. */
+      tag: [corner(-1.12, 1.25), corner(-0.7, 1.25), corner(-0.7, 1.12), corner(-1.12, 1.12)],
+      /** The keyboard's middle (the hands' frame) and the mug's top (its steam). */
+      keys: P3(0, D + 0.016, hingeZ - 0.09),
+      mug: mug.clone().setY(F + D + 0.1),
+      /** The hall's light (pools), and the desk's. */
+      room: U((H.t0 + H.t1) / 2, H.back / 2, F + 3),
+      desk: P3(0, 2.2, 0.6),
+      /** The near-plane check: what stands closest (the desk's front edge and the keys). */
+      near: [P3(0, D, 0.16), P3(0, D, hingeZ - 0.09)],
+      /** The city cuts (city.ts): the hall (and a little past its walls), and the light well up through the roof. */
+      cutA: { c: U((H.t0 + H.t1) / 2, (H.back + 0.35) / 2, (F - 3 + top + 0.3) / 2), h: new Vector3(Wd / 2 + 0.05, (0.35 - H.back) / 2 + 0.05, (top + 0.3 - (F - 3)) / 2) },
+      cutB: { c: U(lt, lo, (top - 0.3 + roof + 2) / 2), h: new Vector3(wh + 0.1, wh + 0.1, (roof + 2 - (top - 0.3)) / 2) },
     };
   })();
+
+  // (The route's keys aim at the screen where route.ts MEM_CAIR_SCREEN puts it: the two must agree.)
+  if (Math.abs(cair.screenC.clone().sub(cair.eye).setY(0).length() - MEM_CAIR_SCREEN.dist) > 0.02 || Math.abs(cair.eye.y - cair.screenC.y - MEM_CAIR_SCREEN.drop) > 0.02)
+    console.warn('memorial: the CAIR screen is not where route.ts MEM_CAIR_SCREEN says');
 
   // ── Plaza furniture: picnic tables (OSM benches), planters, bike stands, lamp posts. ──
   const tables = MEMORIAL.benches.map((p) => wv(p[0], PY, p[1]));
@@ -1577,9 +1653,9 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   pools.push([door.clone().addScaledVector(fN, 6).setY(PY + 0.5), 5]);
   pools.push([signC.clone().addScaledVector(sN, 1.4).setY(signC.y + 1.6), 3.2]);
   pools.push([P(La + 3, tName, G0 + 1.5), 6]);
-  // The study room's ceiling light (its shelves and floor in their colours); the CAIR room's.
+  // The study room's ceiling light (its shelves and floor in their colours); the CAIR hall's, and its desk's.
   pools.push([study.room, 3.2]);
-  pools.push([cair.room, 3.6]);
+  pools.push([cair.room, 4.5], [cair.desk, 1.6]);
   const poolU = mainMat.uniforms.uPool!.value as Vector4[];
   pools.slice(0, POOLS).forEach(([p, r], i) => poolU[i]!.set(p.x, p.y, p.z, r));
   mainMat.uniforms.uPoolN!.value = Math.min(POOLS, pools.length);
@@ -1873,83 +1949,278 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     root.add(m);
   }
 
-  // ── The CAIR station: you (you.ts, the same figure) at the lobby's laptop; lines of code drifting up from its screen
-  // (soft amber, camera-facing bars like lines of code with their indents; late layer, additive). ──
-  const youCair = createYou(shared, warm);
-  youCair.root.position.copy(cair.O);
-  youCair.root.rotation.y = cair.yaw;
-  root.add(youCair.root);
-  const NC = CAIR_ROOM.code.n[phone ? 1 : 0];
-  const codeGeo = new BufferGeometry();
+  // ── The CAIR station, first person: the laptop's screen (a canvas texture: an editor typing, a terminal's counters,
+  // notifications sliding in at its top-right), your hands at the keys (hands.ts), a mug's steam (late layer). ──
+  const cairStats = (JSON.parse(document.querySelector<HTMLElement>('.stage')?.dataset.memorial ?? '[]') as { id: string; stats?: { prsMerged?: number; testsFrom?: number; testsTo?: number } }[]).find((m) => m.id === 'cair-memorial')?.stats ?? {};
+  const STAT = { prs: cairStats.prsMerged ?? 0, from: cairStats.testsFrom ?? 0, to: cairStats.testsTo ?? 0 };
+  // Illustrative code only: a generic Django task list (a model, a serializer, a view set, a test), not from CAIR or any
+  // real project; its first line says so on the screen too.
+  const CODE = `# Illustrative code: not from any real project.
+from django.db import models
+from rest_framework import serializers, viewsets
+
+
+class Task(models.Model):
+    title = models.CharField(max_length=200)
+    done = models.BooleanField(default=False)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created"]
+
+
+class TaskSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Task
+        fields = ["id", "title", "done", "created"]
+
+
+class TaskViewSet(viewsets.ModelViewSet):
+    queryset = Task.objects.all()
+    serializer_class = TaskSerializer
+
+
+def test_create_task(client):
+    response = client.post("/tasks/", {"title": "Write tests"})
+    assert response.status_code == 201
+    assert Task.objects.count() == 1
+`;
+  const accentCss = () => getComputedStyle(document.documentElement).getPropertyValue('--signal-accent').trim() || '#ffb454';
+  const screenCv = document.createElement('canvas');
+  screenCv.width = SCREEN.w;
+  screenCv.height = SCREEN.h;
+  const sc2 = screenCv.getContext('2d')!;
+  const screenTex = new CanvasTexture(screenCv);
+  screenTex.colorSpace = SRGBColorSpace;
+  screenTex.anisotropy = 8;
+  const KW = /\b(from|import|class|def|assert|return|True|False|None)\b/g;
+  /** Draws the screen: `chars` of the code typed, the counters, the notifications (alpha and slide, 0..1 each). */
+  const drawScreen = (o: { chars: number; caret: boolean; tests: number; prs: number; notes: { a: number; k: number }[]; phone: boolean; top: boolean }) => {
+    const c = sc2;
+    const Wc = SCREEN.w;
+    const Hc = SCREEN.h;
+    const acc = accentCss();
+    const fs = SCREEN.font[o.phone ? 1 : 0];
+    const lh = Math.round(fs * 1.36);
+    const mono = `${fs}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
+    c.fillStyle = '#0b0e13';
+    c.fillRect(0, 0, Wc, Hc);
+    // The title bar.
+    c.fillStyle = '#151a22';
+    c.fillRect(0, 0, Wc, 46);
+    ['#ff5f57', '#febc2e', '#28c840'].forEach((col, i) => {
+      c.fillStyle = col;
+      c.globalAlpha = 0.7;
+      c.beginPath();
+      c.arc(26 + i * 24, 23, 7, 0, Math.PI * 2);
+      c.fill();
+    });
+    c.globalAlpha = 1;
+    c.fillStyle = '#8b949e';
+    c.font = `${Math.round(fs * 0.8)}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
+    c.textBaseline = 'middle';
+    c.fillText('tasks.py', 110, 24);
+    // The editor (phones: the top, full width; desktop: the left) and the terminal.
+    const ed = o.phone ? { x: 0, y: 46, w: Wc, h: 430 } : { x: 0, y: 46, w: 850, h: Hc - 46 };
+    const tm = o.phone ? { x: 0, y: 480, w: Wc, h: Hc - 480 } : { x: 856, y: 46, w: Wc - 856, h: Hc - 46 };
+    const text = CODE.slice(0, o.chars);
+    const lines = text.split('\n');
+    const rows = Math.floor((ed.h - 16) / lh);
+    const first = o.top ? 0 : Math.max(0, lines.length - rows + 1);
+    c.font = mono;
+    c.textBaseline = 'alphabetic';
+    const gut = Math.round(fs * 2.4);
+    for (let r = 0; r < rows && first + r < lines.length; r++) {
+      const ln = lines[first + r]!;
+      const y = ed.y + 12 + (r + 1) * lh - Math.round(lh * 0.25);
+      c.fillStyle = '#3d444d';
+      c.fillText(String(first + r + 1).padStart(2, ' '), ed.x + 10, y);
+      let x = ed.x + gut + 12;
+      const draw = (s: string, col: string) => {
+        c.fillStyle = col;
+        c.fillText(s, x, y);
+        x += c.measureText(s).width;
+      };
+      if (ln.trimStart().startsWith('#')) draw(ln, '#6e7681');
+      else {
+        // Strings, keywords, the rest.
+        const parts = ln.split(/("[^"]*"?)/);
+        for (const p of parts) {
+          if (p.startsWith('"')) draw(p, '#a5d6a7');
+          else {
+            let last = 0;
+            for (const m of p.matchAll(KW)) {
+              draw(p.slice(last, m.index), '#c9d1d9');
+              draw(m[0], acc);
+              last = m.index! + m[0].length;
+            }
+            draw(p.slice(last), '#c9d1d9');
+          }
+        }
+      }
+      if (o.caret && first + r === lines.length - 1) {
+        c.fillStyle = acc;
+        c.fillRect(x + 2, y - fs * 0.8, Math.max(2, fs * 0.12), fs);
+      }
+    }
+    // The terminal: the test run and the merged pull requests, counting.
+    c.fillStyle = '#080a0e';
+    c.fillRect(tm.x, tm.y, tm.w, tm.h);
+    c.fillStyle = '#1f2630';
+    c.fillRect(tm.x, tm.y, o.phone ? tm.w : 2, o.phone ? 2 : tm.h);
+    const tx = tm.x + 24;
+    let ty = tm.y + lh + 10;
+    c.font = mono;
+    c.fillStyle = '#8b949e';
+    c.fillText('$ pytest -q', tx, ty);
+    const big = `600 ${Math.round(fs * 2.1)}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
+    const fmt = (n: number) => n.toLocaleString('en-US');
+    const block = (x: number, y: number, n: string, label: string) => {
+      c.font = big;
+      c.fillStyle = acc;
+      c.fillText(n, x, y);
+      c.font = mono;
+      c.fillStyle = '#c9d1d9';
+      c.fillText(label, x, y + lh);
+    };
+    if (o.phone) {
+      ty += Math.round(fs * 2.4);
+      block(tx, ty, fmt(o.tests), 'tests passed');
+      block(tx + Wc / 2, ty, fmt(o.prs), 'PRs merged');
+      c.fillStyle = '#8b949e';
+      c.fillText('$ gh pr list --state merged', tx + Wc / 2, tm.y + lh + 10);
+    } else {
+      // A row of passing dots (filling as the count climbs).
+      const span = STAT.to - STAT.from || 1;
+      const dots = Math.round(28 * (o.tests - STAT.from) / span);
+      c.fillStyle = acc;
+      c.fillText('.'.repeat(Math.max(0, dots)), tx, ty + lh);
+      ty += lh + Math.round(fs * 2.6);
+      block(tx, ty, fmt(o.tests), 'tests passed');
+      ty += lh + Math.round(fs * 2.0);
+      c.fillStyle = '#8b949e';
+      c.fillText('$ gh pr list --state merged', tx, ty);
+      ty += Math.round(fs * 2.6);
+      block(tx, ty, fmt(o.prs), 'PRs merged');
+    }
+    // Notifications at the top-right, newest on top, sliding in from the right.
+    const nw = o.phone ? 560 : 430;
+    const nh = o.phone ? 112 : 92;
+    o.notes.forEach((n, j) => {
+      if (n.a <= 0) return;
+      const x = Wc - nw - 18 + (1 - n.a) * (nw * 0.6);
+      const y = 60 + j * (nh + 12);
+      c.globalAlpha = Math.min(1, n.a * 1.4);
+      c.fillStyle = '#1b222c';
+      c.strokeStyle = '#3a4350';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.roundRect(x, y, nw, nh, 12);
+      c.fill();
+      c.stroke();
+      c.fillStyle = acc;
+      c.font = `600 ${Math.round(fs * 1.1)}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
+      c.fillText('✓', x + 18, y + nh * 0.6);
+      c.fillStyle = '#e6edf3';
+      c.font = `500 ${Math.round(fs * 0.92)}px system-ui, -apple-system, sans-serif`;
+      c.fillText(MEM_TOASTS.events[n.k]!, x + 56, y + nh * 0.45);
+      c.fillStyle = '#8b949e';
+      c.font = `${Math.round(fs * 0.72)}px system-ui, -apple-system, sans-serif`;
+      c.fillText('just now', x + 56, y + nh * 0.78);
+      c.globalAlpha = 1;
+    });
+    screenTex.needsUpdate = true;
+  };
+  const screenMat = new ShaderMaterial({
+    uniforms: { uTex: { value: screenTex }, uOn: { value: 1 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uTex;
+      uniform float uOn;
+      varying vec2 vUv;
+      void main() {
+        vec3 col = texture2D(uTex, vUv).rgb;
+        // (A screen's glow: a touch brighter in its middle.)
+        float v = 1.0 - 0.12 * length((vUv - 0.5) * vec2(1.4, 1.0));
+        gl_FragColor = vec4(col * 0.92 * v * uOn, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    toneMapped: false,
+  });
+  const screenMesh = new Mesh(new PlaneGeometry(cair.SW, cair.SH), screenMat);
   {
-    // Each line two words (bars) with a gap, an indent of 0–3 steps; its own phase, sideways spread and widths.
-    const CORN = [0, -1, 1, -1, 1, 1, 0, 1];
+    const zAx = new Vector3().crossVectors(cair.fx, cair.sUp).normalize();
+    screenMesh.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(cair.fx, cair.sUp, zAx));
+    screenMesh.position.copy(cair.screenC).addScaledVector(zAx, 0.002);
+  }
+  screenMesh.frustumCulled = false;
+  root.add(screenMesh);
+  let screenKey = '';
+  const hands = createHands(shared, warm);
+  hands.root.position.copy(cair.keys);
+  hands.root.rotation.y = Math.atan2(cair.fz.x, cair.fz.z);
+  root.add(hands.root);
+  // The mug's steam: a few soft puffs rising, widening and fading, looping (late layer, additive; still under reduced
+  // motion).
+  const STEAM = { n: 7, rise: 0.22, period: 3.4 } as const;
+  const steamGeo = new BufferGeometry();
+  {
+    const CORN = [-1, -1, 1, -1, 1, 1, -1, 1];
     const pos: number[] = [];
     const corner: number[] = [];
     const seed: number[] = [];
     const idx: number[] = [];
-    let q = 0;
-    for (let i = 0; i < NC; i++) {
-      const ph = (i + 0.37 * h01(i, 1)) / NC;
-      const side = h01(i, 2) - 0.5;
-      const indent = Math.floor(h01(i, 3) * 4) * 0.035;
-      const w1 = 0.04 + 0.11 * h01(i, 4);
-      const w2 = h01(i, 5) < 0.3 ? 0 : 0.03 + 0.12 * h01(i, 6);
-      for (const [x0, w] of [
-        [indent, w1],
-        [indent + w1 + 0.025, w2],
-      ] as const) {
-        if (w <= 0) continue;
-        for (let k = 0; k < 4; k++) {
-          pos.push(cair.screenTop.x, cair.screenTop.y, cair.screenTop.z);
-          corner.push(CORN[k * 2]!, CORN[k * 2 + 1]!);
-          seed.push(ph, side, x0, w);
-        }
-        idx.push(q, q + 1, q + 2, q, q + 2, q + 3);
-        q += 4;
+    for (let i = 0; i < STEAM.n; i++) {
+      for (let k = 0; k < 4; k++) {
+        pos.push(cair.mug.x, cair.mug.y, cair.mug.z);
+        corner.push(CORN[k * 2]!, CORN[k * 2 + 1]!);
+        seed.push(i / STEAM.n + 0.07 * h01(i, 31), h01(i, 32) - 0.5);
       }
+      idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
     }
-    codeGeo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-    codeGeo.setAttribute('aCorner', new BufferAttribute(new Float32Array(corner), 2));
-    codeGeo.setAttribute('aSeed', new BufferAttribute(new Float32Array(seed), 4));
-    codeGeo.setIndex(idx);
+    steamGeo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    steamGeo.setAttribute('aCorner', new BufferAttribute(new Float32Array(corner), 2));
+    steamGeo.setAttribute('aSeed', new BufferAttribute(new Float32Array(seed), 2));
+    steamGeo.setIndex(idx);
   }
-  const codeMat = new ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uOn: { value: 0 }, uWarm: { value: warm } },
+  const steamMat = new ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOn: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute vec2 aCorner;
-      attribute vec4 aSeed;
+      attribute vec2 aSeed;
       uniform float uTime;
       varying float vA;
       varying vec2 vQ;
       void main() {
-        float ph = fract(uTime / ${CAIR_ROOM.code.period.toFixed(1)} + aSeed.x);
-        // Rising from the screen's top edge, a little sideways drift; in quickly, out slowly as it nears the top.
-        vec4 mv = modelViewMatrix * vec4(position + vec3(0.0, ph * ${CAIR_ROOM.code.rise.toFixed(2)}, 0.0), 1.0);
-        mv.x += aSeed.y * 0.32 + sin(uTime * 0.4 + aSeed.x * 6.28) * 0.015 * ph - 0.11 + aSeed.z + aCorner.x * aSeed.w;
-        mv.y += aCorner.y * 0.006;
-        vA = smoothstep(0.0, 0.12, ph) * (1.0 - smoothstep(0.45, 1.0, ph));
+        float ph = fract(uTime / ${STEAM.period.toFixed(1)} + aSeed.x);
+        vec3 p = position + vec3(0.0, ph * ${STEAM.rise.toFixed(2)}, 0.0);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        mv.x += sin(uTime * 0.9 + aSeed.y * 6.28 + ph * 3.0) * 0.012 * ph + aSeed.y * 0.01;
+        float r = 0.018 + 0.05 * ph;
+        mv.xy += aCorner * r;
+        vA = smoothstep(0.0, 0.2, ph) * (1.0 - smoothstep(0.35, 1.0, ph));
         vQ = aCorner;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uWarm;
       uniform float uOn;
       varying float vA;
       varying vec2 vQ;
       void main() {
-        float e = 1.0 - smoothstep(0.4, 1.0, abs(vQ.y));
-        gl_FragColor = vec4(uWarm * vec3(1.0, 0.82, 0.5) * 0.85 * e * vA * uOn, 1.0);
+        float e = exp(-dot(vQ, vQ) * 2.6);
+        gl_FragColor = vec4(vec3(0.75, 0.75, 0.72) * 0.07 * e * vA * uOn, 1.0);
       }`,
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
     toneMapped: false,
   });
-  const code = late(new Mesh(codeGeo, codeMat));
-  code.frustumCulled = false;
-  code.renderOrder = 12;
-  root.add(code);
+  const steam = late(new Mesh(steamGeo, steamMat));
+  steam.frustumCulled = false;
+  steam.renderOrder = 12;
+  root.add(steam);
 
   // ── Snow falling: flakes in a box round the camera, wrapped (late layer, additive, tiny). ──
   const NS = SNOW.n[phone ? 1 : 0];
@@ -2171,14 +2442,17 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       layer.setFlags((id) => hidden.has(id), { hidden: true });
       layer.setWindows((id) => id === MEMORIAL.osm.universityCentre, UC_LIGHTS);
       for (const [id, l] of lit) layer.setWindows((x) => x === id, l);
-      // The University Centre cut open on the CAIR room.
+      // The University Centre cut open on the CAIR hall and its light well.
       const u = layer.material.uniforms;
-      (u.uCutC!.value as Vector3).copy(cair.cut.c);
+      (u.uCutC!.value as Vector3).copy(cair.cutA.c);
+      (u.uCutH!.value as Vector3).copy(cair.cutA.h);
+      (u.uCut2C!.value as Vector3).copy(cair.cutB.c);
+      (u.uCut2H!.value as Vector3).copy(cair.cutB.h);
       (u.uCutA!.value as Vector3).copy(fDir);
       (u.uCutB!.value as Vector3).copy(fN);
-      (u.uCutH!.value as Vector3).copy(cair.cut.h);
     } else {
       (layer.material.uniforms.uCutH!.value as Vector3).set(0, 0, 0);
+      (layer.material.uniforms.uCut2H!.value as Vector3).set(0, 0, 0);
       layer.setFlags(() => true, { recede: true });
       layer.setFlags((id) => hidden.has(id), { hidden: false });
       layer.setWindows(() => true, baseLights);
@@ -2228,6 +2502,10 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     return out;
   };
   const towerAim = wv(0, PY + 19, 0);
+  /** The CAIR lean back: where the eye leans back to (over the floor's height: set in camera()), and the way the gaze
+   * lifts (up the light well, tipped towards the desk's side). */
+  const leanAt = wv(MEM_CAIR_AT.lean[0], 0, MEM_CAIR_AT.lean[1]);
+  const leanUp = cair.fz.clone().multiplyScalar(1).setY(1.4).normalize();
   /** Graduation's gaze: between the clock and the shield. */
   const gradAim = wv(0, PY + (CLOCK.y + SHIELD.y) / 2, 0);
   let arrive: { aspect: number; pos: Vector3; target: Vector3 } | null = null;
@@ -2320,18 +2598,35 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const dYou = studyAim.clone().sub(cam3).normalize();
           tgt3.copy(cam3).addScaledVector(turnTowards(dPath, dYou, ws), len);
         }
-        // The CAIR station (route.ts MEM_CAIR): as the detour curves in under the University Centre's canopy the eyes turn
-        // onto you through the lobby glass, and stay on you through the moment (turned evenly, eased: turnTowards).
-        const wc = smooth(e.cues.cair! - 30, e.cues.cair! - 8, f.u);
-        if (wc > 0) {
+        // The CAIR station (route.ts MEM_CAIR), first person: through the University Centre's door onto the hall's floor
+        // (stepping up to it at the threshold where it stands higher), the eye lowering to seated over the way's last
+        // `sit` vh as it stops at the desk, the gaze turning down onto the laptop's screen; seated, on the screen; then
+        // the lean back (`cairDone` to the dwell's end): back a little and up, the gaze lifting to the light well. The
+        // near plane comes in with the desk (hands and keys at arm's length).
+        const C = MEM_CAIR;
+        const vSeat = MEM_CAIR_AT.seated;
+        let sit = 0;
+        if (vh > MEM_CAIR_AT.door - 3) {
+          const inside = smooth(MEM_CAIR_AT.door - 0.5, MEM_CAIR_AT.door + 1.5, vh);
+          sit = smooth(vSeat - C.sit, vSeat, vh);
+          const lean = smooth(e.cues.cairDone!, e.end, f.u);
+          const floorY = MathUtils.lerp(PY, cair.F, inside);
+          if (lean > 0) cam3.copy(cair.eye).lerp(leanAt, lean);
+          cam3.y = floorY + MathUtils.lerp(MEMORIAL.eye, C.eyeSeat, sit) + (C.eyeLean - C.eyeSeat) * lean;
           const len = Math.max(2, tgt3.distanceTo(cam3));
           const dPath = tgt3.clone().sub(cam3).normalize();
-          const dYou = cair.aim.clone().sub(cam3).normalize();
-          tgt3.copy(cam3).addScaledVector(turnTowards(dPath, dYou, wc), len);
+          const dScreen = cair.screenC.clone().sub(cam3).normalize();
+          const toScreen = smooth(vSeat - 22, vSeat - 1, vh);
+          const d = turnTowards(dPath, dScreen, toScreen);
+          if (lean > 0) turnTowards(d, leanUp, lean);
+          tgt3.copy(cam3).addScaledVector(d, len);
+          let dmin = Infinity;
+          for (const q of cair.near) dmin = Math.min(dmin, q.distanceTo(cam3));
+          cam.near = MathUtils.clamp((dmin - 0.25) * 0.8, 0.05, 1);
         }
-        // Into the end move's first key over the last few vh (the spline takes over after the dwell: the end move is the
-        // pull-back from the CAIR hold, lifting to the sky).
-        const out = smooth(MEM_DWELL_LENGTH - MEM_CAIR.out, MEM_DWELL_LENGTH, vh);
+        // Into the end move's first key over the last two vh (the spline takes over after the dwell: the end move rises
+        // up the light well).
+        const out = smooth(MEM_DWELL_LENGTH - 2, MEM_DWELL_LENGTH, vh);
         cam.pos.copy(cam3).lerp(cam.pos, out);
         cam.target.copy(tgt3).lerp(cam.target, out);
         look.copy(cam.target);
@@ -2340,7 +2635,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const fwd = cam.target.clone().sub(cam.pos).setY(0).normalize();
           const right = new Vector3(-fwd.z, 0, fwd.x);
           const t = f.time;
-          const walking = smooth(MEM_CLEAR, MEM_CLEAR + 8, vh) * (1 - out);
+          const walking = smooth(MEM_CLEAR, MEM_CLEAR + 8, vh) * (1 - out) * (1 - sit);
           cam.pos.addScaledVector(right, SWAY.side * Math.sin(t * 0.6) * walking);
           cam.pos.y += (SWAY.up * Math.sin(t * 0.45 + 1) + SWAY.bob * Math.sin((s / (STEP * 2)) * Math.PI * 2)) * walking;
           cam.target.addScaledVector(right, SWAY.look * Math.sin(t * 0.5 + 0.5) * walking);
@@ -2488,11 +2783,44 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       badgeUni.uOn.value = bannerMat.uniforms.uText!.value as number;
       for (const m of badges) m.visible = badgeUni.uOn.value > 0;
 
-      // ── The CAIR station: you code the whole time (typing; ambient), lines of code drifting up from the screen. ──
+      // ── The CAIR station, first person: the screen (scrubbed by scroll: the counters climbing, the notifications one
+      // after another; the typing ambient, time-based), the hands typing, the mug's steam. ──
       const cp = momentOf('cair', f, phoneCam);
-      youCair.update(time, { lamp: cair.light, lampOn: 0.75, book: null, motion, screen: cair.screen, screenOn: 0.6 + 0.4 * st.on });
-      codeMat.uniforms.uTime!.value = motion ? time : 2.2;
-      codeMat.uniforms.uOn!.value = st.on;
+      const atDesk = f.u > c.cairDepart! - 2 && f.u < e.end + 40;
+      screenMesh.visible = steam.visible = atDesk;
+      // (Your hands only once you sit: standing behind the desk they would be arms without a body.)
+      hands.root.visible = atDesk && f.u - e.dwellStart >= MEM_CAIR_AT.seated - 3 && f.u < e.end + 4;
+      if (atDesk) {
+        const notesAt = f.u - c.notes!;
+        const k = f.reduced ? (f.u >= c.notes! ? 1 : 0) : smooth(c.notes!, c.cairDone!, f.u);
+        const tests = Math.round(STAT.from + (STAT.to - STAT.from) * k);
+        const prs = Math.round(STAT.prs * k);
+        const T = MEM_TOASTS;
+        const nN = T.events.length;
+        // Each notification: in over `fade` from its share's start, out (pushed off) when the next has come in; the last
+        // stays. Newest on top: at most two at once.
+        const notes: { a: number; k: number }[] = [];
+        for (let j = nN - 1; j >= 0 && notes.length < 2; j--) {
+          const a0 = notesAt - j * T.share;
+          if (a0 <= 0) continue;
+          const fin = f.reduced ? 1 : Math.min(1, a0 / T.fade);
+          const fout = j === nN - 1 ? 1 : f.reduced ? (a0 < T.share ? 1 : 0) : Math.min(1, Math.max(0, (T.share + T.overlap - a0) / T.fade));
+          if (fin * fout > 0) notes.push({ a: fin * fout, k: j });
+        }
+        // Typing: a character every 1/16 s, a pause at the end of the file, again (reduced motion: the file, still).
+        const total = CODE.length;
+        const chars = f.reduced ? total : Math.floor((time * 16) % (total + 48));
+        const caret = !f.reduced && Math.floor(time * 2) % 2 === 0;
+        const key = `${chars}|${caret}|${tests}|${prs}|${notes.map((n) => `${n.k}:${n.a.toFixed(2)}`).join(',')}|${phone}`;
+        if (key !== screenKey) {
+          screenKey = key;
+          drawScreen({ chars, caret, tests, prs, notes, phone, top: f.reduced });
+        }
+        screenMat.uniforms.uOn!.value = 0.75 + 0.25 * st.on;
+        hands.update(time, { motion, typing: 1, screen: cair.screenC, screenOn: 0.6 + 0.4 * st.on });
+        steamMat.uniforms.uTime!.value = motion ? time : 1.4;
+        steamMat.uniforms.uOn!.value = 1;
+      }
 
       // ── The stations' tags and their boxes on the page (buttons). ──
       const side = v.copy(cam.position).sub(TC).dot(ax) > 0 ? 1 : -1;
@@ -2500,7 +2828,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const stationOf = (id: string) => {
         if (id === 'study') return { pts: study.box, p: sp, start: c.study!, from: MEM_CLEAR, to: c.corner! - e.dwellStart };
         if (id === 'aws') return { pts: bannerPts, p: ap, start: c.aws!, from: c.aws! - e.dwellStart, to: c.arch! + 9 - e.dwellStart };
-        if (id === 'cair') return { pts: cair.box, p: cp, start: c.cair!, from: c.cair! - 14 - e.dwellStart, to: e.end - e.dwellStart };
+        if (id === 'cair') return { pts: cair.box, p: cp, start: c.cair!, from: c.cair! - e.dwellStart, to: e.end - e.dwellStart };
         return { pts: gradBox, p: gp, start: c.grad!, from: c.grad! - e.dwellStart, to: c.arch! - e.dwellStart };
       };
       /** A station tag's label (CSS px): over its brackets' top-left corner. */
@@ -2527,7 +2855,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           const y1 = (1 - (box.cy - box.hy) / res.y) * innerHeight;
           const vhNow = f.u - e.dwellStart;
           const on = f.active && !box.behind && vhNow >= S0.from && vhNow < S0.to && x0 > 0 && x1 < innerWidth && y0 > 0 && y1 < innerHeight && y1 - y0 > 24;
-          // (CAIR: its label is clickable too: the button reaches up over the tag's label, above the box's top-left.)
+          // (CAIR: its label is clickable too: the button covers the screen and reaches up over the tag's label.)
           const lab = r.st.id === 'cair' && show ? labelRect(r.i, { x0, y0 }) : null;
           journey.stations[r.st.id] = lab ? { x0: Math.min(x0, lab.x0), y0: Math.min(y0, lab.y0), x1: Math.max(x1, lab.x1), y1, on, label: LABELS[r.i]! } : { x0, y0, x1, y1, on, label: LABELS[r.i]! };
         }
@@ -2570,23 +2898,17 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
             labelRect(rigs.find((r) => r.st.id === 'study')!.i, css(sb)),
           ],
         };
-        // The CAIR toasts round you (each event its own spot: StationCards.astro), one after another from `toasts`; the
-        // last stays until the end move, as the toasts go with the stop.
+        // CAIR: no boxes round the station (its notifications are on the laptop's screen); what the toasts beside its open
+        // card keep clear of (stations.ts): the screen and the tag's label.
         const cb = projectBox(cair.box, cam, res);
-        const co = smooth(c.cairDone!, e.end, f.u);
         journey.pops.cair = {
           ...css(cb),
-          at: f.u - c.toasts!,
-          share: MEM_TOASTS.share,
-          fade: f.reduced ? 1e-3 : MEM_TOASTS.fade,
-          overlap: f.reduced ? 0 : MEM_TOASTS.overlap,
-          out: f.reduced ? (co > 0.5 ? 1 : 0) : co,
-          on: f.active && !cb.behind && f.u >= c.toasts! - 2 && f.u < e.end,
-          spots: cair.spots.map((q) => {
-            const b = projectBox([q], cam, res);
-            return { x: (b.cx / res.x) * innerWidth, y: (1 - b.cy / res.y) * innerHeight };
-          }),
-          avoid: [css(projectBox(cair.keep, cam, res)), labelRect(rigs.find((r) => r.st.id === 'cair')!.i, css(cb))],
+          at: 0,
+          share: 1,
+          fade: 1,
+          out: 1,
+          on: false,
+          avoid: [css(cb), labelRect(rigs.find((r) => r.st.id === 'cair')!.i, css(cb))],
         };
         // The terms' line in the HUD (HudPlace.astro): from `spin` to graduation, gold with the tower.
         const tIn = smooth(c.spin!, c.spin! + 3, f.u) * (1 - smooth(c.gradDone!, c.gradDone! + 5, f.u));
@@ -2627,22 +2949,25 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
           tw: (x: number, z: number, y: number) => wv(x, y, z).toArray(),
           /** The library station's box (you, the chair, the desk set): world corners. */
           study: study.box.map((q) => q.toArray()),
+          /** The CAIR hall: its floor, its ceiling, the University Centre's roof (m above the sea); the camera's near plane. */
+          cair: { floor: +cair.F.toFixed(2), top: +cair.top.toFixed(2), roof: +cair.roof.toFixed(2), near: +(f.camera as PerspectiveCamera).near.toFixed(3) },
         };
       }
     },
     dispose() {
       stage(false);
-      for (const m of [glow, snow, beam, code]) unlate(m);
+      for (const m of [glow, snow, beam, steam]) unlate(m);
       tags.dispose();
       you.dispose();
-      youCair.dispose();
+      hands.dispose();
+      screenTex.dispose();
       delete journey.pops.cair;
       for (const r of rigs) delete journey.stations[r.st.id];
       delete journey.pops.study;
       if (st.terms) journey.emit('terms', null);
       figs.dispose();
-      for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, beamGeo, codeGeo, bannerMesh.geometry, signMesh.geometry, libName.geometry, ...badges.map((m) => m.geometry)]) x.dispose();
-      for (const m of [mainMat, faceMat, glowMat, snowMat, pickMat, beamMat, codeMat, badgeMat, badgeGlowMat, bannerMat, signMat, libTextMat]) m.dispose();
+      for (const x of [mainGeo, faceGeo, glowGeo, snowGeo, pickGeo, beamGeo, steamGeo, screenMesh.geometry, bannerMesh.geometry, signMesh.geometry, libName.geometry, ...badges.map((m) => m.geometry)]) x.dispose();
+      for (const m of [mainMat, faceMat, glowMat, snowMat, pickMat, beamMat, steamMat, screenMat, badgeMat, badgeGlowMat, bannerMat, signMat, libTextMat]) m.dispose();
       badgeTex.dispose();
       signTex.dispose();
       bannerTex.dispose();

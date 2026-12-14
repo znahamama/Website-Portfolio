@@ -253,6 +253,8 @@ export interface TimelineMark {
   title: string;
   /** The credential's badge as issued (a file in public/: link it with withBase()), for the AWS banner. */
   badge?: string;
+  /** The entry's real counts (the yaml's `stats`): the CAIR laptop's counters. */
+  stats?: { prsMerged?: number; testsFrom?: number; testsTo?: number };
 }
 
 /** The terms from an education's start to its end, four months a step (SEP, JAN, MAY): "SEP 2021" … "MAY 2025". */
@@ -292,7 +294,7 @@ export function experienceMarks(items: Experience[]): TimelineMark[] {
       const c = code(e.title);
       const first = e.title.split(/\s+/)[0]!;
       marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: c ? `${first} ${c}` : withoutCode(e.title), ongoing: false, title: withoutCode(e.title), ...(e.badge ? { badge: e.badge.src } : {}) });
-    } else marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: head(e.org), ongoing: !end, title: e.title });
+    } else marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: head(e.org), ongoing: !end, title: e.title, ...(e.stats ? { stats: { prsMerged: e.stats.prsMerged, testsFrom: e.stats.testsFrom, testsTo: e.stats.testsTo } } : {}) });
   }
   return marks.sort((a, b) => a.at.localeCompare(b.at)).map(({ at: _, ...m }) => m);
 }

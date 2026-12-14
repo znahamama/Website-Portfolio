@@ -159,7 +159,7 @@ ${vmain}
 uniform float uRecede, uKeepDim, uPaintOn;
 // A box cut out of the city's buildings (a stop draws a room behind it: Memorial's University Centre lobby): its
 // centre, its axes (unit), its half-sizes along them and up (half.x 0: none).
-uniform vec3 uCutC, uCutA, uCutB, uCutH;
+uniform vec3 uCutC, uCutA, uCutB, uCutH, uCut2C, uCut2H;
 uniform int uPaintN;
 uniform vec4 uPaintL[${PAINT_MAX}];
 varying vec4 vWall;
@@ -192,7 +192,7 @@ void main()`,
     w = (1.0 - exp(-w)) * mix(0.3, 1.0, 1.0 - smoothstep(3.0, 9.0, vWall.y));
     lit += paintOf(vWin.z) * mix(vec3(1.0), uWarm, 0.35) * w * w * ${PAINT_GAIN.toFixed(2)} * uPaintOn;
   }`)
-    .replace('vec3 wp = vWorld;', 'if (vFlags.x > 0.5) discard;\n  { vec3 cd = vWorld - uCutC; if (uCutH.x > 0.0 && abs(dot(cd, uCutA)) < uCutH.x && abs(dot(cd, uCutB)) < uCutH.y && abs(cd.y) < uCutH.z) discard; }\n  vec3 wp = vWorld;')
+    .replace('vec3 wp = vWorld;', 'if (vFlags.x > 0.5) discard;\n  { vec3 cd = vWorld - uCutC; if (uCutH.x > 0.0 && abs(dot(cd, uCutA)) < uCutH.x && abs(dot(cd, uCutB)) < uCutH.y && abs(cd.y) < uCutH.z) discard; }\n  { vec3 cd = vWorld - uCut2C; if (uCut2H.x > 0.0 && abs(dot(cd, uCutA)) < uCut2H.x && abs(dot(cd, uCutB)) < uCut2H.y && abs(cd.y) < uCut2H.z) discard; }\n  vec3 wp = vWorld;')
     // Receding (a stop's own subject in front): the rest of the city sinks into the haze, its wire too.
     .replace('vec3 col = mix(face, wire, wireAmt);', 'vec3 col = mix(face, wire, wireAmt);\n  col = mix(col, sky, uRecede * vFlags.y);')
     .replace(
@@ -230,6 +230,9 @@ void main()`,
   material.uniforms.uCutA = { value: new Vector3(1, 0, 0) };
   material.uniforms.uCutB = { value: new Vector3(0, 0, 1) };
   material.uniforms.uCutH = { value: new Vector3() };
+  // (A second box, on the same axes: Memorial's light well up through the University Centre's roof.)
+  material.uniforms.uCut2C = { value: new Vector3() };
+  material.uniforms.uCut2H = { value: new Vector3() };
   material.uniforms.uPaintN = { value: 0 };
   material.uniforms.uPaintL = { value: Array.from({ length: PAINT_MAX }, () => new Vector4()) };
   material.needsUpdate = true;

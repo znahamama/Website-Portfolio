@@ -555,20 +555,25 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     const aspect = size.width / size.height;
     const path = aspect < 0.9 ? scene.paths.portrait : scene.paths.desktop;
     /** The camera the route and the active landmark's rig give at journey position uu (no panel, no parallax). */
+    // (The near plane the rig asks for at the pose just sampled: a desk at arm's length, Memorial's CAIR.)
+    let poseNear = 1;
     const poseAt = (uu: number, pos: Vector3, target: Vector3) => {
       let f = path.sample(uu, pos, target, terrain.at);
       const en = t.entries.find((e) => uu < e.end) ?? t.entries[t.entries.length - 1]!;
       const rig = landmarkOf(en.entry);
+      poseNear = 1;
       if (rig?.camera) {
-        const shot = { pos, target, fov: f };
+        const shot = { pos, target, fov: f, near: 1 };
         rig.camera(frame(en, uu), shot);
         f = shot.fov;
+        poseNear = shot.near;
         const floor = terrain.at(pos.x, pos.z) + path.clearance;
         if (pos.y < floor) pos.y = floor;
       }
       return f;
     };
     let fov = poseAt(u, desired.pos, desired.target);
+    const near = poseNear;
     if (debug) {
       // ?debug: the current stop's fitted subject (route.ts `fit`) as the live camera sees it, in CSS px: its bounds,
       // the safe area it was solved for, the teaser's text now, and whether the subject is cropped or under the teaser.
@@ -664,13 +669,17 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           const walk = te.entry.kind === 'stop' ? te.entry.walk?.map(([x, z]) => [a.x + x, a.z + z] as const) : undefined;
           let walkS = 0;
           let walkK = 0;
-          // An approved stretch that backs away against the view (route.ts \`walkBack\`: Memorial's pull-back): left out
-          // of both walk checks; the position along the path is taken up again from where it ends.
-          const wb = te.entry.kind === 'stop' ? te.entry.walkBack : undefined;
-          const wbA = wb ? te.cues[wb[0]] : undefined;
-          const wbB = wb ? te.cues[wb[1]] : undefined;
-          if (wb && (wbA === undefined || wbB === undefined)) throw new Error(`traceShot: ${te.entry.id}'s walkBack names a missing cue`);
-          const exempt = (u0: number) => wbA !== undefined && wbB !== undefined && u0 > wbA && u0 <= wbB;
+          // Approved stretches that back away against the view (route.ts \`walkBack\`: Memorial's pull-back from the study,
+          // the lean back at the CAIR desk): left out of both walk checks; the position along the path is taken up again
+          // from where each ends.
+          const wbs = (te.entry.kind === 'stop' ? te.entry.walkBack : undefined) ?? [];
+          const spans = wbs.map(([a0, b0]) => {
+            const A = te.cues[a0];
+            const B = te.cues[b0];
+            if (A === undefined || B === undefined) throw new Error(`traceShot: ${te.entry.id}'s walkBack names a missing cue`);
+            return [A, B] as const;
+          });
+          const exempt = (u0: number) => spans.some(([A, B]) => u0 > A && u0 <= B);
           const walkAlong = (x: number, z: number, wide = false) => {
             if (!walk) return 0;
             let best = Infinity;
@@ -700,6 +709,19 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           if (debugCity.data && !debugCity.solids) debugCity.solids = solidsOf(debugCity.data, terrain.at);
           const solids = debugCity.solids;
           const inBuilding: { u: number; id: number; kind: string; below: number }[] = [];
+          // An approved interior (route.ts \`interior\`: Memorial's University Centre hall and light well): inside it the
+          // camera is in that building by design.
+          const interior = te.entry.kind === 'stop' || te.entry.kind === 'end' ? te.entry.interior : undefined;
+          const inInterior = (id: number, x: number, z: number) =>
+            !!interior && id === interior.building && interior.rings.some((r) => {
+              let c = false;
+              for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+                const [xi, zi] = r[i]!;
+                const [xj, zj] = r[j]!;
+                if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+              }
+              return c;
+            });
           /** The least height over a roof the camera passes above (m; Infinity when it never crosses one). */
           const roofClear = { m: Infinity, u: null as number | null, id: null as number | null };
           const sub = new Vector3();
@@ -711,7 +733,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
                 const us = uu - ((te.end - te.start) * j) / (n * 4);
                 poseAt(us, sub, subT);
                 const hit = insideSolid(solids, sub.x, sub.y, sub.z);
-                if (hit) inBuilding.push({ u: +us.toFixed(2), ...hit });
+                if (hit && !inInterior(hit.id, sub.x - a.x, sub.z - a.z)) inBuilding.push({ u: +us.toFixed(2), ...hit });
                 const roof = roofAt(solids, sub.x, sub.z);
                 if (roof && sub.y - roof.y < roofClear.m) Object.assign(roofClear, { m: +(sub.y - roof.y).toFixed(2), u: +us.toFixed(2), id: roof.id });
               }
@@ -852,8 +874,9 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       const kk = 1.6 / Math.max(aspect, 0.78);
       fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(fov) / 2) * kk));
     }
-    if (Math.abs(camera.fov - fov) > 0.01) {
+    if (Math.abs(camera.fov - fov) > 0.01 || camera.near !== near) {
       camera.fov = fov;
+      camera.near = near;
       camera.updateProjectionMatrix();
     }
     camera.userData.height = size.height;

@@ -10,8 +10,8 @@
  * A station with a `seq` (route.ts) also has a sequence the page shows beside it one entry at a time as the reader
  * scrolls (stations.ts, journey.pops): 'courses', small boxes, each of the entry's courses and then its highlight, each
  * at its own spot round the station (the library's); 'toasts', generic notifications (route.ts MEM_TOASTS: no PR titles
- * or numbers) popping up round you one after another (CAIR's), and a couple more beside its card while it is open
- * (stations.ts). ('terms' is the HUD's line: HudPlace.astro.) They repeat the card's content or are decoration, so
+ * or numbers): in the scene they slide in on the CAIR laptop's screen (memorial.ts); here a couple pop beside its card
+ * while it is open (stations.ts). ('terms' is the HUD's line: HudPlace.astro.) They repeat the card's content or are decoration, so
  * screen readers skip them (aria-hidden); the card is where they read it. A card with `stats` counts them up as it opens
  * (stations.ts; reduced motion: the final numbers); a credential's card shows its badge at the top.
  * The route's timing is sized for their counts (MEM_COURSES, MEM_DATES): the build checks they match.
@@ -73,18 +73,7 @@ const stations = entries.flatMap((te) => {
           )}
           {station.seq === 'toasts' && (
             <>
-              <div class="seq seq--boxes" data-seq={station.id} aria-hidden="true" hidden>
-                {seq.map((c) => (
-                  <div class="seq-item seq-box seq-toast">
-                    <span class="ticks" />
-                    <p class="mono seq-code">
-                      <span class="seq-ok">✓</span>&nbsp;just now
-                    </p>
-                    <p class="seq-title">{c.title}</p>
-                  </div>
-                ))}
-              </div>
-              <div class="seq seq--live" data-live={station.id} aria-hidden="true" hidden>
+              <div class="seq seq--live" data-live={station.id} data-events={JSON.stringify(seq.map((c) => c.title))} aria-hidden="true" hidden>
                 {[0, 1].map(() => (
                   <div class="seq-box seq-toast seq-live">
                     <span class="ticks" />

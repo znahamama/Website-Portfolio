@@ -168,7 +168,7 @@ export function startStations() {
     id: el.dataset.live!,
     el,
     slots: [...el.querySelectorAll<HTMLElement>('.seq-live')],
-    events: [...root.querySelectorAll<HTMLElement>(`[data-seq="${CSS.escape(el.dataset.live!)}"] .seq-title`)].map((x) => x.textContent?.trim() ?? ''),
+    events: JSON.parse(el.dataset.events ?? '[]') as string[],
   }));
   const layLive = () => {
     for (const L of lives) {

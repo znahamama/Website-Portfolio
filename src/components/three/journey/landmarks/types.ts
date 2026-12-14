@@ -39,6 +39,8 @@ export interface CameraShot {
   pos: Vector3;
   target: Vector3;
   fov: number;
+  /** The near plane (m; 1 unless a rig brings something closer: Memorial's CAIR desk). */
+  near?: number;
 }
 
 export interface LandmarkFrame {

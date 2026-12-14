@@ -103,11 +103,13 @@ export function projectBox(points: Iterable<Vector3>, camera: Camera, res: { x: 
   let maxX = -Infinity;
   let maxY = -Infinity;
   let behind = false;
+  // (Behind: nearer than the camera's near plane, 1 m unless a rig brings it in: Memorial's CAIR desk.)
+  const near = -Math.min(1, (camera as Camera & { near?: number }).near ?? 1);
   for (const p of points) {
     _v.copy(p);
     if (m) _v.applyMatrix4(m);
     _v.applyMatrix4(camera.matrixWorldInverse);
-    if (_v.z > -1) behind = true;
+    if (_v.z > near) behind = true;
     _v.applyMatrix4(camera.projectionMatrix);
     const x = (_v.x * 0.5 + 0.5) * res.x;
     const y = (_v.y * 0.5 + 0.5) * res.y;
