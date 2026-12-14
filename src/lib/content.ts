@@ -229,7 +229,7 @@ const withoutCode = (s: string) => s.replace(/\s*\([^)]+\)\s*$/, '');
 
 /**
  * An experience's dates as the panel and the list show them: "Sep 2021 – May 2025", "Dec 2025" (a certification, no
- * end), "Mar 2026 – present" (an internship or volunteer role with no end date).
+ * end), "Mar 2026 – Dec 2026" (a role), "Mar 2026 – present" (an internship or volunteer role with no end date).
  */
 export function experienceDates(e: Experience['data']): string {
   const start = isTodo(e.start) ? '' : formatMonth(e.start);
@@ -246,6 +246,17 @@ export function experienceDates(e: Experience['data']): string {
  */
 export function experienceLine(items: Experience[]): string[] {
   return items.map(({ data: e }) => (e.kind === 'education' ? e.title : e.kind === 'certification' ? withoutCode(e.title) : `${e.title}, ${head(e.org)}`));
+}
+
+/**
+ * The latest role (an internship or volunteer role, by start; awards, certifications and education aside) and its one
+ * line for the opening's name beat: "Software Developer Intern, CAIR · Memorial University" (title, then the yaml's
+ * `orgShort`, else the org). Undefined when there is none.
+ */
+export function latestRole(experience: Experience[]): { id: string; line: string } | undefined {
+  const roles = experience.filter(({ data: e }) => (e.kind === 'internship' || e.kind === 'volunteer') && !isTodo(e.start));
+  const e = roles.sort((a, b) => String(b.data.start).localeCompare(String(a.data.start)))[0];
+  return e && { id: e.id, line: `${e.data.title}, ${e.data.orgShort ?? e.data.org}` };
 }
 
 /** A dated marker on an experience stop's timeline (Memorial University): "SEP 2021" over "BSc". */
@@ -287,7 +298,8 @@ export const courseGrade = (c: { grade: string; mark: number }) => `${c.grade} �
 /**
  * The timeline's markers, oldest first, from the entries' dates and titles: an education's start and end (its title's
  * short form, "BSc", then "BSc COMPLETE"); a certification's date ("AWS SAA-C03": its title's first word and exam
- * code); any other role's start (the org's short name, "CAIR"), ongoing without an end date.
+ * code); any other role's start, or its start and end ("MAR 2026 – DEC 2026") once it has one (the org's short name,
+ * "CAIR"), ongoing without an end date.
  */
 export function experienceMarks(items: Experience[]): TimelineMark[] {
   const up = (ym: string) => formatMonth(ym).toUpperCase();
@@ -302,7 +314,7 @@ export function experienceMarks(items: Experience[]): TimelineMark[] {
       const c = code(e.title);
       const first = e.title.split(/\s+/)[0]!;
       marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: c ? `${first} ${c}` : withoutCode(e.title), ongoing: false, title: withoutCode(e.title), ...(e.badge ? { badge: e.badge.src } : {}) });
-    } else marks.push({ id, which: 'start', at: e.start, date: up(e.start), label: head(e.org), ongoing: !end, title: e.title, ...(e.stats ? { stats: { prsMerged: e.stats.prsMerged, testsFrom: e.stats.testsFrom, testsTo: e.stats.testsTo } } : {}) });
+    } else marks.push({ id, which: 'start', at: e.start, date: end ? `${up(e.start)} – ${up(end)}` : up(e.start), label: head(e.org), ongoing: !end, title: e.title, ...(e.stats ? { stats: { prsMerged: e.stats.prsMerged, testsFrom: e.stats.testsFrom, testsTo: e.stats.testsTo } } : {}) });
   }
   return marks.sort((a, b) => a.at.localeCompare(b.at)).map(({ at: _, ...m }) => m);
 }

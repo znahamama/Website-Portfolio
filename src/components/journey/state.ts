@@ -227,11 +227,21 @@ export function stopFromUrl(): number | undefined {
   return e?.land;
 }
 
-/** #<entry id>: that entry's landing position (vh). */
+/**
+ * #<entry id>: that entry's landing position (vh). #<station id> (Memorial's stations: #cair, the opening's "Latest:"
+ * line): the station's moment complete, its last cue (where the keyboard's Tab scrolls to it: keyboard.ts).
+ */
 export function hashTarget(hash = location.hash): number | undefined {
   const id = decodeURIComponent(hash.replace(/^#/, ''));
   if (!id) return undefined;
-  return journey.timeline.entries.find((t) => t.entry.id === id)?.land;
+  const entries = journey.timeline.entries;
+  const land = entries.find((t) => t.entry.id === id)?.land;
+  if (land !== undefined) return land;
+  for (const te of entries) {
+    const s = te.entry.kind === 'stop' ? te.entry.stations?.find((x) => x.id === id) : undefined;
+    if (s) return te.cues[s.cues.desktop[1]];
+  }
+  return undefined;
 }
 
 /** ?motion=on: full motion even under prefers-reduced-motion. Review aid only. */

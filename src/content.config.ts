@@ -127,6 +127,8 @@ const experience = defineCollection({
     .strictObject({
       title: z.string().min(1),
       org: z.string().min(1),
+      /** The org as one short line ("CAIR · Memorial University"): the opening's "Latest:" line, for the latest role. */
+      orgShort: z.string().min(1).optional(),
       kind: z.enum(['internship', 'volunteer', 'award', 'certification', 'education']),
       start: orTodo(yearMonth),
       /** Omit for ongoing roles and single-date entries (awards, certifications). */

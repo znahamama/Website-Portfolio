@@ -19,7 +19,8 @@ interface Props {
 const { timeline, memorial } = Astro.props;
 const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
 // Without WebGL the visitor goes to /list/, keeping where a link pointed: #contact → its Contact section, a stop with a
-// featured project → the case study, any other project stop → the list's projects, Memorial → its experience.
+// featured project → the case study, any other project stop → the list's projects, Memorial → its experience, and a
+// station (#cair) → its entry there.
 const { projects } = await getContent();
 const listUrl = withBase('list/');
 const noGl: Record<string, string> = { contact: `${listUrl}#contact-title` };
@@ -30,7 +31,10 @@ for (const te of timeline.entries) {
   if (c.kind === 'project') {
     const p = projects.find((x) => x.data.slug === c.slug);
     noGl[e.id] = p && p.data.tier === 'featured' ? withBase(projectPath(p)) : `${listUrl}#projects-title`;
-  } else if (c.kind === 'experience') noGl[e.id] = `${listUrl}#experience-title`;
+  } else if (c.kind === 'experience') {
+    noGl[e.id] = `${listUrl}#experience-title`;
+    for (const s of e.kind === 'stop' ? (e.stations ?? []) : []) noGl[s.id] = `${listUrl}#${s.content}`;
+  }
   else if (c.kind === 'contact') noGl[e.id] = `${listUrl}#contact-title`;
 }
 // The ?debug panel: dev and debug builds only (state.ts DEBUG_BUILD); no markup in production.

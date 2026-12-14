@@ -2099,7 +2099,7 @@ export const ROUTE: Entry[] = [
       { id: 'study', content: 'bsc-memorial', which: 'start', seq: 'courses', cues: { desktop: ['study', 'studyDone'], phone: ['study', 'studyDone'] } },
       { id: 'grad', content: 'bsc-memorial', which: 'end', seq: 'terms', cues: { desktop: ['grad', 'gradDone'], phone: ['grad', 'gradDone'] } },
       { id: 'aws', content: 'aws-solutions-architect', which: 'start', untagged: true, cues: { desktop: ['aws', 'awsDone'], phone: ['aws', 'awsDone'] } },
-      { id: 'cair', content: 'cair-memorial', which: 'start', seq: 'toasts', ongoing: true, cues: { desktop: ['cair', 'cairDone'], phone: ['cair', 'cairDone'] } },
+      { id: 'cair', content: 'cair-memorial', which: 'start', seq: 'toasts', cues: { desktop: ['cair', 'cairDone'], phone: ['cair', 'cairDone'] } },
     ],
     // The University Centre's hall and its light well (CAIR): a custom interior the walk enters (approved, 2026-12-13);
     // the building check leaves the camera inside them out.

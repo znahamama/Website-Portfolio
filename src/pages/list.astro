@@ -35,6 +35,52 @@ import terrain from '../../public/journey/terrain.json';
       {site.bio.map((para) => <p>{para}</p>)}
     </header>
 
+    <section aria-labelledby="experience-title">
+      <h2 class="mono" id="experience-title">Experience</h2>
+      <ul class="items">
+        {
+          experience.map(({ id, data: e }) => (
+            <li id={id}>
+              <h3>{e.title}</h3>
+              <p class="mono meta">
+                {KIND[e.kind]} · {e.org}
+                {!isTodo(e.start) && ` · ${experienceDates(e)}`}
+              </p>
+              <p>{e.summary}</p>
+              {e.courses && e.courses.length > 0 && (
+                <ul>
+                  {e.courses.map((c) => (
+                    <li>
+                      <p>
+                        {c.code} {c.title}, {courseGrade(c)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {e.bullets.length > 0 && (
+                <ul>
+                  {e.bullets.map((b) => (
+                    <li>
+                      <p>{b}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {e.highlight && <p class="highlight">{e.highlight}</p>}
+              {e.link && (
+                <p class="links">
+                  <a class="act" href={e.link} target="_blank" rel="noopener noreferrer">
+                    Credential&nbsp;<span aria-hidden="true">↗</span>
+                  </a>
+                </p>
+              )}
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
     <section aria-labelledby="projects-title">
       <h2 class="mono" id="projects-title">Projects</h2>
       <ul class="items">
@@ -80,52 +126,6 @@ import terrain from '../../public/journey/terrain.json';
               </li>
             );
           })
-        }
-      </ul>
-    </section>
-
-    <section aria-labelledby="experience-title">
-      <h2 class="mono" id="experience-title">Experience</h2>
-      <ul class="items">
-        {
-          experience.map(({ data: e }) => (
-            <li>
-              <h3>{e.title}</h3>
-              <p class="mono meta">
-                {KIND[e.kind]} · {e.org}
-                {!isTodo(e.start) && ` · ${experienceDates(e)}`}
-              </p>
-              <p>{e.summary}</p>
-              {e.courses && e.courses.length > 0 && (
-                <ul>
-                  {e.courses.map((c) => (
-                    <li>
-                      <p>
-                        {c.code} {c.title}, {courseGrade(c)}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {e.bullets.length > 0 && (
-                <ul>
-                  {e.bullets.map((b) => (
-                    <li>
-                      <p>{b}</p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {e.highlight && <p class="highlight">{e.highlight}</p>}
-              {e.link && (
-                <p class="links">
-                  <a class="act" href={e.link} target="_blank" rel="noopener noreferrer">
-                    Credential&nbsp;<span aria-hidden="true">↗</span>
-                  </a>
-                </p>
-              )}
-            </li>
-          ))
         }
       </ul>
     </section>

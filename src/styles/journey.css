@@ -91,6 +91,11 @@ a { color: inherit; }
 html.js-motion { scrollbar-width: none; }
 html.js-motion::-webkit-scrollbar { display: none; }
 
+/* The name beat's "Latest:" line (IntroBeats.astro): the kicker's mono, a link to the CAIR desk (a quiet underline). */
+.latest { margin: 1.25rem 0 0; }
+.latest a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--signal-dim) 45%, transparent); text-underline-offset: 0.35em; transition: color 200ms var(--signal-ease), text-decoration-color 200ms var(--signal-ease); }
+.latest a:hover, .latest a:focus-visible { color: var(--signal-paper); text-decoration-color: var(--signal-accent); }
+
 /* Quiet mono actions: [ Follow the signal ↓ ]  [ Résumé ↗ ]  [ Email ] */
 .actions { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-top: 2rem; }
 .act {
@@ -443,6 +448,11 @@ html:not(.scene-live) .station-card { background: var(--signal-fog); }
   }
   .beat.teaser--top { padding-top: 5.25rem; }
   .headline { font-size: 3rem; }
+  /* The name beat on phones: a little higher and closer set, so the "Latest:" line's two lines keep the actions where
+     they stood, clear of the tower's turret. (The name beat only: RECEIVING, vh 0's frame, keeps its 15vh.) */
+  .beat.beat--name { padding-top: 12vh; }
+  .latest { margin-top: 1rem; }
+  .latest + .actions { margin-top: 1.25rem; }
   .topbar nav { gap: 1rem; }
   /* (Five links in 390 px: the nav's brackets go and its gaps close up.) */
   .topbar nav { gap: 0.8rem; }

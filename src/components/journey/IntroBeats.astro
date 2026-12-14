@@ -2,16 +2,17 @@
 /**
  * Stop 0: the lab's first two beats (3a9dfb4), with a quiet first screen. RECEIVING and
  * the coordinates, plus a scroll cue; the name arrives at the tower beat with the
- * kicker and three quiet actions. Positions come from route.ts marks. (The lab's 1901
+ * kicker, a "Latest:" line (the latest role, from the experience yaml: lib/content.ts latestRole; a link to its Memorial
+ * station, #cair, jumping as the map does) and three quiet actions. Positions come from route.ts marks. (The lab's 1901
  * and Poldhu captions are not in the journey: round 3 pacing, 2026-12-14.)
  * At the loop's end (J4d step B) the opening frame comes round again, and RECEIVING with it: a copy of the first beat
  * at the loop's end (its text hidden from screen readers: it is the first beat's), laid out exactly as the first so the
  * frame before the wrap and the frame after it are one. Where the page holds there instead of wrapping (reduced motion,
  * a keyboard reader) it carries "Back to the start" (shown by .loop-hold, out of the layout's flow).
  */
-import { getContent } from '../../lib/content';
+import { getContent, latestRole } from '../../lib/content';
 import { withBase } from '../../lib/url';
-import type { TimelineEntry } from '../../journey/route';
+import { ROUTE, type TimelineEntry } from '../../journey/route';
 
 interface Props {
   entry: TimelineEntry;
@@ -20,7 +21,10 @@ interface Props {
   again?: number | undefined;
 }
 const { entry, coord, again } = Astro.props;
-const { site } = await getContent();
+const { site, experience } = await getContent();
+// The latest role and the station whose card shows it (Memorial's CAIR desk); no line without both.
+const latest = latestRole(experience);
+const station = latest && ROUTE.flatMap((e) => (e.kind === 'stop' ? (e.stations ?? []) : [])).find((s) => s.content === latest.id);
 const m = entry.marks;
 const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
 const mailto = `mailto:${site.socials.email}`;
@@ -35,11 +39,20 @@ const style = (k: string) => `--at: ${m[k]!.at}`;
   </div>
 </section>
 
-<section class="beat" style={style('tower')} data-at={m.tower!.at} data-hold={m.tower!.hold}>
+<section class="beat beat--name" style={style('tower')} data-at={m.tower!.at} data-hold={m.tower!.hold}>
   <div class="beat-inner">
     <p class="mono"><span class="rule"></span>{site.location} · {site.availability}</p>
     <h1 class="headline">{site.name}</h1>
     <p class="subline">{site.headline}</p>
+    {
+      latest && station && (
+        <p class="mono latest">
+          <a href={`#${station.id}`} data-follow>
+            Latest: {latest.line}
+          </a>
+        </p>
+      )
+    }
     <p class="actions">
       <a class="act" href="#queens-battery" data-follow>
         <span class="b">[</span>&nbsp;Follow the signal ↓&nbsp;<span class="b">]</span>
