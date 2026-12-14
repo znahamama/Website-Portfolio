@@ -2,7 +2,7 @@
 
 A scroll-driven 3D journey through St. John's, Newfoundland and Labrador. Each landmark along the way presents one project or part of my experience. The terrain is real elevation data, the buildings come from OpenStreetMap, and the landmarks are modelled from photographs. The journey opens at Cabot Tower with the signal RECEIVING and ends back there with it TRANSMITTING. Everything on the journey is also at [`/list/`](https://znahamama.github.io/Website-Portfolio/list/), one plain document with no 3D.
 
-Live: https://znahamama.github.io/Website-Portfolio/. **Launch pending:** that address still serves the old static site (its source was `legacy/`, removed from the tree and kept in git history at `7a6cb6f`). This rebuild is on the `rebuild` branch and replaces it when merged, and the old site's page URLs then redirect to their new places.
+Live: https://znahamama.github.io/Website-Portfolio/. The old site's page URLs redirect to their new places.
 
 ## The stops
 
