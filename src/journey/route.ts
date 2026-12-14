@@ -361,7 +361,10 @@ export const NIGHT_SKY = {
     at: [124.75, 141.25, 185.25, 204.5] as const,
     grow: 0.86,
     shift: [-0.14, 0.05] as const,
-    phone: [0, 0.48] as const,
+    phone: [0, 0.44] as const,
+    /** Phones: the lens over the pass (× fov, by the same weight as the lift): the globe ~15% larger, centred in the
+     * space between the top bar and the panel (2026-12-14). Gone by phoneOut, so the descent starts from step 1's framing. */
+    phoneGrow: 0.87,
     phoneAt: [105.5, 115.1] as const,
     phoneOut: [210, 224] as const,
   },

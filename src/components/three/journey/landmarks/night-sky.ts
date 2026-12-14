@@ -1631,7 +1631,10 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
         else Object.assign(g, path.last);
       } else path.at(u, g);
       g.lon += turnAt(u);
-      if (portrait) g.sy += NIGHT_SKY.frame.phone[1] * fk;
+      if (portrait) {
+        g.fov *= MathUtils.lerp(1, NIGHT_SKY.frame.phoneGrow, fk);
+        g.sy += NIGHT_SKY.frame.phone[1] * fk;
+      }
       else {
         g.fov *= MathUtils.lerp(1, NIGHT_SKY.frame.grow, fk);
         g.sx += NIGHT_SKY.frame.shift[0] * fk;
