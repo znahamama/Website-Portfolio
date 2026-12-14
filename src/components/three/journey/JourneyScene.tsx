@@ -557,16 +557,19 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     /** The camera the route and the active landmark's rig give at journey position uu (no panel, no parallax). */
     // (The near plane the rig asks for at the pose just sampled: a desk at arm's length, Memorial's CAIR.)
     let poseNear = 1;
+    let poseStill = 0;
     const poseAt = (uu: number, pos: Vector3, target: Vector3) => {
       let f = path.sample(uu, pos, target, terrain.at);
       const en = t.entries.find((e) => uu < e.end) ?? t.entries[t.entries.length - 1]!;
       const rig = landmarkOf(en.entry);
       poseNear = 1;
+      poseStill = 0;
       if (rig?.camera) {
-        const shot = { pos, target, fov: f, near: 1 };
+        const shot = { pos, target, fov: f, near: 1, still: 0 };
         rig.camera(frame(en, uu), shot);
         f = shot.fov;
         poseNear = shot.near;
+        poseStill = shot.still;
         const floor = terrain.at(pos.x, pos.z) + path.clearance;
         if (pos.y < floor) pos.y = floor;
       }
@@ -574,6 +577,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     };
     let fov = poseAt(u, desired.pos, desired.target);
     const near = poseNear;
+    const still = poseStill;
     if (debug) {
       // ?debug: the current stop's fitted subject (route.ts `fit`) as the live camera sees it, in CSS px: its bounds,
       // the safe area it was solved for, the teaser's text now, and whether the subject is cropped or under the teaser.
@@ -862,7 +866,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       const near = te.index > 0 ? desired.pos.distanceTo(desired.target) : Infinity;
       // A long lens magnifies the sway: keep its on-screen size that of a 46° lens.
       const lens = Math.min(1, Math.tan(MathUtils.degToRad(fov) / 2) / Math.tan(MathUtils.degToRad(23)));
-      const reach = Math.min(Math.min(desired.pos.distanceTo(desired.focus), near) * 0.035, 22) * lens;
+      const reach = Math.min(Math.min(desired.pos.distanceTo(desired.focus), near) * 0.035, 22) * lens * (1 - still);
       desired.right.setFromMatrixColumn(camera.matrix, 0);
       desired.up.setFromMatrixColumn(camera.matrix, 1);
       camera.position.addScaledVector(desired.right, s.par.x * reach).addScaledVector(desired.up, s.par.y * reach * 0.6);

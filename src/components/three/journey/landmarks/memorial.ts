@@ -1261,8 +1261,13 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     // The laptop (as at the library: its base, the lid tilted back, the screen plane), the keys (`keys`, a lit grid).
     const hingeZ = 0.76;
     geo.box(P3(0, 0, hingeZ - 0.12), fx, fz, 0.35, 0.24, F + D, F + D + 0.016, K.metal, 0, 0.6);
-    const tilt = 0.26;
+    // The lid opened so the screen faces your eyes square on: its normal through its centre passes through them (the
+    // first-person view then looks straight along it: a rectangle, level, no keystone).
     const lidH = 0.222;
+    const ez = eye.clone().sub(R).dot(fz);
+    const ey = eye.y - F;
+    let tilt = 0.6;
+    for (let k = 0; k < 30; k++) tilt = Math.atan2(ey - (D + 0.016 + (lidH / 2) * Math.cos(tilt)), hingeZ + (lidH / 2) * Math.sin(tilt) - ez);
     const lid = (z: number, y: number) => [z + y * Math.sin(tilt), D + 0.016 + y * Math.cos(tilt)] as const;
     {
       const [z0, y0] = lid(hingeZ + 0.006, 0);
@@ -1344,6 +1349,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       headC: eye.clone().addScaledVector(fz, -0.07).setY(eye.y - 0.03),
       screenC,
       sUp,
+      /** The screen's normal (towards your eyes, through them). */
+      sN: fz.clone().multiplyScalar(-Math.cos(tilt)).setY(Math.sin(tilt)),
       SW,
       SH,
       box: [sCorner(-1, -1), sCorner(1, -1), sCorner(1, 1), sCorner(-1, 1)],
@@ -2870,6 +2877,8 @@ def test_create_task(client):
   const leanUp = cair.fz.clone().multiplyScalar(1).setY(1.4).normalize();
   /** How far right of the way the eye comes up behind you (m: over your right shoulder). */
   const CAIR_SIDE = 0.3;
+  const sqPos = new Vector3();
+  const sqDir = cair.sN.clone().negate();
   /** The seated view's fit from the eye at p: the direction to the screen's middle as the frame sees it, and the
    * vertical fov (degrees) at which the screen fills 76% of the frame's height (or 82% of its width, if that binds),
    * leaving room over its top-left corner for its tag's label (tags.ts hides one within EDGE of the frame). */
@@ -3026,17 +3035,21 @@ def test_create_task(client):
           // Seated, the gaze on the screen's middle as the frame sees it (the middle of its corners' angular extent),
           // and the lens fitted so the screen fills the frame (76% of its height, or 82% of its width on phones).
           const fit = screenFit(cam3, pc.aspect);
+          // Seated (`square`): on the screen's normal through its centre, at the eye's distance, looking straight along it
+          // (zero roll: the screen's edges are level), so the screen is an exact rectangle in the frame's middle.
+          const square = smooth(vSeat - 3, vSeat, vh) * (1 - lean);
+          if (square > 0) cam3.lerp(sqPos.copy(cair.screenC).addScaledVector(cair.sN, cair.screenC.distanceTo(cair.eye)), square);
           const d = turnTowards(dPath, toScreen >= 1 ? fit.dir : dScreen, toScreen);
+          // (Turning onto the screen: aim at the fitted middle once the turn is nearly done.)
+          if (toScreen > 0 && toScreen < 1) turnTowards(d, fit.dir, smooth(0.6, 1, toScreen));
+          if (square > 0) turnTowards(d, sqDir, square);
+          cam.still = Math.max(cam.still ?? 0, smooth(vSeat - 6, vSeat, vh) * (1 - lean));
           if (lean > 0) turnTowards(d, leanUp, lean);
           // (Seated, the target is the screen itself: JourneyScene's pointer parallax scales with the distance to it,
           // which at this long a lens would swing the screen across the frame.)
           const look = MathUtils.lerp(len, cam3.distanceTo(cair.screenC), smooth(vSeat - 6, vSeat, vh) * (1 - lean));
           tgt3.copy(cam3).addScaledVector(d, look);
           const zoom = smooth(vSeat - 14, vSeat, vh) * (1 - smooth(e.cues.cairDone!, e.end, f.u));
-          if (toScreen > 0 && toScreen < 1) {
-            // (Turning onto the screen: aim at the fitted middle once the turn is nearly done.)
-            tgt3.copy(cam3).addScaledVector(turnTowards(d.clone(), fit.dir, smooth(0.6, 1, toScreen)), look);
-          }
           cam.fov = MathUtils.lerp(cam.fov, fit.fov, zoom);
           let dmin = cair.headC.distanceTo(cam3) - 0.16;
           for (const q of cair.near) dmin = Math.min(dmin, q.distanceTo(cam3));

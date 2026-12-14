@@ -41,6 +41,8 @@ export interface CameraShot {
   fov: number;
   /** The near plane (m; 1 unless a rig brings something closer: Memorial's CAIR desk). */
   near?: number;
+  /** 0..1: how much of the pointer's parallax nudge to hold off (1: none; Memorial's CAIR desk, square to the screen). */
+  still?: number;
 }
 
 export interface LandmarkFrame {

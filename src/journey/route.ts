@@ -1113,7 +1113,7 @@ export const MEM_CAIR_AT = (() => {
 })();
 /** The hall and its light well as rings (tower metres), for the building check's exemption (`interior`). */
 /** The laptop's screen seen from the seated eye: its middle `dist` m ahead (horizontal), `drop` m below the eye. */
-export const MEM_CAIR_SCREEN = { dist: 0.58, drop: 0.48 } as const;
+export const MEM_CAIR_SCREEN = { dist: 0.62, drop: 0.5 } as const;
 /** The eye's height over the hall's floor leaning back (k 0 → 1: seated → leaning back). */
 const MEMORIAL_CAIR_EYE = (k: number) => MEM_CAIR.eyeSeat + (MEM_CAIR.eyeLean - MEM_CAIR.eyeSeat) * k * k * (3 - 2 * k);
 /** Memorial's interior (the CAIR hall and its light well), for the stop and the end move. */
