@@ -242,6 +242,7 @@ export function startStations() {
       if (b.hidden === on) b.hidden = !on && document.activeElement !== b;
       if (s && (on || !b.hidden)) {
         b.style.transform = `translate(${s.x0}px, ${s.y0}px)`;
+        b.classList.toggle('station-btn--hint', !!s.hint);
         b.style.width = `${Math.max(0, s.x1 - s.x0)}px`;
         b.style.height = `${Math.max(0, s.y1 - s.y0)}px`;
       }

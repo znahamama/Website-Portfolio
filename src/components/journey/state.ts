@@ -125,6 +125,9 @@ export interface StationBox {
   on: boolean;
   /** Its label as the scene shows it (the button's accessible name). */
   label: string;
+  /** The scene draws no brackets round it now (an untagged station, or CAIR's screen filling the frame): the page's
+   * button draws its own corner brackets, so it still reads as clickable. */
+  hint?: boolean;
 }
 
 export const journey = {

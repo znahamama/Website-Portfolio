@@ -117,6 +117,13 @@
   .kicker {
     @apply font-sans text-xs font-semibold tracking-[0.08em] uppercase;
   }
+  /* An award's short tag (the journey's .award-tag): accent text in a hairline accent frame. */
+  .award-tag {
+    display: inline-block;
+    padding: 0.3rem 0.6rem;
+    border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+    line-height: 1.2;
+  }
 
   /* Text link: mustard by default, or the project accent inside [style*=--accent]. */
   .link,

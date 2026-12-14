@@ -27,6 +27,13 @@ highlights:
     proposed start and end, and a message.
   - Real-time chat with text and image messages, read receipts and timestamps.
   - A fixer dashboard with total earnings and a breakdown by category.
+# Panel text (round 4, approved 2026-12-14): condensed from the fields below; ** marks a number in the accent.
+short:
+  summary: "A Flutter and Firebase marketplace: post a task, get offers from local fixers, chat in real time."
+  bullets:
+    - "Built the entire app end to end on a **5**-person team."
+    - "Jobs with up to **4** photos and dates; fixers find them on a Google Map and send offers."
+    - "Real-time chat with images and read receipts; a fixer dashboard of earnings by category."
 stack: [flutter, dart, firebase]
 links:
   repo: https://github.com/znahamama/JobDone-App-

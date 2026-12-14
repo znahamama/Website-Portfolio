@@ -20,4 +20,14 @@ stats:
   testsFrom: 510
   testsTo: 1579
   verificationTests: 107
+# Panel text (round 4, approved 2026-12-14): condensed from the fields above; ** marks a number in the accent.
+short:
+  bullets:
+    - "**82** pull requests merged through code review on a **5**-person team; now in production."
+    - "Wrote about **950** of the project's **1,579** automated tests (up from **510**)."
+    - "Built an LLM chat that explains a match and re-runs it with adjusted criteria."
+  card:
+    - "Built an LLM chat that explains a match and re-runs it with adjusted criteria."
+    - "Owned two-step email verification end to end, covered by **107** tests."
+    - "In production; demoed live to CAIR staff and guests from techNL, industry and government."
 status: ready

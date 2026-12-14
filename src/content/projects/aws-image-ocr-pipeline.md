@@ -31,6 +31,13 @@ highlights:
   - >-
     Private by default: public access fully blocked, least-privilege IAM roles, and no long-lived
     credentials exposed to clients.
+# Panel text (round 4, approved 2026-12-14): condensed from the fields below; ** marks a number in the accent.
+short:
+  summary: "A secure, serverless AWS pipeline: upload images, extract their text, query it through a REST API."
+  bullets:
+    - "Uploads go straight to private S3 by presigned URL (**5**-minute default), skipping API Gateway."
+    - "An S3 event triggers a Lambda: SHA-256 hash, Rekognition OCR, metadata in DynamoDB."
+    - "Private by default: public access blocked, least-privilege IAM, no long-lived client credentials."
 stack: [python, rest-apis, aws-lambda, api-gateway, amazon-s3, dynamodb, amazon-rekognition, iam, cloudwatch]
 links:
   repo: https://github.com/znahamama/aws-check-image-pipeline

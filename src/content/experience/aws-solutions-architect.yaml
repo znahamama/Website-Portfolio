@@ -11,4 +11,8 @@ badge:
   # The official badge as issued via Credly (600×600, transparent), supplied by Ziad.
   src: journey/memorial/aws-saa-badge.png
   alt: AWS Certified Solutions Architect – Associate badge
+# Panel text (round 4, approved 2026-12-14): condensed from the fields above; ** marks a number in the accent.
+short:
+  summary: "Associate-level certification, exam SAA-C03."
+  bullets: []
 status: ready

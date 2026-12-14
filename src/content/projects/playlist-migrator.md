@@ -10,6 +10,12 @@ summary: >-
   A Python script that transfers playlists from Anghami to Spotify. It parses an HTML file exported from
   Anghami with Beautiful Soup, extracts each song and artist, and creates a matching playlist in the user's
   Spotify account through the Spotify Web API, using Spotipy.
+# Panel text (round 4, approved 2026-12-14): condensed from the fields below; ** marks a number in the accent.
+short:
+  summary: "A Python script that moves playlists from Anghami to Spotify."
+  bullets:
+    - "Parses Anghami's HTML export with Beautiful Soup for every song and artist."
+    - "Creates the matching Spotify playlist through the Spotify Web API, using Spotipy."
 stack: [python, web-scraping, rest-apis]
 links:
   repo: https://github.com/znahamama/PlaylistMigrator

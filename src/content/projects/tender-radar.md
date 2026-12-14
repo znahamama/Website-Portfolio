@@ -36,6 +36,13 @@ highlights:
   - >-
     A human review queue: reviewers accept, correct or reject each gate; decisions are append-only and
     override the model, never the rules.
+# Panel text (round 4, approved 2026-12-14): condensed from the fields below; ** marks a number in the accent.
+short:
+  summary: "Triages federal IT tenders for a fictional St. John's firm, with the exact quote behind every answer."
+  bullets:
+    - "**88%** of fields right on a blind 20-notice test vs **77%** for keywords; **0** false blocks."
+    - "**0** of **20** prompt-injection attacks reached their target; the model flagged all **20**."
+    - "The LLM only extracts quotes; versioned Python rules decide. Serverless AWS, all in Terraform."
 stack: [python, django, postgresql, aws-lambda, api-gateway, eventbridge, terraform, docker, github-actions, llm-integration, llm-evals]
 links:
   repo: https://github.com/znahamama/tender-radar

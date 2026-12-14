@@ -14,4 +14,10 @@ courses:
   - { code: COMP 4304, title: Data Visualization, grade: A, mark: 88 }
   - { code: COMP 2005, title: Software Engineering, grade: A, mark: 82 }
 highlight: Term GPA 4.00 · Winter 2023
+# Panel text (round 4, approved 2026-12-14): condensed from the fields above; ** marks a number in the accent.
+short:
+  bullets:
+    - "Term GPA **4.00** · Winter 2023"
+    - "COMP 2006 Computer Networking · **A · 95**"
+    - "COMP 4768 Software Development for Mobile Devices · **A · 92**"
 status: ready

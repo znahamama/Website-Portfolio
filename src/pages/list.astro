@@ -5,7 +5,7 @@
  */
 import JourneyLayout from '../layouts/JourneyLayout.astro';
 import TopBar from '../components/journey/TopBar.astro';
-import { courseGrade, experienceDates, getContent, isTodo, projectPath } from '../lib/content';
+import { courseGrade, experienceDates, getContent, isTodo, projectLinks, projectPath } from '../lib/content';
 import { withBase } from '../lib/url';
 
 const { site, featured, more, experience, skills } = await getContent();
@@ -44,7 +44,7 @@ import terrain from '../../public/journey/terrain.json';
               <h3>{e.title}</h3>
               <p class="mono meta">
                 {KIND[e.kind]} · {e.org}
-                {!isTodo(e.start) && ` · ${experienceDates(e)}`}
+                {!isTodo(e.start) && <> · <span class="nowrap">{experienceDates(e)}</span></>}
               </p>
               <p>{e.summary}</p>
               {e.courses && e.courses.length > 0 && (
@@ -89,15 +89,11 @@ import terrain from '../../public/journey/terrain.json';
             const p = project.data;
             return (
               <li>
+                {p.awardTag && <p class="mono award-tag" title={p.award}>{p.awardTag}</p>}
                 <h3>{p.title}</h3>
                 <p class="mono meta">
                   {!isTodo(p.year) && p.year}
-                  {p.award && (
-                    <>
-                      {' · '}
-                      <span class="accent">●</span> {p.award}
-                    </>
-                  )}
+                  {p.award && ` · ${p.award}`}
                 </p>
                 <p>{p.summary}</p>
                 <p class="mono meta">{p.stack.map((s) => skillName.get(s.id) ?? s.id).join(' · ')}</p>
@@ -107,21 +103,11 @@ import terrain from '../../public/journey/terrain.json';
                       Case study&nbsp;<span aria-hidden="true">→</span>
                     </a>
                   )}
-                  {p.links.live && (
-                    <a class="act" href={p.links.live} target="_blank" rel="noopener noreferrer">
-                      Live demo&nbsp;<span aria-hidden="true">↗</span>
+                  {projectLinks(project).map((l) => (
+                    <a class="act" href={l.href} target="_blank" rel="noopener noreferrer">
+                      {l.label}&nbsp;<span aria-hidden="true">↗</span>
                     </a>
-                  )}
-                  {p.links.demo && (
-                    <a class="act" href={p.links.demo} target="_blank" rel="noopener noreferrer">
-                      Demo video&nbsp;<span aria-hidden="true">↗</span>
-                    </a>
-                  )}
-                  {p.links.repo && (
-                    <a class="act" href={p.links.repo} target="_blank" rel="noopener noreferrer">
-                      Code&nbsp;<span aria-hidden="true">↗</span>
-                    </a>
-                  )}
+                  ))}
                 </p>
               </li>
             );

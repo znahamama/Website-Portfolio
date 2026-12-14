@@ -1,0 +1,12 @@
+---
+/**
+ * A short panel line (the content's `short`): text with `**…**` around a key number, which shows in the accent
+ * (.num). Plain text otherwise; no other markup is read.
+ */
+interface Props {
+  text: string;
+}
+const parts = Astro.props.text.split('**');
+---
+
+{parts.map((t, i) => (i % 2 ? <span class="num">{t}</span> : t))}

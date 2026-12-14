@@ -7,8 +7,9 @@
  * J4+: a stop with contact content adds a branch here.
  */
 import { Picture } from 'astro:assets';
-import { courseGrade, experienceDates, getContent, isTodo, projectPath } from '../../lib/content';
+import { courseGrade, experienceDates, getContent, isTodo, projectLinks, projectPath } from '../../lib/content';
 import { withBase } from '../../lib/url';
+import Emph from './Emph.astro';
 import { chapterNumber, type Moment, type Stop, type TimelineEntry } from '../../journey/route';
 
 interface Props {
@@ -53,39 +54,24 @@ const experienceChapters = entries.flatMap((te) => {
               </button>
             </div>
             <div class="chapter-scroll">
+            {p.awardTag && <p class="mono award-tag" title={p.award}>{p.awardTag}</p>}
             <h2 class="chapter-title" id={`${id}-title`}>{p.title}</h2>
-            {p.award && (
-              <p class="mono award">
-                <span class="accent">●</span>
-                {p.award}
-              </p>
-            )}
-            <p class="lead">{p.summary}</p>
+            <p class="lead">{p.short?.summary ?? p.summary}</p>
             {stop.kind === 'moment' && stop.panelNote && <p class="mono dim panel-note">{stop.panelNote}</p>}
-            {p.role && (
-              <section class="chapter-section">
-                <h3 class="mono">Role</h3>
-                <p class="text">{p.role}</p>
-              </section>
-            )}
-            {p.highlights.length > 0 && (
-              <section class="chapter-section">
-                <h3 class="mono">Highlights</h3>
-                <ul class="highlights">
-                  {p.highlights.map((h) => (
-                    <li>{h}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            <section class="chapter-section">
-              <h3 class="mono">Stack</h3>
-              <ul class="stack">
-                {p.stack.map((s) => (
-                  <li>{skillName.get(s.id) ?? s.id}</li>
+            {(p.short?.bullets.length ?? 0) > 0 && (
+              <ul class="highlights short">
+                {p.short!.bullets.map((h) => (
+                  <li>
+                    <Emph text={h} />
+                  </li>
                 ))}
               </ul>
-            </section>
+            )}
+            <ul class="stack" aria-label="Stack">
+              {p.stack.map((s) => (
+                <li>{skillName.get(s.id) ?? s.id}</li>
+              ))}
+            </ul>
             {media && (
               <section class="chapter-section">
                 <figure class="media">
@@ -122,21 +108,11 @@ const experienceChapters = entries.flatMap((te) => {
                   Case study&nbsp;<span aria-hidden="true">→</span>
                 </a>
               )}
-              {p.links.live && (
-                <a class="act" href={p.links.live} target="_blank" rel="noopener noreferrer">
-                  Live demo&nbsp;<span aria-hidden="true">↗</span>
+              {projectLinks(project).map((l) => (
+                <a class="act" href={l.href} target="_blank" rel="noopener noreferrer">
+                  {l.label}&nbsp;<span aria-hidden="true">↗</span>
                 </a>
-              )}
-              {p.links.demo && (
-                <a class="act" href={p.links.demo} target="_blank" rel="noopener noreferrer">
-                  Demo video&nbsp;<span aria-hidden="true">↗</span>
-                </a>
-              )}
-              {p.links.repo && (
-                <a class="act" href={p.links.repo} target="_blank" rel="noopener noreferrer">
-                  Code&nbsp;<span aria-hidden="true">↗</span>
-                </a>
-              )}
+              ))}
             </p>
             </div>
           </article>
@@ -160,9 +136,21 @@ const experienceChapters = entries.flatMap((te) => {
               <section class="chapter-section">
                 <h3 class="experience-title">{x.title}</h3>
                 <p class="mono">
-                  {x.org} · {experienceDates(x)}
+                  {x.org} · <span class="nowrap">{experienceDates(x)}</span>
                 </p>
-                <p class="text">{x.summary}</p>
+                <p class="text">{x.short?.summary ?? x.summary}</p>
+                {x.short ? (
+                  x.short.bullets.length > 0 && (
+                    <ul class="highlights short">
+                      {x.short.bullets.map((b) => (
+                        <li>
+                          <Emph text={b} />
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                ) : (
+                  <>
                 {x.courses && x.courses.length > 0 && (
                   <ul class="highlights">
                     {x.courses.map((c) => (
@@ -180,6 +168,8 @@ const experienceChapters = entries.flatMap((te) => {
                   </ul>
                 )}
                 {x.highlight && <p class="text highlight">{x.highlight}</p>}
+                  </>
+                )}
                 {x.link && (
                   <p class="chapter-links">
                     <a class="act" href={x.link} target="_blank" rel="noopener noreferrer">

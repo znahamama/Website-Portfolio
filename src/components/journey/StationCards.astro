@@ -18,6 +18,7 @@
  */
 import { courseGrade, experienceDates, experienceMarks, getContent, termDates } from '../../lib/content';
 import { withBase } from '../../lib/url';
+import Emph from './Emph.astro';
 import { MEM_COURSES, MEM_DATES, MEM_TOASTS, type TimelineEntry } from '../../journey/route';
 
 interface Props {
@@ -117,14 +118,14 @@ const stations = entries.flatMap((te) => {
               <h2 class="station-title" id={`${id}-title`}>
                 {x.title}
               </h2>
-              <p class="mono">{x.org}</p>
+              <p class="mono station-org">{x.org}</p>
               <p class="mono dim">{experienceDates(x)}</p>
               {station.which === 'end' && (
                 <p class="mono station-status">
                   <span aria-hidden="true">✓</span>&nbsp;Complete
                 </p>
               )}
-              <p class="text">{x.summary}</p>
+              <p class="text lead">{x.short?.summary ?? x.summary}</p>
               {x.stats && (x.stats.prsMerged !== undefined || x.stats.testsTo !== undefined) && (
                 <dl class="station-stats">
                   {x.stats.prsMerged !== undefined && (
@@ -155,6 +156,18 @@ const stations = entries.flatMap((te) => {
                   )}
                 </dl>
               )}
+              {x.short ? (
+                (x.short.card ?? x.short.bullets).length > 0 && (
+                  <ul class="highlights short">
+                    {(x.short.card ?? x.short.bullets).map((b) => (
+                      <li>
+                        <Emph text={b} />
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : (
+                <>
               {x.courses && x.courses.length > 0 && (
                 <ul class="station-courses">
                   {x.courses.map((c) => (
@@ -172,6 +185,8 @@ const stations = entries.flatMap((te) => {
                 </ul>
               )}
               {x.highlight && <p class="text highlight">{x.highlight}</p>}
+                </>
+              )}
               {x.link && (
                 <p class="chapter-links">
                   <a class="act" href={x.link} target="_blank" rel="noopener noreferrer">

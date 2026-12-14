@@ -33,6 +33,13 @@ highlights:
     No number on any chart comes from an AI model. The Three.js Flame Sandbox is a labelled teaching model,
     not a simulation.
   - Works without an API key and offline, serving precomputed answers and in-browser search.
+# Panel text (round 4, approved 2026-12-14): condensed from the fields below; ** marks a number in the accent.
+short:
+  summary: "Counts the real NASA fire tests run in Moon-base air, and shows where the evidence stops."
+  bullets:
+    - "**2** of **134** solid-material space fire tests burned in Moon-base air; none in partial gravity."
+    - "Every point cites its source; the pipeline fails if a quote doesn't match word for word."
+    - "Cited Q&A over **246** passages (BM25, Claude Haiku 5.5); no chart number comes from AI."
 stack: [python, javascript, vite, echarts, three-js, llm-integration, rag, vercel]
 links:
   repo: https://github.com/znahamama/flame-frontier
@@ -64,6 +71,7 @@ media:
       highlighted (NASA and challenge text in blue, the site's own summaries in orange and ranked lower), and
       the six passages listed below.
 award: 2nd place, St. John's local event, NASA Space Apps Challenge 2026
+awardTag: 2nd place · NASA Space Apps 2026 · St. John's
 scene:
   color: red
 status: ready

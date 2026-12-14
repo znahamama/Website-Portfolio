@@ -3347,7 +3347,11 @@ def test_create_task(client):
           const on = f.active && !box.behind && vhNow >= S0.from && vhNow < S0.to && x0 > 0 && x1 < innerWidth && y0 > 0 && y1 < innerHeight && y1 - y0 > 24;
           // (CAIR: its label is clickable too: the button covers the screen and reaches up over the tag's label.)
           const lab = r.st.id === 'cair' && show ? labelRect(r.i, { x0, y0 }) : null;
-          journey.stations[r.st.id] = lab ? { x0: Math.min(x0, lab.x0), y0: Math.min(y0, lab.y0), x1: Math.max(x1, lab.x1), y1, on, label: LABELS[r.i]! } : { x0, y0, x1, y1, on, label: LABELS[r.i]! };
+          // (No brackets in the scene (the AWS banner, untagged; CAIR's screen filling the frame): the button draws its own.)
+          const hint = !!r.st.untagged || big;
+          journey.stations[r.st.id] = lab
+            ? { x0: Math.min(x0, lab.x0), y0: Math.min(y0, lab.y0), x1: Math.max(x1, lab.x1), y1, on, label: LABELS[r.i]!, hint }
+            : { x0, y0, x1, y1, on, label: LABELS[r.i]!, hint };
         }
       }
       tags.end(f.dt, f.pixelRatio, frozen);

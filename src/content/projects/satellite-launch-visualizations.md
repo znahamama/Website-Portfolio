@@ -12,6 +12,12 @@ summary: >-
   Using real-world launch data from 1957 to early 2025, this Jupyter Notebook dashboard explores global
   satellite activity by country, purpose and continent, revealing key trends and inequality in access to space
   technology.
+# Panel text (round 4, approved 2026-12-14): condensed from the fields below; ** marks a number in the accent.
+short:
+  summary: "A Jupyter dashboard of global satellite activity, from 1957 launches to early 2025."
+  bullets:
+    - "Explores launches by country, purpose and continent."
+    - "Shows key trends, and the inequality in access to space technology."
 stack: [python, pandas, matplotlib, geopandas, jupyter]
 links:
   repo: https://github.com/znahamama/Global-Satellite-Launch-Visualizations

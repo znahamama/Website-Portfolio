@@ -53,6 +53,26 @@ function noTodoWhenReady(data: { status: 'draft' | 'ready' }, ctx: z.RefinementC
   }
 }
 
+// ── short panel text ────────────────────────────────────────────────────────
+/** A bullet for a panel: at most SHORT_WORDS words (`**…**` marks a key number, shown in the accent). */
+const SHORT_WORDS = 18;
+const shortLine = z
+  .string()
+  .min(1)
+  .refine((s) => s.replace(/\*\*/g, '').trim().split(/\s+/).length <= SHORT_WORDS, `at most ${SHORT_WORDS} words`);
+/**
+ * The scannable version a chapter panel or station card shows (round 4, approved 2026-12-14): one summary line and at
+ * most 3 bullets, condensed from the entry's own text (never new facts). The full text stays for /list/ and the case
+ * study. `card`: a station card's bullets where they differ (CAIR's card shows its stats, so its bullets skip them).
+ */
+const short = z
+  .strictObject({
+    summary: z.string().min(1).optional(),
+    bullets: z.array(shortLine).max(3).default([]),
+    card: z.array(shortLine).max(3).optional(),
+  })
+  .optional();
+
 // ── projects ────────────────────────────────────────────────────────────────
 // One Markdown file per project in src/content/projects/<slug>.md; the body is the write-up.
 
@@ -98,6 +118,10 @@ const projects = defineCollection({
         media: orTodo(z.array(z.discriminatedUnion('kind', [imageMedia, videoMedia]))),
         architecture: z.strictObject({ src: image(), alt: z.string().min(1) }).optional(),
         award: z.string().min(1).optional(),
+        /** The award as a short tag on the teaser, panel, list and case study ("2nd place · NASA Space Apps 2026"): only
+         * with `award`, and only words from it. */
+        awardTag: z.string().min(1).max(48).optional(),
+        short,
         /**
          * The project's house in the 3D harbour. `color` is its jellybean house colour, also its accent on the
          * card and project page (required for featured projects). P4 adds position etc. here.
@@ -106,6 +130,7 @@ const projects = defineCollection({
         status,
       })
       .superRefine((data, ctx) => {
+        if (data.awardTag && !data.award) ctx.addIssue({ code: 'custom', path: ['awardTag'], message: 'needs `award`' });
         if (data.tier !== 'featured') return;
         if (!data.problem) ctx.addIssue({ code: 'custom', path: ['problem'], message: 'required for featured projects' });
         if (!data.role) ctx.addIssue({ code: 'custom', path: ['role'], message: 'required for featured projects' });
@@ -135,6 +160,7 @@ const experience = defineCollection({
       end: orTodo(yearMonth).optional(),
       summary: z.string().min(1),
       bullets: z.array(z.string().min(1)).default([]),
+      short,
       /** One standout line, shown apart from the bullets. */
       highlight: z.string().min(1).optional(),
       /** Courses with their grades (education; Memorial's library station pops them up one by one). */

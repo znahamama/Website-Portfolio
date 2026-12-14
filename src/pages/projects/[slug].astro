@@ -11,6 +11,7 @@ import {
   imagesOf,
   isTodo,
   neighbours,
+  projectLinks,
   projectPath,
   roleSummary,
   shapeOf,
@@ -53,11 +54,7 @@ const coverFull = cover ? await full(cover.src) : undefined;
 const galleryFull = await Promise.all(gallery.map((m) => full(m.src)));
 const archFull = p.architecture && !coverIsDiagram ? await full(p.architecture.src) : undefined;
 
-const linkList = [
-  p.links.repo && { href: p.links.repo, label: 'Code on GitHub' },
-  p.links.live && { href: p.links.live, label: 'Live demo' },
-  p.links.demo && { href: p.links.demo, label: 'Demo video' },
-].filter((l): l is { href: string; label: string } => Boolean(l));
+const linkList = projectLinks(project);
 
 // Search results cut at ~155 characters: the title and tagline (every one ≤ 140), not the summary cut mid-word.
 const description = `${p.title}: ${p.tagline}.`;
@@ -78,16 +75,9 @@ const description = `${p.title}: ${p.tagline}.`;
               <span>Featured project</span>
               {!isTodo(p.year) && <><span aria-hidden="true" class="h-1 w-1 rounded-full bg-(--accent)" /><span>{p.year}</span></>}
             </p>
-            <h1 class="mt-4 text-h1 font-bold">{p.title}</h1>
+            {p.awardTag && <p class="kicker award-tag mt-5 text-(--accent)">{p.awardTag}</p>}
+            <h1 class:list={[p.awardTag ? 'mt-3' : 'mt-4', 'text-h1 font-bold']}>{p.title}</h1>
             <p class="mt-5 max-w-[48ch] text-lead text-muted">{p.tagline}</p>
-            {
-              p.award && (
-                <p class="mt-6 inline-flex rounded-full bg-(--accent) px-3.5 py-1.5 text-sm font-semibold text-night">
-                  <span aria-hidden="true">★&nbsp;</span>
-                  {p.award}
-                </p>
-              )
-            }
 
             <dl class="mt-8 grid grid-cols-2 gap-x-10 gap-y-5 text-sm sm:grid-cols-[auto_auto_1fr]">
               {
@@ -117,6 +107,14 @@ const description = `${p.title}: ${p.tagline}.`;
                         </a>
                       ))}
                     </dd>
+                  </div>
+                )
+              }
+              {
+                p.award && (
+                  <div class="col-span-2 sm:col-span-3">
+                    <dt class="kicker text-muted">Award</dt>
+                    <dd class="mt-1 font-medium">{p.award}</dd>
                   </div>
                 )
               }
@@ -298,7 +296,7 @@ const description = `${p.title}: ${p.tagline}.`;
           <span class="mt-1 block font-display text-lead font-semibold text-(--accent)">{prev.data.title}</span>
         </a>
         <a href={withBase('list/')} class="link order-last justify-self-center text-sm font-semibold md:order-none">
-          Back to all work
+          All work
         </a>
         <a href={withBase(projectPath(next))} class="group rounded-md border border-line p-5 text-right hover:border-(--accent)" style={accentStyle(next)}>
           <span class="kicker text-muted">Next →</span>

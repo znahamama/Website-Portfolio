@@ -159,6 +159,19 @@ export function projectPath(p: Project): string {
   return `projects/${p.data.slug}/`;
 }
 
+/**
+ * A project's outside links, worded and ordered the same everywhere (the chapter panel, /list/, the case study):
+ * "Live demo", "Demo video", "GitHub". The case study link (internal) is the caller's.
+ */
+export function projectLinks(p: Project): { href: string; label: string }[] {
+  const l = p.data.links;
+  return [
+    l.live && { href: l.live, label: 'Live demo' },
+    l.demo && { href: l.demo, label: 'Demo video' },
+    l.repo && { href: l.repo, label: 'GitHub' },
+  ].filter((x): x is { href: string; label: string } => Boolean(x));
+}
+
 /** The project's house colour, or undefined for "more" projects. */
 export function houseColor(p: Project): HouseColor | undefined {
   return p.data.scene?.color;
