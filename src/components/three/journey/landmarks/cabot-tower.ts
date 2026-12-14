@@ -1,5 +1,5 @@
 import { CircleGeometry, Group, MathUtils, Mesh, PlaneGeometry, Vector3 } from 'three';
-import { INTRO_UNIT } from '../../../../journey/route';
+import { introQ } from '../../../../journey/route';
 import {
   SIGNAL_BEARING,
   SIGNAL_HALF_ANGLE,
@@ -15,8 +15,8 @@ import type { Landmark, LandmarkContext } from './types';
 /**
  * Stop 0: Cabot Tower and the intro, exactly as the lab (/lab/signal/ at 3a9dfb4)
  * plays them. The reveal timing below is copied from the lab's SignalScene.tsx and
- * measured in lab progress (q = vh into the stop / INTRO_UNIT), so the first
- * screens match the lab frame for frame. The lab's own files stay untouched.
+ * measured in lab progress (q = route.ts introQ(vh into the stop): the lab's keys on the journey's shorter intro), so the
+ * first screens match the lab's frames in the same order. The lab's own files stay untouched.
  *
  * The intro owns the terrain's build: edges, scan, then stone, spreading out from
  * the tower. Past the intro everything stays built.
@@ -122,7 +122,7 @@ export function createCabotTower(ctx: LandmarkContext): TowerLandmark {
       // returns to the opening's state (edges only) as the loop reaches the opening frame: the reveal reversed.
       const lp = ctx.timeline.loop;
       const back = lp ? loopUnbuild(lp, f.u) : 0;
-      const q = back > 0 ? loopQ(back) : Math.max(0, (f.u - f.entry.start) / INTRO_UNIT);
+      const q = back > 0 ? loopQ(back) : introQ(f.u - f.entry.start);
       // Scroll chooses the destination. Limit the phase speed in either direction
       // so a wheel fling still reads as edges, scan, then stone.
       const destination = smooth(0.005, 0.19, q);

@@ -1,8 +1,9 @@
 ---
 /**
- * Stop 0: the lab's beats (3a9dfb4), with a quiet first screen. RECEIVING and
+ * Stop 0: the lab's first two beats (3a9dfb4), with a quiet first screen. RECEIVING and
  * the coordinates, plus a scroll cue; the name arrives at the tower beat with the
- * kicker and three quiet actions. Positions come from route.ts marks.
+ * kicker and three quiet actions. Positions come from route.ts marks. (The lab's 1901
+ * and Poldhu captions are not in the journey: round 3 pacing, 2026-12-14.)
  * At the loop's end (J4d step B) the opening frame comes round again, and RECEIVING with it: a copy of the first beat
  * at the loop's end (its text hidden from screen readers: it is the first beat's), laid out exactly as the first so the
  * frame before the wrap and the frame after it are one. Where the page holds there instead of wrapping (reduced motion,
@@ -50,20 +51,6 @@ const style = (k: string) => `--at: ${m[k]!.at}`;
         <span class="b">[</span>&nbsp;Email&nbsp;<span class="b">]</span>
       </a>
     </p>
-  </div>
-</section>
-
-<section class="beat" style={`${style('marconi')}; align-items: flex-end; text-align: right`} data-at={m.marconi!.at} data-hold={m.marconi!.hold}>
-  <div class="beat-inner">
-    <p class="mono">12 Dec 1901 <span class="rule" style="margin: 0 0 0 0.75rem"></span></p>
-    <p class="caption">The first transatlantic wireless signal was received here, on Signal Hill.</p>
-  </div>
-</section>
-
-<section class="beat" style={style('poldhu')} data-at={m.poldhu!.at} data-hold={m.poldhu!.hold}>
-  <div class="beat-inner">
-    <p class="mono accent">● Receiving ← Poldhu</p>
-    <p class="caption">Three dots: the letter S, sent across the Atlantic from Poldhu, Cornwall.</p>
   </div>
 </section>
 

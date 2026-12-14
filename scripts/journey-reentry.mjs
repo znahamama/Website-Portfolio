@@ -39,13 +39,14 @@ fs.mkdirSync(out, { recursive: true });
 const [wh, dpr = '1'] = sz.split('@');
 const [W, H] = wh.split('x').map(Number);
 const suffix = `${wh}${dpr !== '1' ? '@' + dpr : ''}`;
-// Point (vh into the dwell) and settle (ms) for the re-entry phase: a state that holds.
+// Point (vh into the dwell) and settle (ms) for the re-entry phase: a state that holds. (Round 3's pacing, 2026-12-14:
+// the same places in the shorter dwells.)
 const STOPS = {
-  harbour: { d: 60, wait: 9000 },
-  port: { d: 330, wait: 16000 },
-  'jellybean-row': { d: 300, wait: 16000 },
+  harbour: { d: 46, wait: 9000 },
+  port: { d: 246, wait: 16000 },
+  'jellybean-row': { d: 245, wait: 16000 },
   'george-street': { d: 64, wait: 15000 },
-  'memorial-university': { d: 250, wait: 16000 },
+  'memorial-university': { d: 190, wait: 16000 },
 };
 const list = only ? only.split(',') : [...Object.keys(STOPS), 'night-sky', 'loop'];
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] });

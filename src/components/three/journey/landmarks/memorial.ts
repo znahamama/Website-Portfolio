@@ -3031,14 +3031,15 @@ def test_create_task(client):
           }
           tgt3.copy(cam3).addScaledVector(turnTowards(dWalk, dUp, wg), len);
         }
-        const k = smooth(MEM_CLEAR, MEM_CLEAR + 22, vh);
+        // (Over 14 vh: the walk to the detour is 1.6× as fast as it was since round 3's pacing, 22 before.)
+        const k = smooth(MEM_CLEAR, MEM_CLEAR + 14, vh);
         const from = arrive.target.clone().sub(arrive.pos).add(cam3);
         tgt3.lerp(from, 1 - k);
         // The study's window (route.ts MEM_DETOUR): the eyes turn onto you as the detour slows towards the glass, stay
         // there through the moment and the first part of the pull-back (backing away, still facing you), and turn onto
         // the walkway as it curves onto it (eased both ways, turned evenly: turnTowards).
         const pullEnd = e.cues.spin! - e.dwellStart;
-        const ws = smooth(MEM_DETOUR.study - 12, MEM_DETOUR.study, vh) * (1 - smooth(MEM_DETOUR.studyDone + 0.45 * (pullEnd - MEM_DETOUR.studyDone), pullEnd + 4, vh));
+        const ws = smooth(MEM_DETOUR.study - 8, MEM_DETOUR.study, vh) * (1 - smooth(MEM_DETOUR.studyDone + 0.45 * (pullEnd - MEM_DETOUR.studyDone), pullEnd + 4, vh));
         if (ws > 0) {
           const len = tgt3.distanceTo(cam3);
           const dPath = tgt3.clone().sub(cam3).normalize();
@@ -3070,7 +3071,8 @@ def test_create_task(client):
           const len = Math.max(2, tgt3.distanceTo(cam3));
           const dPath = tgt3.clone().sub(cam3).normalize();
           const dScreen = cair.screenC.clone().sub(cam3).normalize();
-          const toScreen = smooth(vSeat - 22, vSeat - 1, vh);
+          // (The way in's last 14 vh: it is 53 vh since round 3's pacing, 86 before, when this was 22.)
+          const toScreen = smooth(vSeat - 14, vSeat - 1, vh);
           // Seated, the gaze on the screen's middle as the frame sees it (the middle of its corners' angular extent),
           // and the lens fitted so the screen fills the frame (76% of its height, or 82% of its width on phones).
           const fit = screenFit(cam3, pc.aspect);
@@ -3088,7 +3090,7 @@ def test_create_task(client):
           // which at this long a lens would swing the screen across the frame.)
           const look = MathUtils.lerp(len, cam3.distanceTo(cair.screenC), smooth(vSeat - 6, vSeat, vh) * (1 - lean));
           tgt3.copy(cam3).addScaledVector(d, look);
-          const zoom = smooth(vSeat - 14, vSeat, vh) * (1 - smooth(e.cues.cairDone!, e.end, f.u));
+          const zoom = smooth(vSeat - 9, vSeat, vh) * (1 - smooth(e.cues.cairDone!, e.end, f.u));
           cam.fov = MathUtils.lerp(cam.fov, fit.fov, zoom);
           let dmin = cair.headC.distanceTo(cam3) - 0.16;
           for (const q of cair.near) dmin = Math.min(dmin, q.distanceTo(cam3));

@@ -128,6 +128,6 @@ This site was developed with Claude Code as an AI coding tool. The design, direc
 ## Roadmap
 
 - **Cabot Tower (stop 6) and the loop:** built. The morning arrival, TRANSMITTING and the contact card are approved; dusk to night and the seamless loop back to the opening frame are awaiting review.
-- **Pacing pass:** a pass over the scroll lengths of the whole journey.
+- **Pacing pass:** done, awaiting review. The journey is 2,989 vh (3,873 before), about 2½ minutes at an ordinary scroll (about 3¼ before); the first project's teaser comes after about 19 s instead of 36 s.
 - **Launch:** merge `rebuild` into `main` and switch GitHub Pages to GitHub Actions. Done ahead of it: redirects from the old site's URLs, social previews, a sitemap, the pre-launch audit's fixes (`screenshots/audit/REPORT.md`).
 - **Project pages:** restyle the case-study pages (`/projects/<slug>/`) to match the journey's look (their nav already matches the journey's).

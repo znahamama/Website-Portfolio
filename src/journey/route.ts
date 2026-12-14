@@ -322,16 +322,16 @@ export interface OrbitKey {
 export const NIGHT_SKY = {
   years: [1957, 2025] as const,
   /** The rise (after the light well's 40 vh), the pass and the descent (END's approach), vh. */
-  rise: 80,
-  pass: 80,
+  rise: 60,
+  pass: 110,
   descent: 50,
   /**
-   * Step 2, the years (vh from the night sky's start; the pass is 120–200): scroll is the date, one continuous axis from
+   * Step 2, the years (vh from the night sky's start; the pass is 100–210 since round 3's pacing, 120–200 before): scroll is the date, one continuous axis from
    * `from` (a little before Sputnik) to the catalogue's last launch (public/journey/nightsky/sky.json `end`: FEB 2025),
    * linear between `run`'s two marks, held at either end. Scroll-driven only (no holds, no catch-up): everything drawn is
    * a function of the date. The finding line comes in once the date has reached the end.
    */
-  dates: { run: [128, 196] as const, from: 1957.6 },
+  dates: { run: [111, 204.5] as const, from: 1957.6 },
   /**
    * The globe's turn over the pass (landmarks/night-sky.ts): the view's longitude moves east, one whole turn, so the
    * globe turns under it. From the pass's start (the step 1 framing, North America) it turns to the first key by `lead`
@@ -340,7 +340,7 @@ export const NIGHT_SKY = {
    * North America again) and ends a whole turn on, at the catalogue's end: the step 1 framing exactly, for step 3.
    */
   turn: {
-    lead: 127,
+    lead: 109.6,
     keys: [
       [1957.6, 72],
       [1975, 88],
@@ -358,15 +358,15 @@ export const NIGHT_SKY = {
    * first vh, step 3).
    */
   frame: {
-    at: [138, 150, 182, 196] as const,
+    at: [124.75, 141.25, 185.25, 204.5] as const,
     grow: 0.86,
     shift: [-0.14, 0.05] as const,
     phone: [0, 0.48] as const,
-    phoneAt: [124, 131] as const,
-    phoneOut: [200, 214] as const,
+    phoneAt: [105.5, 115.1] as const,
+    phoneOut: [210, 224] as const,
   },
   /** The rise's cues (vh from the night sky's start): into the cloud's base, the swap, out of its top, the curve, the globe. */
-  cues: { cloud: 64, swap: 72, clear: 80, curve: 98, globe: 120 },
+  cues: { cloud: 58, swap: 64, clear: 70, curve: 83.5, globe: 100 },
   /** The cloud layer, metres over the sea (a thin deck of stratus over the Avalon). */
   cloud: { base: 760, top: 1380 },
   /**
@@ -383,12 +383,12 @@ export const NIGHT_SKY = {
    * the globe from ~55,000 km, beside the teaser (desktop: right of it; phones: under it). Altitude only rises.
    */
   /**
-   * Step 3, the descent at dawn (END's approach: vh 200–250 from the night sky's start). From `out` the panel, the count,
+   * Step 3, the descent at dawn (END's approach: vh 210–260 from the night sky's start; 200–250 before round 3's pacing). From `out` the panel, the count,
    * the finding, the credit and the year fade, and an open card closes. The orbit camera carries on through `keys`
    * (after NIGHT_SKY.keys, the same monotone path: height only falls, the distance to St. John's only falls): in low
    * over the night side west of the island (the sun under the eastern limb, out of frame while it is still up), east
-   * along the limb at ~300–400 km, so the sun, fixed, comes up over the eastern limb (~224.5 desktop and phones: a
-   * short flare through the bloom, amber to a white glint), and sets again as the camera drops (~229.5), down onto St.
+   * along the limb at ~300–400 km, so the sun, fixed, comes up over the eastern limb (~234.5 desktop and phones: a
+   * short flare through the bloom, amber to a white glint), and sets again as the camera drops (~239.5), down onto St.
    * John's into the cloud deck, its tops lit pink-gold from the side (`dawn`: the orbit's dawn weight, in and full). At
    * `land` (the veil whole) the world's camera takes over, the rise's cut in reverse: the orbit's last key is END's world
    * camera at `land`, converted. Under the deck (`clear`) the city at dawn (`world`: the world's dawn weight: the sky,
@@ -397,26 +397,26 @@ export const NIGHT_SKY = {
    * Reduced motion: still steps by scroll (`still`: the globe at dawn, the cloud), then the world's camera; no flare.
    */
   down: {
-    out: 200,
-    land: 236,
-    clear: 240,
-    dawn: [212, 226] as const,
-    world: [236, 246] as const,
+    out: 210,
+    land: 246,
+    clear: 250,
+    dawn: [222, 236] as const,
+    world: [246, 256] as const,
     /** Reduced motion: from these vh, the still of the limb at dawn (sun under it) and the still over the deck. */
-    still: { limb: [212, 221] as const, cloud: [228, 233.6] as const },
+    still: { limb: [222, 231] as const, cloud: [238, 243.6] as const },
     keys: [
       // (Phones: steeper while the sun is still up, so it stays above the frame until it is under the limb.)
-      { at: 213, lat: 45, lon: -77, alt: 780e3, heading: 92, pitch: -58, fov: 42, phone: { pitch: -70 } },
-      { at: 221, lat: 47, lon: -68.5, alt: 370e3, heading: 106, pitch: -17, fov: 50 },
-      { at: 228, lat: 47.45, lon: -57.5, alt: 300e3, heading: 110, pitch: -15, fov: 50 },
+      { at: 223, lat: 45, lon: -77, alt: 780e3, heading: 92, pitch: -58, fov: 42, phone: { pitch: -70 } },
+      { at: 231, lat: 47, lon: -68.5, alt: 370e3, heading: 106, pitch: -17, fov: 50 },
+      { at: 238, lat: 47.45, lon: -57.5, alt: 300e3, heading: 110, pitch: -15, fov: 50 },
     ] satisfies OrbitKey[] as OrbitKey[],
   },
   keys: [
-    { at: 80, lat: 47.52, lon: -52.86, alt: 4200, heading: 68, pitch: -24, fov: 50 },
+    { at: 70, lat: 47.52, lon: -52.86, alt: 4200, heading: 68, pitch: -24, fov: 50 },
     // (The island in the clear half: right of the teaser on desktop, under it on phones.)
-    { at: 98, lat: 45.3, lon: -58.5, alt: 480e3, heading: 50, pitch: -40, fov: 50, shift: [0.3, 0.14], phone: { heading: 58, pitch: -31, shift: [0, -0.24] } },
-    { at: 120, lat: 31, lon: -47, alt: 54.6e6, heading: 6, pitch: -90, fov: 26, shift: [0.3, 0], phone: { alt: 44e6, shift: [0, -0.22] } },
-    { at: 200, lat: 31, lon: -45, alt: 55.5e6, heading: 6, pitch: -90, fov: 26, shift: [0.3, 0], phone: { alt: 44.6e6, shift: [0, -0.22] } },
+    { at: 83.5, lat: 45.3, lon: -58.5, alt: 480e3, heading: 50, pitch: -40, fov: 50, shift: [0.3, 0.14], phone: { heading: 58, pitch: -31, shift: [0, -0.24] } },
+    { at: 100, lat: 31, lon: -47, alt: 54.6e6, heading: 6, pitch: -90, fov: 26, shift: [0.3, 0], phone: { alt: 44e6, shift: [0, -0.22] } },
+    { at: 210, lat: 31, lon: -45, alt: 55.5e6, heading: 6, pitch: -90, fov: 26, shift: [0.3, 0], phone: { alt: 44.6e6, shift: [0, -0.22] } },
   ] satisfies OrbitKey[] as OrbitKey[],
 };
 
@@ -440,22 +440,23 @@ const endAt = (nightVh: number) => nightVh - 40 - NIGHT_SKY.rise - NIGHT_SKY.pas
  * Every vh here is from the approach's start (the dwell's own from its start: `contact`).
  */
 export const TRANSMIT = {
-  rise: 70,
-  dwell: 200,
+  /** (70 and 200 before round 3's pacing, 2026-12-14: the rise and the dwell's hold after the card are shorter.) */
+  rise: 50,
+  dwell: 120,
   /** The dwell's vh where the contact card comes in (fully in 6 vh later). */
   contact: 24,
   /** The morning's weight: 0 at the first vh, 1 at the second. */
-  day: [NIGHT_SKY.descent + 2, NIGHT_SKY.descent + 62] as const,
+  day: [NIGHT_SKY.descent + 1.4, NIGHT_SKY.descent + 44.3] as const,
   /** The sun's elevation (deg) by vh: under the sea's horizon at the harbour, clearing it over the Narrows' mouth as the
    * view comes round down the harbour, then held low (1–1.4° up, a low morning sun: just above the horizon in the arrival's frame, under the
    * top bar). The light's own elevation never drops under the dawn's 3° (sky-grade.ts). */
   sun: [
     [NIGHT_SKY.descent, -3],
-    [NIGHT_SKY.descent + 50, -0.6],
-    [NIGHT_SKY.descent + 62, 0.6],
-    [NIGHT_SKY.descent + 70, 1.0],
-    [NIGHT_SKY.descent + 150, 1.2],
-    [NIGHT_SKY.descent + 270, 1.4],
+    [NIGHT_SKY.descent + 35.7, -0.6],
+    [NIGHT_SKY.descent + 44.3, 0.6],
+    [NIGHT_SKY.descent + 50, 1.0],
+    [NIGHT_SKY.descent + 98, 1.2],
+    [NIGHT_SKY.descent + 170, 1.4],
   ] as const,
   /** The arcs' compass bearing (deg) and half-width: out through the Narrows' mouth (the wide shot) and over the open
    * sea behind the tower (the push-in). */
@@ -487,24 +488,25 @@ export const TRANSMIT = {
  *    no wrap; the page holds at the end and offers "Back to the start".
  */
 export const LOOP = {
-  length: 150,
+  /** (150 before round 3's pacing, 2026-12-14: every vh below ×0.8; the orbit's path is the same.) */
+  length: 120,
   tail: 100,
   card: [0, 6] as const,
   /** The December sunset's compass bearing over St. John's (deg). */
   sunset: 236,
   /** vh from the sun's set (transmit.ts solves it): the morning's weight 1 → 0, the dusk (the dawn's palette) 1 → 0. */
-  day: [-5, 17] as const,
-  dusk: [9, 35] as const,
-  clouds: [6, 32] as const,
-  stars: [23, 46] as const,
+  day: [-4, 13.6] as const,
+  dusk: [7.2, 28] as const,
+  clouds: [4.8, 25.6] as const,
+  stars: [18.4, 36.8] as const,
   /** The sun's fall under the horizon after it sets (deg per vh). */
-  sink: 0.52,
+  sink: 0.65,
   /** The arcs fade and the HUD's TRANSMITTING hands back (loop vh). */
-  tx: [105, 118] as const,
+  tx: [84, 94.4] as const,
   /** The un-build (loop vh): stone → scan → wire, retreating to the tower; the lab's mesh from its start. */
-  unbuild: [115, 144] as const,
+  unbuild: [92, 115.2] as const,
   /** The dots and the HUD take the opening's state (loop vh). */
-  open: 136,
+  open: 108.8,
   /**
    * The orbit's waypoints round the tower (transmit.ts loopCamera, loop-orbit.ts): [compass bearing from the tower (deg,
    * falling: anticlockwise seen from above), distance (m), height over the sea (m)]. From the contact view (WSW of the
@@ -529,21 +531,45 @@ export const LOOP = {
   lean: 80,
   /** The fog (loop vh, density): from the morning's clear air to the opening's. */
   fog: [
-    [35, 0.00008],
-    [98, 0.00035],
-    [150, 0.001],
+    [28, 0.00008],
+    [78.4, 0.00035],
+    [120, 0.001],
   ] as const,
 };
 
 // ── The route ────────────────────────────────────────────────────────────────
 
 /**
- * Stop 0 replays the lab (/lab/signal/, commit 3a9dfb4) one for one: its keys sit
- * at lab progress × INTRO_UNIT vh, and the intro's reveal timing is measured in
- * the same unit (see landmarks/cabot-tower.ts).
+ * Stop 0 replays the lab's camera (/lab/signal/, commit 3a9dfb4) key for key, on a shorter scroll (round 3 pacing,
+ * 2026-12-14: the lab's 1901 and Poldhu captions are gone, so the intro is 200 vh, not 450). Lab progress q (the lab's
+ * keys sit at q 0, 0.2, …, 0.9) maps to intro vh through INTRO_KNOTS, piecewise linear: the fly-in to the name, then the
+ * two swings round the tower (out to sea and back) get the most room, and the near-still stretches the least. The
+ * intro's reveal (landmarks/cabot-tower.ts) is measured in the same q (introQ). Past the intro q runs on at INTRO_TAIL
+ * per vh into Queen's Battery's approach (the far build front and the arcs' fade, q 0.9 → 1).
  */
-export const INTRO_UNIT = 500;
-const lab = (p: number) => p * INTRO_UNIT;
+export const INTRO_KNOTS: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0.2, 70],
+  [0.35, 95],
+  [0.5, 135],
+  [0.65, 185],
+  [0.8, 197],
+  [0.9, 200],
+];
+/** Lab progress per vh past the intro's end (the old 0.1 per 50 vh, at the battery's approach's new 0.75 pace). */
+const INTRO_TAIL = 0.1 / 37.5;
+const lab = (p: number) => {
+  const K = INTRO_KNOTS;
+  for (let i = 1; i < K.length; i++) if (p <= K[i]![0]) return K[i - 1]![1] + ((p - K[i - 1]![0]) / (K[i]![0] - K[i - 1]![0])) * (K[i]![1] - K[i - 1]![1]);
+  return K.at(-1)![1] + (p - K.at(-1)![0]) / INTRO_TAIL;
+};
+/** The intro's lab progress at vh from its start (landmarks/cabot-tower.ts): lab()'s inverse, running on past its end. */
+export function introQ(vh: number): number {
+  const K = INTRO_KNOTS;
+  if (vh <= 0) return 0;
+  for (let i = 1; i < K.length; i++) if (vh <= K[i]![1]) return K[i - 1]![0] + ((vh - K[i - 1]![1]) / (K[i]![1] - K[i - 1]![1])) * (K[i]![0] - K[i - 1]![0]);
+  return K.at(-1)![0] + (vh - K.at(-1)![1]) * INTRO_TAIL;
+}
 
 const QUEENS_BATTERY: Place = {
   // Centroid of the six historic=cannon nodes 11117330041–46 inside the battery (OSM way 227052576).
@@ -579,12 +605,12 @@ export const PORT_LANE = { n: 14, gate: -60, s3: -36, drop: -10, arch: 10, ledge
  */
 export const PORT_TRACK: readonly (readonly [number, number])[] = [
   [0, PORT_LANE.gate + 2],
-  [92, PORT_LANE.s3 - 2],
-  [137, (PORT_LANE.s3 + PORT_LANE.drop) / 2 + 1.5],
-  [187, PORT_LANE.arch],
-  [240, 22],
+  [69, PORT_LANE.s3 - 2],
+  [102, (PORT_LANE.s3 + PORT_LANE.drop) / 2 + 1.5],
+  [140, PORT_LANE.arch],
+  [179, 22],
   // The API beat: on the outbound gate (port.ts holds it there while the arm lifts, the beam passes and the arm settles).
-  [285, PORT_LANE.api + 2],
+  [213, PORT_LANE.api + 2],
 ];
 /** The API close-up is held from the beat's middle through \`done\` to \`rise\` (a metre on, so the keys stay distinct). */
 const PORT_HOLD = PORT_TRACK.at(-1)![1] + 1;
@@ -596,7 +622,7 @@ const PORT_PITCH = -18;
 /** The tracking keys' lens: long (vertical, at 16:10; phones widen it as every key does). */
 export const PORT_FOV = 22;
 /** From this far into the dwell the teaser has gone: the keys centre the action, and fitCheck() requires it there. */
-export const PORT_CLEAR = 115;
+export const PORT_CLEAR = 86;
 /** A tracking key's subject: the lane `half` metres either side of `a`, from the deck to above the card and the arch. */
 const laneAt = (a: number, half: number): Vec3[] =>
   [a - half, a + half].flatMap((x) => [PORT_LANE.n - 3, PORT_LANE.n + 3].flatMap((n) => [0, 10].map((y) => onBerth(x, n, y))));
@@ -790,7 +816,7 @@ const JB_ROW: Vec3[] = [...jbHouse('first', 5), ...jbHouse('last', 5), ...jbHous
 /** ACCEPTED and CHAT: centred on the arc, both houses in frame. */
 const JB_TALK = jbAround(JB_ACTION.deal, 48, 18, 12);
 /** From this far into the dwell the teaser has gone (the beats' keys centre the action from here). */
-export const JB_CLEAR = 85;
+export const JB_CLEAR = 70;
 
 /**
  * George Street (a passing moment, landmarks/george-street.ts): Playlist Migrator. The street is OSM way 154420813
@@ -1023,7 +1049,11 @@ export function memWalkAt(s: number): [number, number, number] {
   const t = (d - MEM_CUM[k - 1]!) / Math.max(1e-6, MEM_CUM[k]! - MEM_CUM[k - 1]!);
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
-/** Where the walk is (m along it) at each dwell vh: a slow start under the teaser, a pause at the foot of the steps, slow up them. */
+/** From this far into the dwell the teaser has gone (the walk begins). (40 before round 3's pacing, 2026-12-14.) */
+export const MEM_CLEAR = 30;
+/** Where the walk is (m along it) at each vh of the walk as it was (235074a; before the detour it is the dwell's vh only
+ * through MEM_EARLY): a slow start under the teaser, a pause at the foot of the steps, slow up them. The detour's points
+ * and memBaseVh are written in this timeline, so it is kept as it was. */
 export const MEM_PACE: readonly (readonly [number, number])[] = [
   [0, 0],
   [40, 1.2],
@@ -1071,6 +1101,9 @@ export const MEM_DETOUR = {
   /** Where it leaves and rejoins the walk: vh of the walk as it was (MEM_PACE). */
   vhA: 68,
   vhB: 82,
+  /** The dwell vh where the eye reaches vhA's point and leaves the walk (round 3's pacing: the walk as it was, sped up
+   * by MEM_EARLY; 68 before). */
+  leave: 47.5,
   /** The hold (library frame u, v; the glass is at v 1.3, the columns' face at v 0.05) and the way it is moving there. */
   hold: [61.2, -1.8],
   holdDir: [-1, 0],
@@ -1078,30 +1111,50 @@ export const MEM_DETOUR = {
   pull: [-0.3, -1],
   /** The study's moment (dwell vh): it arrives at `study`, stands still, and pulls back from `studyDone` (the courses'
    * end: `courses` + MEM_COURSES.n × MEM_COURSES.share). */
-  study: 88,
-  studyDone: 94 + 6 * 11.5,
+  study: 60,
+  studyDone: 66 + 6 * 10.5,
   /** The lamp is on by this (dwell vh). */
-  lamp: 92,
+  lamp: 64,
   /** The courses' box (bsc-memorial.yaml `courses`, then its highlight) from here: MEM_COURSES. The last entry goes over
    * the pull-back's first `popOut` vh. */
-  courses: 94,
+  courses: 66,
   popOut: 5,
   /** The pull-back's mean speed, as a share of the walk's where it rejoins (eased in from standing still). */
-  pullPace: 0.42,
+  pullPace: 0.5,
 } as const;
+/**
+ * The walk to the detour on the dwell's scroll (round 3's pacing, 2026-12-14): [dwell vh, vh of the walk as it was],
+ * piecewise linear: the hold under the teaser (MEM_CLEAR), then the walk on to the detour's departure 1.6× as fast as
+ * it was. The path is the walk's own (memWalkS).
+ */
+const MEM_EARLY: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [MEM_CLEAR, 40],
+  [MEM_DETOUR.leave, MEM_DETOUR.vhA],
+];
+/** The vh of the walk as it was at a dwell vh up to the detour's departure (MEM_EARLY). */
+export function memEarly(vh: number): number {
+  const K = MEM_EARLY;
+  if (vh <= 0) return 0;
+  for (let i = 1; i < K.length; i++) if (vh <= K[i]![0]) return K[i - 1]![1] + ((vh - K[i - 1]![0]) / (K[i]![0] - K[i - 1]![0])) * (K[i]![1] - K[i - 1]![1]);
+  return K.at(-1)![1] + vh - K.at(-1)![0];
+}
+/** MEM_EARLY's rate where the eye leaves the walk (walk vh per dwell vh). */
+const MEM_EARLY_RATE = (MEM_EARLY[2]![1] - MEM_EARLY[1]![1]) / (MEM_EARLY[2]![0] - MEM_EARLY[1]![0]);
 /**
  * The study's course boxes (one entry at a time, each at its own spot round you: memorial.ts study.spots; each course,
  * then the term GPA): how many entries (the yaml's courses and its highlight; StationCards.astro checks), each one's
  * equal share of the hold (vh), its fade in and out (vh), and how far its fades reach past its share into the
- * neighbours' (vh: one fades out as the next fades in): 11.5 + 2 × 0.8 − 2 × 1.6 = 9.9 vh at full opacity each.
+ * neighbours' (vh: one fades out as the next fades in): 10.5 + 2 × 0.8 − 2 × 1.6 = 8.9 vh at full opacity each (11.5 and
+ * 9.9 before round 3's pacing).
  */
-export const MEM_COURSES = { n: 6, share: 11.5, fade: 1.6, overlap: 0.8 } as const;
+export const MEM_COURSES = { n: 6, share: 10.5, fade: 1.6, overlap: 0.8 } as const;
 /**
  * The terms (station 'grad', `seq: 'terms'`): from the BSc's start to its end (bsc-memorial.yaml, four months a step:
  * SEP, JAN, MAY), the HUD's line (HudPlace.astro) from `spin`, each term `step` vh, so the last (the BSc's end)
  * arrives at `grad`. StationCards.astro checks the count.
  */
-export const MEM_DATES = { n: 12, step: 9.5, fade: 1.1 } as const;
+export const MEM_DATES = { n: 12, step: 6.7, fade: 1.1 } as const;
 /** Graduation's moment (vh): the hands stop, the face and the tower turn gold, the beam rises (GRAD in memorial.ts). */
 export const MEM_GRAD_VH = 18;
 /** The library's frame (u, v) as tower metres. */
@@ -1177,7 +1230,7 @@ export const MEM_SHIFT = MEM_REJOIN - MEM_DETOUR.vhB;
  * graduation plays on the climb up the steps: no pause at their foot, one continuous movement, the climb slow enough
  * for graduation and its beam to read. A monotone cubic from the rejoin's speed (never back, no jump in speed).
  */
-export const MEM_AFTER = { corner: 46, foot: 90, top: 132, arch: 156, endNear: 188, end: 196 } as const;
+export const MEM_AFTER = { corner: 31, foot: 60, top: 98, arch: 116, endNear: 136, end: 142 } as const;
 const MEM_PACE2: readonly (readonly [number, number])[] = [
   [MEM_REJOIN, memWalkS(MEM_DETOUR.vhB)],
   [MEM_REJOIN + MEM_AFTER.corner, memS('corner')],
@@ -1274,7 +1327,7 @@ export const MEM_CAIR = {
   lean: 0.3,
   /** vh: the eye lowers to seated over the walk's last `sit`; the label `label` vh before it is seated; the
    * notifications from `notes` vh after; the moment's tail `tail`; the lean back `out`, to the dwell's end. */
-  sit: 26,
+  sit: 17,
   label: 4,
   notes: 3,
   tail: 3,
@@ -1290,7 +1343,7 @@ export const MEM_UC_ROOF = 83.2;
  */
 export const MEM_TOASTS = {
   events: ['All checks passed', 'Review approved', 'Pull request merged', 'Merged into main'],
-  share: 7,
+  share: 5.5,
   fade: 1.2,
 } as const;
 /** The CAIR way in (tower metres, dense, with arc lengths): Hermite pieces from the walk at `depart` (its heading),
@@ -1333,7 +1386,8 @@ const MEM_CAIR_CURVE = (() => {
 const memCairPace = (t: number, L: number, m0: number) => L * (3 * t * t - 2 * t * t * t) + m0 * (t * t * t - 2 * t * t + t);
 /** Where the CAIR way leaves the walk (dwell vh), the walk's speed there (m/vh), the door, and the eye seated. */
 const MEM_CAIR_VH = (() => {
-  const dep = Math.round(memInvert(memPace2, MEM_CAIR_CURVE.sA, MEM_REJOIN + MEM_AFTER.arch, MEM_REJOIN + MEM_AFTER.end));
+  // (Exact, not rounded to a whole vh: a rounded departure put the walk and the way 0.1–0.4 m apart there, a step back.)
+  const dep = memInvert(memPace2, MEM_CAIR_CURVE.sA, MEM_REJOIN + MEM_AFTER.arch, MEM_REJOIN + MEM_AFTER.end);
   const v0 = (memPace2(dep + 0.01) - memPace2(dep - 0.01)) / 0.02;
   // (One Hermite piece in time from the walk's speed v0 to standing still: T = MEM_CAIR.slow L / v0, longer than the
   // plain v0 (1 − τ²)'s 1.5 L / v0, so the last metres behind you at the desk take their time; monotone for slow ≤ 3.)
@@ -1361,7 +1415,7 @@ export const MEM_DWELL_LENGTH = MEM_CAIR_VH.end;
 export const MEM_EYE_LENGTH = MEM_CAIR_CURVE.sA + MEM_EXTRA_M + MEM_CAIR_CURVE.length;
 /** The vh of the walk as it was (MEM_PACE's timeline) for a dwell vh outside the stretch (inside it, the vh itself;
  * past the CAIR departure, the departure's). */
-export const memBaseVh = (vh: number) => (vh < MEM_REJOIN ? vh : memInvert(memWalkS, memPace2(Math.min(vh, MEM_CAIR_VH.dep)), MEM_DETOUR.vhB, 270));
+export const memBaseVh = (vh: number) => (vh <= MEM_DETOUR.leave ? memEarly(vh) : vh < MEM_REJOIN ? vh : memInvert(memWalkS, memPace2(Math.min(vh, MEM_CAIR_VH.dep)), MEM_DETOUR.vhB, 270));
 /** The CAIR station's points (tower metres): the seat (the eye's), the lean back; the front's axes (along, out); the
  * way's vh marks (dwell vh: the door, seated). */
 export const MEM_CAIR_AT = (() => {
@@ -1428,7 +1482,7 @@ export const memNearDetour = (sig: number, m = 0) => (sig > MEM_CURVE.sA - m && 
 export function memEyeSigma(vh: number): number {
   const D = MEM_DETOUR;
   const C = MEM_CURVE;
-  if (vh <= D.vhA) return memWalkS(vh);
+  if (vh <= D.leave) return memWalkS(memEarly(vh));
   if (vh >= MEM_CAIR_VH.dep) {
     // (The CAIR way: from the walk's speed at the departure to standing still at the seat: memCairPace.)
     const t = Math.min(1, (vh - MEM_CAIR_VH.dep) / MEM_CAIR_VH.T);
@@ -1440,7 +1494,7 @@ export function memEyeSigma(vh: number): number {
   const K: [number, number, number][] =
     vh < D.study
       ? [
-          [D.vhA, C.sA, memSlope(D.vhA)],
+          [D.leave, C.sA, memSlope(D.vhA) * MEM_EARLY_RATE],
           [D.study, C.sA + C.holdS, 0],
         ]
       : [
@@ -1480,10 +1534,11 @@ export const MEM_EYE_LINE: readonly (readonly [number, number])[] = (() => {
 export const MEM_DETOUR_WALK = { sA: MEM_CURVE.sA, sB: MEM_CURVE.sB } as const;
 /** The detour alone (tower metres), for its paving and the snowbanks' gaps. */
 export const MEM_DETOUR_LINE: readonly (readonly [number, number])[] = MEM_CURVE.pts.filter((_, i) => i % 8 === 0);
-/** The walk's key at vh as it was before the study's detour (the spline's first walk key: kept, so the dwell's spline
- * before the walk, and its lens, are unchanged). */
-const memWalkKeyAsWas = (vh: number): Shot => {
-  const s = memWalkS(vh);
+/** The walk's key at dwell vh `at`, where it stood at vh `was` of the walk as it was before the study's detour (the
+ * spline's first walk key: kept, so the dwell's spline before the walk, and its lens, are unchanged). */
+const memWalkKeyAsWas = (at: number, was: number): Shot => {
+  const vh = at;
+  const s = memWalkS(was);
   const [x, z, y] = memWalkAt(s);
   const [tx, tz, ty] = memWalkAt(s + 9);
   return { at: vh, pos: memRel(x, y + MEMORIAL.eye, z), target: memRel(tx, ty + MEMORIAL.eye, tz), fov: 50, mobile: { fov: 56 } };
@@ -1508,8 +1563,6 @@ const memWalkKey = (vh: number): Shot => {
   }
   return { at: vh, pos: memRel(x, y + MEMORIAL.eye, z), target: memRel(tx, ty + MEMORIAL.eye, tz), fov: 50, mobile: { fov: 56 } };
 };
-/** From this far into the dwell the teaser has gone (the walk begins). */
-export const MEM_CLEAR = 40;
 /** The arrival: the sign right of the teaser (below it on phones), Memorial Tower over the campus beyond, at eye level. */
 const MEM_SIGN_SUBJECT: Vec3[] = (() => {
   const [x, z] = MEMORIAL.sign.at;
@@ -1564,7 +1617,7 @@ export const ROUTE: Entry[] = [
         { at: lab(0.5), pos: [52, 32, -58], target: [-210, -70, 190], fov: 42 },
         { at: lab(0.65), pos: [-24, 40, 66], target: [140, -10, -40], fov: 42 },
         { at: lab(0.8), pos: [-84, 31, 73], target: [85, 7, -24], fov: 40 },
-        // Hold on the Poldhu beat while the signal arrives.
+        // A short hold while the signal arrives (the arcs roll in from q 0.72).
         { at: lab(0.9), pos: [-80, 32, 70], target: [85, 7, -24], fov: 40 },
       ],
       fog: [
@@ -1575,10 +1628,9 @@ export const ROUTE: Entry[] = [
         [lab(0.8), 0.00015],
       ],
       marks: {
+        // (The lab's 1901 and Poldhu captions, at q 0.5 and 0.8, are not in the journey: round 3 pacing, 2026-12-14.)
         receiving: { at: lab(0) },
         tower: { at: lab(0.2) },
-        marconi: { at: lab(0.5) },
-        poldhu: { at: lab(0.8) },
       },
     },
   },
@@ -1607,24 +1659,24 @@ export const ROUTE: Entry[] = [
     // to the hero gun (OSM node 11117330046, at [-19.2, 0, 3.1] from the anchor). Between the
     // cues the landmark's camera rig chases the beam head; the shots below hold the ends.
     approach: {
-      length: 200,
+      length: 150,
       shots: [
         // Behind the tower's turret, looking down the hill along the beam's path.
-        { at: 20, pos: [306, { sea: 186 }, -190], target: [150, { sea: 146 }, -70], fov: 46 },
+        { at: 15, pos: [306, { sea: 186 }, -190], target: [150, { sea: 146 }, -70], fov: 46 },
         // The dive: above and behind the hero gun as the beam comes down onto its vent.
-        { at: 167, pos: [-4, 9, -12], target: [-19, 1, 3], fov: 46, mobile: { pos: [0, 11, -16], target: [-19, 0, 3], fov: 50 } },
+        { at: 125, pos: [-4, 9, -12], target: [-19, 1, 3], fov: 46, mobile: { pos: [0, 11, -16], target: [-19, 0, 3], fov: 50 } },
       ],
       fog: [
         [0, 0.00015],
-        [200, 0.0004],
+        [150, 0.0004],
       ],
       // (`swing`: the approach's start; swing → beamLeaves is the stop's `awayOk`.)
       // (`easeIn`: only the start of the stop's `awayOk` easeIn → arrive.)
-      cues: { swing: 0, beamLeaves: 20, chaseIn: 37, dive: 157, easeIn: 172, vent: 183, chaseOut: 195 },
+      cues: { swing: 0, beamLeaves: 15, chaseIn: 28, dive: 118, easeIn: 129, vent: 137, chaseOut: 146 },
       clearance: 1.2,
     },
     dwell: {
-      length: 260,
+      length: 210,
       shots: [
         // (J2: rotated 15° about the gun with its re-aim at the harbour basin, shot.ts.)
         // Eye level behind the hero gun's right shoulder, looking south across the breech: the gun
@@ -1638,7 +1690,7 @@ export const ROUTE: Entry[] = [
           mobile: { pos: [-17.3, 2.3, -5.4], target: [-20.1, 2.9, 8.9], fov: 44 },
         },
         {
-          at: 120,
+          at: 85,
           pos: [-17.7, 1.85, -2.8],
           target: [-19.0, 0.8, 9.3],
           fov: 40,
@@ -1647,7 +1699,7 @@ export const ROUTE: Entry[] = [
         // Held until the gun goes off at the `fire` cue; from there the shot's rig (landmarks/shot.ts)
         // takes the camera from this pose down the arc to the splash, only ever closer to it.
         {
-          at: 165,
+          at: 115,
           pos: [-17.6, 1.85, -2.6],
           target: [-19.1, 0.8, 9.3],
           fov: 40,
@@ -1656,17 +1708,17 @@ export const ROUTE: Entry[] = [
       ],
       fog: [
         [0, 0.0004],
-        [260, 0.0003],
+        [210, 0.0003],
       ],
-      marks: { teaser: { at: 80, hold: 90 } },
+      marks: { teaser: { at: 56, hold: 63 } },
       // Scrolling past `fire` sets the gun off (a click on it fires it sooner); `fire`→`clear` carries
       // the ball only its first few metres out of the muzzle (the launch, gun and smoke in frame),
       // then scroll carries it on to the harbour (stop 2's `splash` cue).
       // (`arrive` and `flightOut`, the dwell's start and end: only the ends of the stop's `awayOk` stretches.)
-      cues: { arrive: 0, fire: 165, clear: 174, flightOut: 260 },
+      cues: { arrive: 0, fire: 115, clear: 124, flightOut: 210 },
       clearance: 1.2,
     },
-    land: 80,
+    land: 56,
     panel: {
       // A pan from the arrival: the smoking gun moves into the clear (left) half; the fog bank takes the right.
       desktop: { pos: [-16.6, 2.2, -4.2], target: [-24.7, 1.2, 6.7], fov: 42 },
@@ -1721,27 +1773,27 @@ export const ROUTE: Entry[] = [
       cues: { splash: 100, splashEnd: 128, settle: 190 },
     },
     dwell: {
-      length: 260,
+      length: 200,
       shots: [
         // Held through the teaser (a slow drift on, forward along the arrival's line of sight), then on towards the wharves.
         {
-          at: 120,
+          at: 92,
           from: { key: 'prev', along: 8 },
           fov: HARBOUR_LENS.fov,
           mobile: { from: { key: 'prev', along: 8 }, fov: HARBOUR_LENS.phoneFov },
         },
         {
-          at: 260,
+          at: 200,
           from: { key: 'prev', along: 35 },
           fov: HARBOUR_LENS.fov,
           mobile: { from: { key: 'prev', along: 35 }, fov: HARBOUR_LENS.phoneFov },
         },
       ],
-      fog: [[260, 0.00026]],
-      banks: [[260, 1]],
-      marks: { teaser: { at: 80, hold: 90 } },
+      fog: [[200, 0.00026]],
+      banks: [[200, 1]],
+      marks: { teaser: { at: 62, hold: 70 } },
     },
-    land: 80,
+    land: 62,
     panel: {
       // From over the south side of the basin, looking north-west across the radar's centre to the
       // wharves: the whole sweep and the ships in the clear (left) half, downtown behind.
@@ -1785,7 +1837,7 @@ export const ROUTE: Entry[] = [
       clearance: 8,
     },
     dwell: {
-      length: 375,
+      length: 280,
       // Side-on tracking: one fitted key per beat, at its middle, on where its action is (the card, the container), so the
       // camera runs along the lane, left to right only, as the beats play (journey.traceShot(n, 'port') checks the
       // lane position never falls). Right of (or below) the teaser while it is up, then the middle of the screen. From
@@ -1796,17 +1848,17 @@ export const ROUTE: Entry[] = [
           return { at, fit: portTrack(a, clear ? 'clear' : 'right'), fov: PORT_FOV, mobile: { fit: portTrackPhone(a, clear ? 'clear' : 'below'), fov: PORT_FOV } };
         }),
         // Held on the API gate until the beat has played (\`done\`) and on to \`rise\`; then the crane rise.
-        { at: 305, fit: portTrack(PORT_HOLD, 'clear'), fov: PORT_FOV, mobile: { fit: portTrackPhone(PORT_HOLD, 'clear'), fov: PORT_FOV } },
-        { at: 315, fit: portTrack(PORT_HOLD + 0.5, 'clear'), fov: PORT_FOV, mobile: { fit: portTrackPhone(PORT_HOLD + 0.5, 'clear'), fov: PORT_FOV } },
-        { at: 375, fit: PORT_RISE, fov: 30, mobile: { fit: PORT_RISE_PHONE, fov: PORT_RISE_PHONE_FOV } },
+        { at: 228, fit: portTrack(PORT_HOLD, 'clear'), fov: PORT_FOV, mobile: { fit: portTrackPhone(PORT_HOLD, 'clear'), fov: PORT_FOV } },
+        { at: 235, fit: portTrack(PORT_HOLD + 0.5, 'clear'), fov: PORT_FOV, mobile: { fit: portTrackPhone(PORT_HOLD + 0.5, 'clear'), fov: PORT_FOV } },
+        { at: 280, fit: PORT_RISE, fov: 30, mobile: { fit: PORT_RISE_PHONE, fov: PORT_RISE_PHONE_FOV } },
       ],
-      fog: [[375, 0.00024]],
-      banks: [[375, 0.6]],
-      marks: { teaser: { at: 0, hold: 70 } },
+      fog: [[280, 0.00024]],
+      banks: [[280, 0.6]],
+      marks: { teaser: { at: 0, hold: 52 } },
       // The pipeline's beats (landmarks/port.ts), in its real order: each runs from its cue to the next (\`done\`
       // closes the last), with a real-time minimum per beat; parked, the beat in view loops.
       // \`rise\` starts the crane rise (port.ts holds it until the API beat has played).
-      cues: { upload: 20, seal: 70, trigger: 115, read: 160, store: 215, serve: 265, done: 305, rise: 315 },
+      cues: { upload: 15, seal: 52, trigger: 86, read: 119, store: 161, serve: 198, done: 228, rise: 235 },
       clearance: 8,
     },
     land: 0,
@@ -1830,44 +1882,44 @@ export const ROUTE: Entry[] = [
     // From the port's crane rise: up off the water and north-north-east over the harbour and Water Street, coming down
     // the line of sight onto the row from the south. Its distance to the node never increases (traceShot).
     approach: {
-      length: 170,
+      length: 130,
       shots: [
-        { at: 70, pos: [-190, { sea: 120 }, 560], target: [0, { sea: 20 }, 0], fov: 40, mobile: { pos: [-190, { sea: 140 }, 560], fov: 46 } },
-        { at: 130, pos: [-85, { sea: 115 }, 390], target: [12, { sea: 18 }, -20], fov: 34, mobile: { pos: [-90, { sea: 150 }, 400], fov: 38 } },
+        { at: 54, pos: [-190, { sea: 120 }, 560], target: [0, { sea: 20 }, 0], fov: 40, mobile: { pos: [-190, { sea: 140 }, 560], fov: 46 } },
+        { at: 99, pos: [-85, { sea: 115 }, 390], target: [12, { sea: 18 }, -20], fov: 34, mobile: { pos: [-90, { sea: 150 }, 400], fov: 38 } },
         // Arrival: the row and the houses round it right of the teaser (below it on phones).
         // (Phones: the row and its pin on a long lens, filling the screen below the teaser; the beats' keys widen the
         // lens as they come nearer, so the camera still only moves in.)
-        { at: 170, fit: jbFit(JB_OFFERS, 'right'), fov: 30, mobile: { fit: jbFit(JB_ROW, 'below', -42), fov: 14 } },
+        { at: 130, fit: jbFit(JB_OFFERS, 'right'), fov: 30, mobile: { fit: jbFit(JB_ROW, 'below', -42), fov: 14 } },
       ],
       fog: [
         [0, 0.00024],
-        [170, 0.00026],
+        [130, 0.00026],
       ],
       banks: [
         [0, 0.6],
-        [110, 0],
+        [84, 0],
       ],
       clearance: 10,
     },
     dwell: {
-      length: 330,
+      length: 270,
       // Held through the teaser and JOB POSTED; centred on the whole neighbourhood for the offers; in on the deal for
       // ACCEPTED and CHAT; then up over the row for the full-colour end. Every key nearer the node than the last.
       shots: [
-        { at: 50, from: { key: 'prev', along: 3 }, fov: 30, mobile: { from: { key: 'prev', along: 3 }, fov: 14 } },
+        { at: 41, from: { key: 'prev', along: 3 }, fov: 30, mobile: { from: { key: 'prev', along: 3 }, fov: 14 } },
         { at: JB_CLEAR, fit: jbFit(JB_OFFERS, 'clear'), fov: 30, mobile: { fit: jbFit(JB_OFFERS_PHONE, 'clear', -46), fov: 32 } },
-        { at: 160, from: { key: 'prev', along: 4 }, fov: 30, mobile: { from: { key: 'prev', along: 4 }, fov: 32 } },
+        { at: 131, from: { key: 'prev', along: 4 }, fov: 30, mobile: { from: { key: 'prev', along: 4 }, fov: 32 } },
         // (A wider lens than the offers' key: the deal spans the row and the accepted house south of it, and the camera
         // still comes nearer.)
-        { at: 205, fit: jbFit(JB_TALK, 'clear', -24), fov: 34, mobile: { fit: jbFit(JB_TALK_PHONE, 'clear', -46), fov: 38 } },
-        { at: 255, from: { key: 'prev', along: 4 }, fov: 34, mobile: { from: { key: 'prev', along: 4 }, fov: 38 } },
-        { at: 330, fit: jbFit(JB_END, 'clear', -32, [40, 24, 70, 24]), fov: 34, mobile: { fit: jbFit(JB_END, 'clear', -50, [48, 20, 40, 20]), fov: 48 } },
+        { at: 168, fit: jbFit(JB_TALK, 'clear', -24), fov: 34, mobile: { fit: jbFit(JB_TALK_PHONE, 'clear', -46), fov: 38 } },
+        { at: 209, from: { key: 'prev', along: 4 }, fov: 34, mobile: { from: { key: 'prev', along: 4 }, fov: 38 } },
+        { at: 270, fit: jbFit(JB_END, 'clear', -32, [40, 24, 70, 24]), fov: 34, mobile: { fit: jbFit(JB_END, 'clear', -50, [48, 20, 40, 20]), fov: 48 } },
       ],
-      fog: [[330, 0.00026]],
-      marks: { teaser: { at: 0, hold: 60 } },
+      fog: [[270, 0.00026]],
+      marks: { teaser: { at: 0, hold: 49 } },
       // The beats (landmarks/jellybean-row.ts): each from its cue to the next; \`rise\` starts the end move (held until
       // CHAT has played).
-      cues: { posted: 15, offers: 70, accepted: 160, chat: 205, done: 255, rise: 262 },
+      cues: { posted: 12, offers: 57, accepted: 131, chat: 168, done: 209, rise: 214 },
       clearance: 10,
     },
     land: 0,
@@ -1953,28 +2005,28 @@ export const ROUTE: Entry[] = [
     // the campus's east side onto the service road at eye level, by the entrance sign. Its distance to the anchor never
     // increases (traceShot).
     approach: {
-      length: 180,
+      length: 140,
       shots: [
         // Rising out of the street (the camera still over it), already turned north-west.
-        { at: 26, pos: [1674, 34, 1110], target: [1484, 20, 922], fov: 40, mobile: { pos: [1674, 40, 1110], fov: 46 } },
-        { at: 80, pos: [1130, 150, 720], target: memRel(0, 70, 0), fov: 40, mobile: { pos: [1130, 170, 720], fov: 46 } },
-        { at: 130, pos: [620, 110, 330], target: memRel(0, 70, 0), fov: 38, mobile: { pos: [620, 130, 330], fov: 44 } },
+        { at: 20, pos: [1674, 34, 1110], target: [1484, 20, 922], fov: 40, mobile: { pos: [1674, 40, 1110], fov: 46 } },
+        { at: 62, pos: [1130, 150, 720], target: memRel(0, 70, 0), fov: 40, mobile: { pos: [1130, 170, 720], fov: 46 } },
+        { at: 101, pos: [620, 110, 330], target: memRel(0, 70, 0), fov: 38, mobile: { pos: [620, 130, 330], fov: 44 } },
         // Over the campus's east side above the roofs, coming in on the arrival's line of sight from the east-south-east
         // (the sign right of the teaser all the way): over the buildings south-east of the turning circle (OSM ways
         // 111662179 and 111662183: the straight line in ran through them) clear of their roofs, then down past the
         // nearer one's north-west front onto the road. Never inside a building below its roof (traceShot).
-        { at: 158, pos: [200, 46, 100], target: memRel(10, 66, 10), fov: 38, mobile: { pos: [200, 52, 100], fov: 44 } },
-        { at: 168, pos: [70, 21, 30], target: [-40, 14, -14], fov: 38, mobile: { pos: [70, 22, 30], fov: 44 } },
-        { at: 174, pos: [25, 14.5, 8.5], target: [-66, 11, -28], fov: 38, mobile: { pos: [25, 15, 8.5], fov: 44 } },
-        { at: 178, pos: [9, 3.6, 2], target: [-81, 8, -34], fov: 38, mobile: { pos: [9, 3.9, 2], fov: 44 } },
+        { at: 123, pos: [200, 46, 100], target: memRel(10, 66, 10), fov: 38, mobile: { pos: [200, 52, 100], fov: 44 } },
+        { at: 131, pos: [70, 21, 30], target: [-40, 14, -14], fov: 38, mobile: { pos: [70, 22, 30], fov: 44 } },
+        { at: 135, pos: [25, 14.5, 8.5], target: [-66, 11, -28], fov: 38, mobile: { pos: [25, 15, 8.5], fov: 44 } },
+        { at: 138.4, pos: [9, 3.6, 2], target: [-81, 8, -34], fov: 38, mobile: { pos: [9, 3.9, 2], fov: 44 } },
         // Arrival: on the road at eye level, the sign right of the teaser (below it on phones), the tower beyond.
-        { at: 180, fit: memArrival(false), fov: 38, mobile: { fit: memArrival(true), fov: 40 } },
+        { at: 140, fit: memArrival(false), fov: 38, mobile: { fit: memArrival(true), fov: 40 } },
       ],
       // Night over the campus: the fog thins to the distance only.
       fog: [
         [0, 0.0016],
-        [50, 0.0003],
-        [180, 0.0006],
+        [39, 0.0003],
+        [140, 0.0006],
       ],
       clearance: 1.7,
     },
@@ -1985,14 +2037,16 @@ export const ROUTE: Entry[] = [
       // the sign under the teaser, a slow drift forward; then on along the walk, the detour to the study's window.
       shots: [
         { at: MEM_CLEAR, from: { key: 'prev', along: 1.2 }, fov: 38, mobile: { from: { key: 'prev', along: 1.2 }, fov: 40 } },
-        memWalkKeyAsWas(70),
-        ...[80, MEM_DETOUR.study, MEM_DETOUR.studyDone, (MEM_DETOUR.studyDone + MEM_REJOIN) / 2, MEM_REJOIN, ...[20, 46, 68, 90, 104, 118, 132, 144, 156].map((v) => MEM_REJOIN + v), MEM_CAIR_VH.dep, MEM_CAIR_VH.dep + MEM_CAIR_VH.T * 0.5, MEM_CAIR_VH.door, MEM_CAIR_VH.seated, MEM_CAIR_VH.done, MEM_CAIR_VH.end].map(memWalkKey),
+        // (Round 3's pacing: the walk-as-was key at 70 and the detour's key at 80 now stand at 49 and 55; the walk's keys
+        // after the rejoin at the same places along it as before, by the after-table: 20, 46, 68, … → 13.5, 31, 45.5, ….)
+        memWalkKeyAsWas(49, 70),
+        ...[55, MEM_DETOUR.study, MEM_DETOUR.studyDone, (MEM_DETOUR.studyDone + MEM_REJOIN) / 2, MEM_REJOIN, ...[13.5, 31, 45.5, 60, 72.7, 85.3, 98, 107, 116].map((v) => MEM_REJOIN + v), MEM_CAIR_VH.dep, MEM_CAIR_VH.dep + MEM_CAIR_VH.T * 0.5, MEM_CAIR_VH.door, MEM_CAIR_VH.seated, MEM_CAIR_VH.done, MEM_CAIR_VH.end].map(memWalkKey),
       ],
       fog: [
         [0, 0.0006],
         [MEM_DWELL_LENGTH, 0.0006],
       ],
-      marks: { teaser: { at: 0, hold: 26 } },
+      marks: { teaser: { at: 0, hold: 20 } },
       // Named points of the walk (memorial.ts): the walk starts; the library's corner; the foot of the steps (the pause
       // looking up at the tower); the top; the arch; the University Centre's door. Step 2's beats hang on these.
       // The library station (memorial.ts STUDY, route stations below): you at a desk through the lit window. The eye
@@ -2085,15 +2139,15 @@ export const ROUTE: Entry[] = [
         // (Straight up the light well's vertical: the rise never moves away from the anchor, only up.)
         // (Looking down ~18° over the city before the cloud: the horizon, where the terrain's edge meets the sea, stays
         // up under the cloud's ceiling and the haze.)
-        { at: 52, pos: nightUp(230), target: [1500, -420, 900], fov: 48, mobile: { fov: 54 } },
-        { at: 62, pos: nightUp(520), target: [2600, -560, 1500], fov: 48, mobile: { fov: 54 } },
+        { at: 49, pos: nightUp(230), target: [1500, -420, 900], fov: 48, mobile: { fov: 54 } },
+        { at: 56.5, pos: nightUp(520), target: [2600, -560, 1500], fov: 48, mobile: { fov: 54 } },
         { at: NIGHT_SKY.cues.swap, pos: nightUp(1050), target: [3800, -300, 1900], fov: 50, mobile: { fov: 54 } },
         { at: 40 + NIGHT_SKY.rise, pos: nightUp(2400), target: [5200, 1400, 2400], fov: 50, mobile: { fov: 54 } },
       ],
       fog: [
         [0, 0.0006],
         [40, 0.00028],
-        [62, 0.00032],
+        [56.5, 0.00032],
       ],
       // (Over the hall's floor while leaning back from the CAIR desk; the keys after it stand far higher than any clearance.)
       clearance: 1.2,
@@ -2145,8 +2199,8 @@ export const ROUTE: Entry[] = [
         // Battery's houses at the city's edge; the sun comes up over the sea (TRANSMIT.sun, sky-grade.ts MORNING_BEARING),
         // the morning comes in (TRANSMIT.day). The distance to the tower only falls (1140 m at `rise` → 1042 at the
         // arrival → 997 at the dwell's end). Phones look further down (the tower in their upper third, above the sheet).
-        { at: NIGHT_SKY.descent + 24, pos: [-960, { sea: 100 }, 570], target: [0, 10, 0], fov: 28, mobile: { fov: 36 } },
-        { at: NIGHT_SKY.descent + 48, pos: [-890, { sea: 165 }, 605], target: [400, { sea: 20 }, 220], fov: 32, mobile: { target: [400, { sea: -150 }, 120], fov: 42 } },
+        { at: NIGHT_SKY.descent + 17.1, pos: [-960, { sea: 100 }, 570], target: [0, 10, 0], fov: 28, mobile: { fov: 36 } },
+        { at: NIGHT_SKY.descent + 34.3, pos: [-890, { sea: 165 }, 605], target: [400, { sea: 20 }, 220], fov: 32, mobile: { target: [400, { sea: -150 }, 120], fov: 42 } },
         { at: NIGHT_SKY.descent + TRANSMIT.rise, pos: [-820, { sea: 220 }, 640], target: [563, { sea: -40 }, 53], fov: 31, mobile: { target: [436, { sea: -70 }, -85], fov: 30 } },
       ],
       fog: [
