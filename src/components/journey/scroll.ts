@@ -46,6 +46,10 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
   const max = () => Math.max(1, root.scrollHeight - innerHeight);
   // The HUD band: story text fades out, line by line, before it rises under the top bar.
   const topbar = document.querySelector<HTMLElement>('.topbar');
+  // The bottom HUD line (place, coordinates, altitude): text rising from below fades in only as it clears it.
+  const hudBl = document.querySelector<HTMLElement>('.hud--bl');
+  // (And the chapter dots, which sit above it on phones.)
+  const dotsEl = document.querySelector<HTMLElement>('.dots');
   const HUD_GAP = 20;
   const HUD_RAMP = 72;
   let current: TimelineEntry | undefined;
@@ -61,6 +65,8 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
     // The visible teaser's text block, for the scene's tags to keep clear of (journey.avoid).
     let avoid: typeof journey.avoid = null;
     const band = (topbar?.getBoundingClientRect().bottom ?? 56) + HUD_GAP;
+    // (The bottom HUD's top, or the dots' if higher: the phone's TRANSMISSION readout is part of the HUD.)
+    const floor = Math.min(hudBl?.getBoundingClientRect().top ?? innerHeight, dotsEl?.getBoundingClientRect().top ?? innerHeight) - HUD_GAP;
     for (const { at, hold, inner, teaser } of marks) {
       // The lab's fade, in vh: fully visible within ±hold, gone 68 vh further out.
       const offset = at - u;
@@ -78,8 +84,11 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
         const kids = Array.from(inner.children) as HTMLElement[];
         const kOf = (c: HTMLElement) => Math.min(1, Math.max(0, (c.getBoundingClientRect().top - band) / HUD_RAMP));
         const kBlock = teaser && kids[0] ? kOf(kids[0]) : -1;
+        // And as its bottom nears the bottom HUD line, so no line of it ever sits on the place and coordinates
+        // (each block on its own: rising from below, the title shows before its OPEN does).
+        const kLow = (c: HTMLElement) => Math.min(1, Math.max(0, (floor - c.getBoundingClientRect().bottom) / HUD_RAMP));
         for (const c of kids) {
-          const k = kBlock >= 0 ? kBlock : kOf(c);
+          const k = Math.min(kBlock >= 0 ? kBlock : kOf(c), kLow(c));
           // A filter, not opacity: it multiplies with whatever opacity the block's own CSS gives it (the cue's).
           c.style.filter = k < 1 ? `opacity(${k.toFixed(3)})` : '';
           c.style.visibility = k <= 0 ? 'hidden' : '';

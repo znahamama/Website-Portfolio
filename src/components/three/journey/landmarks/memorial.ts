@@ -165,7 +165,7 @@ type Span = { start: number; dwellStart: number; end: number; cues: Record<strin
 /**
  * How much snow is falling (0..1) along the stop: a few flakes as the approach leaves George Street, thickening to all
  * of it by the sign; none inside the University Centre's hall (CAIR); after the CAIR moment it thins out as the view
- * lifts to the sky (clear for the night sky), gone 34 vh into the end move (route.ts END).
+ * lifts to the sky (clear for the night sky), gone 34 vh into the end move (the night sky's approach, route.ts).
  */
 function snowAmount(u: number, e: Span) {
   const into = 0.04 * smooth(e.start, e.start + 12, u) + 0.96 * smooth(e.start + 12, e.dwellStart, u) ** 1.6;
@@ -2789,6 +2789,8 @@ def test_create_task(client):
   }
   const hidden = new Set<number>([MEMORIAL.libraryCity]);
   const st = { staged: false, on: 0, switchAt: 0, terms: false };
+  // (Where the night ends for the terrain's wire: the night sky's end, when it is built; else 120 vh into the end move.)
+  const nightOut = ctx.timeline.entries.find((x) => x.entry.id === 'night-sky')?.end ?? ctx.timeline.entries.find((x) => x.entry.id === 'memorial-university')!.end + 120;
   const look = new Vector3();
   const v = new Vector3();
   const dir = new Vector3();
@@ -3088,8 +3090,9 @@ def test_create_task(client):
       rc.value = Math.max(rc.value, RECEDE * st.on);
       (layer.material.uniforms.uKeepDim as { value: number }).value = KEEP_DIM * st.on;
       if (f.u >= e.start && f.u < e.end) layer.material.uniforms.uNear!.value = 0;
-      // The ground at night: the terrain's wire thins to a fine trace round the campus.
-      ctx.terrain.land.uniforms.uLineWidth!.value = MathUtils.lerp(LAND_WIRE, LAND_WIRE_NIGHT, st.on * (1 - smooth(e.end + 120, e.end + 220, f.u)));
+      // The ground at night: the terrain's wire thins to a fine trace round the campus, and stays thin under the night
+      // sky that follows (until 100 vh past its end, beyond the temporary end's hold).
+      ctx.terrain.land.uniforms.uLineWidth!.value = MathUtils.lerp(LAND_WIRE, LAND_WIRE_NIGHT, st.on * (1 - smooth(nightOut, nightOut + 100, f.u)));
       root.visible = near;
       if (!near) return;
       const motion = !f.reduced;

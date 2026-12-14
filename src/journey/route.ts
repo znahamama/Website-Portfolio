@@ -149,7 +149,7 @@ export interface Place {
   source: string;
 }
 
-export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port' | 'jellybean-row' | 'george-street' | 'memorial';
+export type LandmarkId = 'cabot-tower' | 'queens-battery' | 'harbour' | 'port' | 'jellybean-row' | 'george-street' | 'memorial' | 'night-sky';
 
 interface EntryBase {
   id: string;
@@ -245,6 +245,8 @@ export interface Moment extends EntryBase {
   kind: 'moment';
   approach?: Segment;
   pass?: Segment;
+  /** An approved interior its approach passes through (the night sky's: rising up the University Centre's light well). */
+  interior?: Interior;
 }
 
 /** The label a chapter carries before its name: a stop's number (04), or ·· for a passing moment. */
@@ -276,6 +278,73 @@ export interface End {
   /** An approved interior the end move passes through (rising up the University Centre's light well). */
   interior?: Interior;
 }
+
+/** One key of the orbit camera (the night sky, above the cloud layer): where it is and where it looks, in the frame of the
+ * ground point under it. */
+export interface OrbitKey {
+  /** vh from the night sky's start. */
+  at: number;
+  /** The point under the camera (deg) and the camera's height over the sea (m). */
+  lat: number;
+  lon: number;
+  alt: number;
+  /** Compass bearing of the view (deg, 0 = north) and its pitch (deg, −90 = straight down). */
+  heading: number;
+  pitch: number;
+  /** Vertical lens (deg), before the portrait widening every shot gets (JourneyScene). */
+  fov: number;
+  /** A lens shift (NDC, + moves the picture right / up): the globe beside the teaser. */
+  shift?: readonly [number, number];
+  /** Phones (portrait): any of the above, instead. */
+  phone?: Partial<Omit<OrbitKey, 'at' | 'phone'>>;
+}
+
+/**
+ * The night sky (a passing moment, landmarks/night-sky.ts): Global Satellite Launch Visualizations. J4c v2, step 1: the
+ * rise. From Memorial's light well (its approved first 40 vh) the camera rises over the campus and the city, into a
+ * thin cloud layer (`cloud`), and inside it (`swap`, the cloud's veil at full) the world gives way to the orbit scene, in
+ * Earth radii (orbit-pass.ts); above the cloud it climbs on to the curve of the Earth over Newfoundland and the Avalon
+ * (`curve`), then pulls back to a three-quarter view of the globe, North America and the Atlantic towards it (`globe`).
+ * The pass holds the globe (step 2 runs the years over it: scroll = the year; the range is the project's own, its
+ * tagline's 1957–2025, lib/content.ts checks they agree); step 3 descends at dawn (END's approach).
+ */
+export const NIGHT_SKY = {
+  years: [1957, 2025] as const,
+  /** The rise (after the light well's 40 vh), the pass and the descent (END's approach), vh. */
+  rise: 80,
+  pass: 80,
+  descent: 50,
+  /** The rise's cues (vh from the night sky's start): into the cloud's base, the swap, out of its top, the curve, the globe. */
+  cues: { cloud: 64, swap: 72, clear: 80, curve: 98, globe: 120 },
+  /** The cloud layer, metres over the sea (a thin deck of stratus over the Avalon). */
+  cloud: { base: 760, top: 1380 },
+  /**
+   * The sun: its subsolar point (deg). The December solstice's declination, and the longitude that puts the sun 12°
+   * under St. John's eastern horizon (nautical dawn; St. John's still in the night, the day beyond the Atlantic's
+   * edge). Step 3 brings it up over the limb.
+   */
+  sun: { lat: -23.44, lon: 29.3 },
+  /** Newfoundland and the Gulf (west, south, east, north, deg): the 10m coast and the finer lights (scripts/build-globe.mjs). */
+  nlBox: [-62, 44, -50, 52] as const,
+  /**
+   * The orbit camera's keys after the swap (the first is the world's camera at `swap`, converted): above the cloud over
+   * St. John's; the curve of the Earth from 480 km, the Avalon in the frame's lower half, the horizon in its upper third;
+   * the globe from ~55,000 km, beside the teaser (desktop: right of it; phones: under it). Altitude only rises.
+   */
+  keys: [
+    { at: 80, lat: 47.52, lon: -52.86, alt: 4200, heading: 68, pitch: -24, fov: 50 },
+    // (The island in the clear half: right of the teaser on desktop, under it on phones.)
+    { at: 98, lat: 45.3, lon: -58.5, alt: 480e3, heading: 50, pitch: -40, fov: 50, shift: [0.3, 0.14], phone: { heading: 58, pitch: -31, shift: [0, -0.24] } },
+    { at: 120, lat: 31, lon: -47, alt: 54.6e6, heading: 6, pitch: -90, fov: 26, shift: [0.3, 0], phone: { alt: 44e6, shift: [0, -0.22] } },
+    { at: 200, lat: 31, lon: -45, alt: 55.5e6, heading: 6, pitch: -90, fov: 26, shift: [0.3, 0], phone: { alt: 44.6e6, shift: [0, -0.22] } },
+  ] satisfies OrbitKey[] as OrbitKey[],
+};
+
+/** The night sky's world keys: over the light well (MEM_CAIR_AT.lean), y metres over the sea. */
+const nightUp = (y: number): Vec3 => {
+  const [x, z] = MEM_CAIR_AT.lean;
+  return memRel(x, y, z);
+};
 
 // ── The route ────────────────────────────────────────────────────────────────
 
@@ -991,7 +1060,7 @@ export const memUcOf = (p: readonly [number, number]): [number, number] => {
  * The way: from the walk `depart` m past the arch, under the canopy inside its column (`under`), through the door
  * (its middle, OSM node 6097155588; `door.half` the opening's half-width), curving in the hall to the seat (`seat`,
  * the eye seated, facing `face`). The moment (cair → cairDone) is first person at the desk; then the lean back
- * (`lean` m back, the eye rising to `eyeLean`, the gaze lifting to the light well), and the end move (route.ts END)
+ * (`lean` m back, the eye rising to `eyeLean`, the gaze lifting to the light well), and the end move (the night sky's approach, route.ts)
  * rises straight up the light well (`well`: an open shaft, no glass, centred over the lean) and out over the roof.
  */
 export const MEM_CAIR = {
@@ -1785,9 +1854,60 @@ export const ROUTE: Entry[] = [
     kind: 'moment',
     id: 'night-sky',
     name: 'The night sky',
-    place: { lat: 47.5701, lon: -52.7, source: 'Sky over the city (no landmark)' },
+    // (Memorial's anchor: the rise out of the light well is measured from it, and the sky has no landmark of its own.)
+    place: { ...MEMORIAL_PLACE, source: 'The sky over Memorial University’s campus (no landmark; the anchor is Memorial’s)' },
     content: { kind: 'project', slug: 'satellite-launch-visualizations' },
-    status: 'in-progress',
+    status: 'built',
+    landmark: 'night-sky',
+    // From the CAIR desk, leaning back: up the University Centre's light well (an open shaft, MEM_CAIR.well), straight
+    // up through its middle (the keys on one vertical, so the spline never swings towards its walls), the gaze tipped
+    // up ~55° (the rim and the sky over the city, not the black zenith); out over the roof (Memorial's end move as
+    // approved at fca3315, its first 40 vh unchanged). Then the rise (NIGHT_SKY): up over the campus, turning east-
+    // south-east over the city's lights, into the cloud's base (`cloud`) and through it; inside it (`swap`) the orbit
+    // scene takes over (landmarks/night-sky.ts) and these keys only carry the world's camera on up, unseen.
+    approach: {
+      length: 40 + NIGHT_SKY.rise,
+      shots: [
+        ...[
+          [10, 5],
+          [20, 12.5],
+          [30, MEM_UC_ROOF - MEMORIAL.plazaY + 1],
+          [40, MEM_UC_ROOF - MEMORIAL.plazaY + 10],
+        ].map(([at, y]): Shot => {
+          const [x, z] = MEM_CAIR_AT.lean;
+          const [fx, fz] = MEM_CAIR_AT.face;
+          return { at: at!, pos: memRel(x, MEMORIAL.plazaY + y!, z), target: memRel(x + fx * 2, MEMORIAL.plazaY + y! + 2.8, z + fz * 2), fov: 50, mobile: { fov: 56 } };
+        }),
+        // (Straight up the light well's vertical: the rise never moves away from the anchor, only up.)
+        // (Looking down ~18° over the city before the cloud: the horizon, where the terrain's edge meets the sea, stays
+        // up under the cloud's ceiling and the haze.)
+        { at: 52, pos: nightUp(230), target: [1500, -420, 900], fov: 48, mobile: { fov: 54 } },
+        { at: 62, pos: nightUp(520), target: [2600, -560, 1500], fov: 48, mobile: { fov: 54 } },
+        { at: NIGHT_SKY.cues.swap, pos: nightUp(1050), target: [3800, -300, 1900], fov: 50, mobile: { fov: 54 } },
+        { at: 40 + NIGHT_SKY.rise, pos: nightUp(2400), target: [5200, 1400, 2400], fov: 50, mobile: { fov: 54 } },
+      ],
+      fog: [
+        [0, 0.0006],
+        [40, 0.00028],
+        [62, 0.00032],
+      ],
+      // (Over the hall's floor while leaning back from the CAIR desk; the keys after it stand far higher than any clearance.)
+      clearance: 1.2,
+      cues: NIGHT_SKY.cues,
+    },
+    interior: STOPS_MEM_INTERIOR(),
+    // The globe (landmarks/night-sky.ts, its own camera): held while step 2's years will run. The world's keys stand on,
+    // unseen, over the cloud.
+    pass: {
+      length: NIGHT_SKY.pass,
+      shots: [{ at: NIGHT_SKY.pass, pos: nightUp(2600), target: [5400, 1500, 2500], fov: 50, mobile: { fov: 54 } }],
+      marks: { teaser: { at: 0, hold: 14 } },
+    },
+    land: 0,
+    panel: {
+      desktop: { pos: nightUp(2600), target: [5400, 1500, 2500], fov: 50 },
+      mobile: { pos: nightUp(2600), target: [5400, 1500, 2500], fov: 54 },
+    },
   },
   {
     kind: 'stop',
@@ -1801,44 +1921,21 @@ export const ROUTE: Entry[] = [
 ];
 
 /**
- * Temporary end (J4b, until the night sky): on from the constellation, up and turning east, the view lifting to the
- * sky over the city (the night sky is next).
+ * Temporary end (J4c, until Cabot Tower): the globe held (landmarks/night-sky.ts keeps the orbit scene on through it);
+ * its approach is where step 3's descent at dawn will go (NIGHT_SKY.descent). Cabot Tower is next.
  */
 export const END: End = {
   kind: 'end',
   id: 'end',
-  name: 'Memorial University',
+  name: 'The night sky',
   place: MEMORIAL_PLACE,
   approach: {
-    length: 120,
-    shots: [
-      // From the CAIR desk, leaning back: up the University Centre's light well (an open shaft, MEM_CAIR.well),
-      // straight up through its middle (the keys on one vertical, so the spline never swings towards its walls), the gaze
-      // tipped up ~55° (the rim and the sky over the city, not the black zenith); out over the roof, on up, then turning east over the city (the night sky is next).
-      ...[
-        [10, 5],
-        [20, 12.5],
-        [30, MEM_UC_ROOF - MEMORIAL.plazaY + 1],
-        [40, MEM_UC_ROOF - MEMORIAL.plazaY + 10],
-      ].map(([at, y]): Shot => {
-        const [x, z] = MEM_CAIR_AT.lean;
-        const [fx, fz] = MEM_CAIR_AT.face;
-        return { at: at!, pos: memRel(x, MEMORIAL.plazaY + y!, z), target: memRel(x + fx * 2, MEMORIAL.plazaY + y! + 2.8, z + fz * 2), fov: 50, mobile: { fov: 56 } };
-      }),
-      { at: 80, pos: memRel(30, 110, -2), target: [1000, 560, 470], fov: 46, mobile: { fov: 52 } },
-      { at: 120, pos: memRel(38, 140, 6), target: [1300, 700, 420], fov: 44, mobile: { fov: 52 } },
-    ],
-    fog: [
-      [0, 0.0006],
-      [120, 0.00022],
-    ],
-    // (Over the hall's floor while leaning back from the CAIR desk; the keys after it stand far higher than any clearance.)
-    clearance: 1.2,
+    length: NIGHT_SKY.descent,
+    shots: [{ at: NIGHT_SKY.descent, pos: nightUp(2700), target: [5500, 1550, 2550], fov: 50, mobile: { fov: 54 } }],
   },
-  interior: STOPS_MEM_INTERIOR(),
   hold: {
     length: 100,
-    shots: [{ at: 100, pos: memRel(40, 144, 8), target: [1300, 712, 420], fov: 44, mobile: { fov: 52 } }],
+    shots: [{ at: 100, pos: nightUp(2800), target: [5600, 1600, 2600], fov: 50, mobile: { fov: 54 } }],
     marks: { end: { at: 100, hold: 200 } },
   },
 };

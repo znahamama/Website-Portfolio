@@ -19,6 +19,8 @@ export const LANDMARKS: Record<Exclude<LandmarkId, 'cabot-tower'>, () => Promise
   'george-street': () => import('./george-street').then((m) => inCity(m.createGeorgeStreet)),
   // Memorial University: the walk across the campus at night, in the campus's own city layer.
   memorial: () => import('./memorial').then((m) => inCity(m.createMemorial, 'campus')),
+  // The night sky (a passing moment): the rise through the cloud into orbit, its own scene in Earth radii (orbit-pass.ts).
+  'night-sky': () => import('./night-sky').then((m) => m.createNightSky),
 };
 
 /**

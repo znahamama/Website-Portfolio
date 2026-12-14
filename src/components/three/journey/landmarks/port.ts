@@ -34,6 +34,9 @@ import { late, unlate } from '../late-pass';
 import { createBeats } from './beats';
 import { addShip } from './ship';
 import { projectBox, TagLayer, type TagState } from './tags';
+
+/** Beyond this distance from the lane (m) the station labels are not drawn. */
+const TAG_FAR = 2000;
 import type { Landmark, LandmarkContext, LandmarkFrame } from './types';
 
 /**
@@ -1054,7 +1057,8 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
       const res = shared.uResolution.value;
       const frozen = !motion;
       const dpr = f.pixelRatio;
-      const show = fade > 0.5;
+      // (Not from far off: the night sky looks back over the city from ~3 km, where the labels would float over the lights.)
+      const show = fade > 0.5 && cam.position.distanceTo(O) < TAG_FAR;
       const diagram = frozen ? 1 : smooth(BEATS - 0.1, BEATS, p);
       const scale = phone ? 0.8 : 1;
       // Phones, the wide end view: the stations stand close on a narrow screen; labels alone (no brackets), smaller.

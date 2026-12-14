@@ -117,6 +117,11 @@ a { color: inherit; }
 .teaser .rule { transition: color 1.6s var(--signal-ease), opacity 1.6s var(--signal-ease); }
 .teaser.is-fired .rule { color: var(--signal-fire); opacity: 1; transition: none; }
 .teaser .act { margin-top: 1.5rem; }
+/* The night sky: where the Earth's limb glow passes behind the text on the pull-back, a soft shadow on the letters
+   themselves (never a box behind them). */
+[data-teaser='night-sky'] .beat-inner > * {
+  text-shadow: 0 0 10px color-mix(in srgb, var(--signal-ink) 85%, transparent), 0 0 26px color-mix(in srgb, var(--signal-ink) 55%, transparent);
+}
 /* A stop whose skyline rises into the middle band (route.ts `teaser: 'top'`): the block sits at the top of the sky,
    under the top bar. */
 .teaser--top { justify-content: flex-start; padding-top: clamp(4rem, 9vh, 8.5rem); }
@@ -150,7 +155,7 @@ a { color: inherit; }
 .progress-fill { position: absolute; inset: 0; background: var(--signal-accent); transform-origin: left; transform: scaleX(var(--progress, 0)); }
 .transmission--bar { display: inline; }
 .transmission--hud { display: none; }
-.place .coords { margin-left: 0.75rem; }
+.place .coords, .place .alt { margin-left: 0.75rem; }
 .range { margin-left: 1.5rem; opacity: 0; transition: opacity 300ms var(--signal-ease); }
 .range.on { opacity: 1; }
 .range [data-range-value] { color: var(--signal-paper); font-variant-numeric: tabular-nums; }

@@ -6,7 +6,7 @@
 import type { ImageMetadata } from 'astro';
 import { getCollection, getEntry, type CollectionEntry } from 'astro:content';
 import type { HouseColor } from './palette';
-import { ROUTE } from '../journey/route';
+import { NIGHT_SKY, ROUTE } from '../journey/route';
 
 export type Project = CollectionEntry<'projects'>;
 export type Experience = CollectionEntry<'experience'>;
@@ -111,6 +111,15 @@ async function load(): Promise<Content> {
     // Its stations (Memorial's) each open one of the stop's own entries.
     for (const st of (r.kind === 'stop' ? r.stations : undefined) ?? [])
       if (c.kind !== 'experience' || !c.ids.includes(st.content)) problems.push(`journey/route.ts: ${r.id} station "${st.id}" opens "${st.content}", not one of the stop's entries`);
+  }
+
+  // The night sky's years (route.ts NIGHT_SKY, the HUD's line) are the project's own: its tagline states them.
+  const sky = ROUTE.find((r) => r.id === 'night-sky');
+  if (sky?.content.kind === 'project') {
+    const slug = sky.content.slug;
+    const tagline = projectEntries.find((p) => p.id === slug)?.data.tagline ?? '';
+    const [y0, y1] = NIGHT_SKY.years;
+    if (!tagline.includes(`${y0}–${y1}`)) problems.push(`journey/route.ts: NIGHT_SKY.years ${y0}–${y1} is not the range in projects/${slug}'s tagline`);
   }
 
   if (problems.length > 0 || !siteEntry) {

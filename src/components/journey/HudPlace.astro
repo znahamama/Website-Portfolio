@@ -6,7 +6,8 @@
  * and splash positions (the scene emits it; see landmarks/shot.ts rangeAt).
  * On the walk to Memorial Tower, the terms' line (a station's `seq: 'terms'`, route.ts): "SEP 2021 ━━━●─── MAY 2025"
  * with the current term beside it, filling as the reader walks and gold with the tower at graduation (the scene emits
- * `terms`: memorial.ts). Decorative: the same information is in the beats, the map, the teaser and the cards.
+ * `terms`: memorial.ts). Above the cloud (the night sky's orbit scene), ALT: the camera's real height in place of the
+ * coordinates (the scene emits `alt`, formatted: landmarks/night-sky.ts). Decorative: the same information is in the beats, the map, the teaser and the cards.
  */
 import { getContent, termDates } from '../../lib/content';
 import type { Timeline } from '../../journey/route';
@@ -26,7 +27,7 @@ const terms = termEntry && termEntry.end ? termDates(String(termEntry.start), St
 ---
 
 <div class="hud hud--bl mono" aria-hidden="true" data-places={JSON.stringify(places)}>
-  <span class="place"><span data-place-name>{first.name}</span><span class="coords" data-place-coord>{first.coord}</span></span>
+  <span class="place"><span data-place-name>{first.name}</span><span class="coords" data-place-coord>{first.coord}</span><span class="alt" data-alt hidden></span></span>
   <span class="range" data-range>Range <span data-range-value>0.00</span> km</span>
   {
     terms.length > 1 && (
@@ -59,6 +60,19 @@ const terms = termEntry && termEntry.end ? termDates(String(termEntry.start), St
       const m = detail as number | null;
       el.classList.toggle('on', m !== null);
       if (m !== null) value.textContent = (m / 1000).toFixed(2);
+    });
+  }
+
+  // The altitude (the orbit scene): "ALT 480 KM" in place of the coordinates; null puts them back.
+  const alt = document.querySelector<HTMLElement>('[data-alt]');
+  const coords = document.querySelector<HTMLElement>('[data-place-coord]');
+  if (alt && coords) {
+    journey.on((name, detail) => {
+      if (name !== 'alt') return;
+      const a = detail as string | null;
+      alt.hidden = a === null;
+      coords.hidden = a !== null;
+      if (a !== null && alt.textContent !== a) alt.textContent = a;
     });
   }
 

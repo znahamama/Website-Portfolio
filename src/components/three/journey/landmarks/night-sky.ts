@@ -1,0 +1,1112 @@
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  CustomBlending,
+  Group,
+  HalfFloatType,
+  LineSegments,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  MathUtils,
+  Matrix4,
+  Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  PerspectiveCamera,
+  Points,
+  Scene,
+  ShaderMaterial,
+  NoColorSpace,
+  TextureLoader,
+  Vector2,
+  Vector3,
+  Vector4,
+  type Texture,
+  WebGLRenderTarget,
+  type WebGLRenderer,
+} from 'three';
+import { JOURNEY_LAT0, NIGHT_SKY, ORIGIN, type OrbitKey } from '../../../../journey/route';
+import { withBase } from '../../../../lib/url';
+import { journey } from '../../../journey/state';
+import { ORBIT } from '../orbit-pass';
+import type { Landmark, LandmarkContext, LandmarkFrame } from './types';
+
+/**
+ * The night sky (a passing moment), J4c v2 step 1: the rise into orbit and the Earth's look (route.ts NIGHT_SKY).
+ *
+ * Two scales, one move. Below the cloud layer the world's camera rises over the campus and the city (route.ts keys).
+ * The cloud layer is drawn in the orbit frame for both (orbit-pass.ts): the world's camera converted, a thin shell of
+ * stratus ray-marched between NIGHT_SKY.cloud's base and top, lit from below by the city. Inside it, at `swap`, its veil
+ * is whole, and the orbit scene (here: Earth radii, its own camera) replaces the world: the camera's first key is the
+ * world's at `swap`, converted, so nothing jumps. It climbs on (altitude interpolated in log, the keys' other values by a
+ * monotone cubic) to the curve of the Earth over Newfoundland and out to the globe.
+ *
+ * The globe is drawn analytically (a ray–sphere test per pixel: exact at every height, no faceting a metre over the
+ * cloud nor at 55,000 km): dark oceans, the ground's own tone, NASA Black Marble 2016's city lights on the night side
+ * in the accent, a day–night terminator (NIGHT_SKY.sun: St. John's still in the night), a thin atmospheric rim. Natural
+ * Earth's coasts and borders are fine lines over it, hidden past the horizon by the sphere's own test (no depth: the
+ * scene draws without a depth buffer, so its precision never matters). Data: scripts/build-globe.mjs.
+ *
+ * PLACEHOLDER SATELLITES (step 1, the look only; step 2 replaces them with GCAT's data): a dense low shell (~550 km), a
+ * mid band (~20,200 km) and the geostationary ring, as soft points, hidden behind the Earth.
+ *
+ * Reduced motion: from the light well's top (40 vh) a still view of the globe; no clouds, nothing drifts.
+ */
+
+const R_M = 6371008.8;
+const R_KM = R_M / 1000;
+const M_PER_DEG_LAT = (Math.PI / 180) * R_M;
+const M_PER_DEG_LON = M_PER_DEG_LAT * Math.cos((JOURNEY_LAT0 * Math.PI) / 180);
+const D2R = Math.PI / 180;
+const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
+
+/** The clouds' centre and the city's glow under them: downtown St. John's (deg). */
+const CITY = { lat: 47.562, lon: -52.712 };
+/** Placeholder satellites (desktop / phones). */
+const SATS = { leo: [4200, 2000], meo: [240, 160], geo: [360, 240] } as const;
+
+// ── Geometry of the sphere ──────────────────────────────────────────────────
+/** The unit normal at a latitude/longitude (deg): y north, lon 0 towards +z, east towards +x. */
+function normalAt(lat: number, lon: number, out = new Vector3()) {
+  const la = lat * D2R;
+  const lo = lon * D2R;
+  return out.set(Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo));
+}
+function eastAt(lon: number, out = new Vector3()) {
+  const lo = lon * D2R;
+  return out.set(Math.cos(lo), 0, -Math.sin(lo));
+}
+function northAt(lat: number, lon: number, out = new Vector3()) {
+  const la = lat * D2R;
+  const lo = lon * D2R;
+  return out.set(-Math.sin(la) * Math.sin(lo), Math.cos(la), -Math.sin(la) * Math.cos(lo));
+}
+
+/** A pose in the orbit frame: the point under the camera, its height, its view (as OrbitKey), lens and shift. */
+interface GeoPose {
+  lat: number;
+  lon: number;
+  /** ln of the height over the sea (m). */
+  logAlt: number;
+  heading: number;
+  pitch: number;
+  fov: number;
+  sx: number;
+  sy: number;
+}
+
+/** The world's camera (scene metres: x east, z south, y over the sea) as a GeoPose. */
+function geoOfWorld(pos: Vector3, fwd: Vector3, fov: number): GeoPose {
+  const lat = ORIGIN.lat - pos.z / M_PER_DEG_LAT;
+  const lon = ORIGIN.lon + pos.x / M_PER_DEG_LON;
+  const h = Math.hypot(fwd.x, fwd.z);
+  return {
+    lat,
+    lon,
+    logAlt: Math.log(Math.max(1, pos.y)),
+    heading: Math.atan2(fwd.x, -fwd.z) / D2R,
+    pitch: Math.atan2(fwd.y, h) / D2R,
+    fov,
+    sx: 0,
+    sy: 0,
+  };
+}
+
+/**
+ * The HUD's altitude: "ALT 4.2 KM" under 10 km, whole kilometres to 1,000, then tens, then hundreds past 10,000 (a
+ * readout that rises steadily, not a counter of noise).
+ */
+function altLabel(m: number) {
+  const km = m / 1000;
+  const r = km < 10 ? km.toFixed(1) : Math.round(km / (km < 1000 ? 1 : km < 10000 ? 10 : 100)) * (km < 1000 ? 1 : km < 10000 ? 10 : 100);
+  return `ALT ${typeof r === 'string' ? r : r.toLocaleString('en-US')} KM`;
+}
+
+/** Monotone cubic (Fritsch–Carlson) through (xs, ys): never overshoots, so a rising height only rises. */
+function monotone(xs: number[], ys: number[]) {
+  const n = xs.length;
+  const d: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1]! - ys[i]!) / (xs[i + 1]! - xs[i]!));
+  const m: number[] = [d[0] ?? 0];
+  for (let i = 1; i < n - 1; i++) m.push(harmonic(d[i - 1]!, d[i]!, xs[i]! - xs[i - 1]!, xs[i + 1]! - xs[i]!));
+  m.push(d[n - 2] ?? 0);
+  return (x: number) => {
+    if (x <= xs[0]!) return ys[0]!;
+    if (x >= xs[n - 1]!) return ys[n - 1]!;
+    let i = 0;
+    while (x > xs[i + 1]!) i++;
+    const h = xs[i + 1]! - xs[i]!;
+    const t = (x - xs[i]!) / h;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * ys[i]! + (t3 - 2 * t2 + t) * h * m[i]! + (-2 * t3 + 3 * t2) * ys[i + 1]! + (t3 - t2) * h * m[i + 1]!;
+  };
+}
+/** Fritsch–Butland's weighted harmonic mean of the neighbouring slopes (monotone, C¹). */
+function harmonic(d0: number, d1: number, h0: number, h1: number) {
+  if (d0 * d1 <= 0) return 0;
+  const w1 = 2 * h1 + h0;
+  const w2 = h1 + 2 * h0;
+  return (w1 + w2) / (w1 / d0 + w2 / d1);
+}
+
+// ── GLSL ────────────────────────────────────────────────────────────────────
+const RAY = /* glsl */ `
+  uniform vec3 uRight;
+  uniform vec3 uUpV;
+  uniform vec3 uFwd;
+  uniform vec2 uTan;
+  uniform vec2 uShift;
+  varying vec2 vNdc;
+  vec3 rayDir() {
+    vec2 q = (vNdc - uShift) * uTan;
+    return normalize(uFwd + q.x * uRight + q.y * uUpV);
+  }
+`;
+const FULLSCREEN_VS = /* glsl */ `
+  varying vec2 vNdc;
+  void main() {
+    vNdc = position.xy;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+function fullscreen() {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  return g;
+}
+
+/** The globe: ray–sphere per pixel (the camera at (1 + uAlt)·uCamUp; uAlt in Earth radii, so low heights keep their precision). */
+const GLOBE_FS = /* glsl */ `
+  precision highp float;
+  ${RAY}
+  uniform float uAlt;
+  uniform vec3 uCamUp;
+  uniform vec3 uSun;
+  uniform sampler2D uLights;
+  uniform sampler2D uLightsNL;
+  uniform vec4 uNLBox;
+  uniform float uNLMix;
+  uniform float uHasLights;
+  uniform vec3 uSpace;
+  uniform vec3 uCityC;
+  uniform float uCityI;
+  uniform float uNearI;
+  const float PI = 3.14159265;
+
+  vec3 rimColour(float s) {
+    vec3 night = vec3(0.006, 0.010, 0.020);
+    vec3 day = vec3(0.16, 0.32, 0.74);
+    vec3 dusk = vec3(0.85, 0.42, 0.16);
+    return mix(night, day, smoothstep(-0.06, 0.4, s)) + dusk * exp(-pow((s + 0.03) / 0.07, 2.0)) * 0.32;
+  }
+
+  vec4 lightsAt(vec3 n) {
+    float lat = asin(clamp(n.y, -1.0, 1.0));
+    float lon = atan(n.x, n.z);
+    vec2 uv = vec2(lon / (2.0 * PI) + 0.5, lat / PI + 0.5);
+    // (No seam at the antimeridian: the gradient of the continuous of the two longitudes.)
+    vec2 uv2 = vec2(fract(uv.x + 0.5), uv.y);
+    vec2 gx = abs(dFdx(uv.x)) < abs(dFdx(uv2.x)) ? vec2(dFdx(uv.x), dFdx(uv.y)) : vec2(dFdx(uv2.x), dFdx(uv.y));
+    vec2 gy = abs(dFdy(uv.x)) < abs(dFdy(uv2.x)) ? vec2(dFdy(uv.x), dFdy(uv.y)) : vec2(dFdy(uv2.x), dFdy(uv.y));
+    vec4 t = textureGrad(uLights, uv, gx, gy);
+    // Newfoundland: the finer crop, near.
+    vec2 b = (vec2(lon, lat) - uNLBox.xy) / (uNLBox.zw - uNLBox.xy);
+    if (uNLMix > 0.0 && b.x > 0.0 && b.x < 1.0 && b.y > 0.0 && b.y < 1.0) {
+      float edge = smoothstep(0.0, 0.04, min(min(b.x, 1.0 - b.x), min(b.y, 1.0 - b.y)));
+      t = mix(t, texture(uLightsNL, b), uNLMix * edge);
+    }
+    return t;
+  }
+
+  void main() {
+    vec3 d = rayDir();
+    float r0 = 1.0 + uAlt;
+    float b = r0 * dot(uCamUp, d);
+    float c = uAlt * (2.0 + uAlt);
+    float disc = b * b - c;
+    vec3 col = uSpace;
+    // The atmosphere's rim: by how close the ray passes to the ground (its closest point, ahead of the camera).
+    float dmin = b < 0.0 ? sqrt(max(r0 * r0 - b * b, 0.0)) : r0;
+    vec3 q = uCamUp * r0 + d * max(-b, 0.0);
+    float sq = dot(normalize(q), uSun);
+    bool hit = disc > 0.0 && (-b - sqrt(disc)) > 0.0;
+    if (!hit) {
+      float g = exp(-max(dmin - 1.0, 0.0) / 0.0062);
+      col += rimColour(sq) * g * 1.15;
+    } else {
+      float t = -b - sqrt(disc);
+      // (The hit point relative to the camera's ground point, then the normal: no 1 − 1 cancellation near the ground.)
+      vec3 n = normalize(uCamUp * r0 + d * t);
+      float s = dot(n, uSun);
+      float day = smoothstep(-0.10, 0.14, s);
+      vec4 lt = uHasLights > 0.5 ? lightsAt(n) : vec4(0.0);
+      float lights = lt.r * lt.r;
+      float ground = lt.g;
+      float land = smoothstep(0.03, 0.09, ground);
+      // (Land a very faint fill over the black sea, so an island reads as land and not only its outline.)
+      vec3 nightC = mix(vec3(0.0011, 0.0016, 0.0026), vec3(0.017, 0.018, 0.020) + ground * 0.018, land);
+      vec3 dayC = mix(vec3(0.006, 0.012, 0.022), vec3(0.020, 0.021, 0.020) + ground * 0.10, land) * (0.3 + 0.7 * max(s, 0.0));
+      col = mix(nightC, dayC, day);
+      col += uCityC * lights * uCityI * uNearI * (1.0 - day);
+      // The terminator: a faint warm band where the sun is on the horizon.
+      col += vec3(0.05, 0.022, 0.008) * exp(-pow(s / 0.05, 2.0)) * land * 0.25;
+      // The limb's haze: the rim's colour over the ground, towards the horizon.
+      float mu = max(dot(n, -d), 0.0);
+      vec3 haze = mix(rimColour(s), rimColour(max(s, 0.25)) * smoothstep(-0.2, 0.1, s), 0.5);
+      col = mix(col, haze, pow(1.0 - mu, 4.0) * 0.75);
+    }
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+const AVOID = /* glsl */ `
+  uniform vec4 uAvoid;
+  uniform vec4 uAvoidHud;
+  uniform float uPad;
+  // Phones: points and lines fade out near the text (drawing-buffer px): a rounded box's distance, feathered over uPad,
+  // eased, so there is no edge to see. Never anything else (the globe, its air and land).
+  float clearBox(vec4 box) {
+    vec2 c = 0.5 * (box.xy + box.zw);
+    vec2 h = 0.5 * (box.zw - box.xy);
+    float rr = min(min(h.x, h.y), uPad);
+    vec2 q = abs(gl_FragCoord.xy - c) - h + rr;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rr;
+    float k = smoothstep(-0.25 * uPad, uPad, d);
+    return k * k * (3.0 - 2.0 * k);
+  }
+  /** The satellites: clear of the teaser's text (journey.avoid) and of the bottom HUD. */
+  float clearOfText() { return clearBox(uAvoid) * clearBox(uAvoidHud); }
+  /** The coasts and borders: clear of the bottom HUD only. */
+  float clearOfHud() { return clearBox(uAvoidHud); }
+`;
+
+const LINES_VS = /* glsl */ `
+  attribute float aKind;
+  varying float vA;
+  varying vec3 vP;
+  void main() {
+    vP = position;
+    vA = aKind == 1.0 ? 0.42 : 1.0;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const LINES_FS = /* glsl */ `
+${AVOID}
+  uniform vec3 uColor;
+  uniform vec3 uCam;
+  uniform float uLimb;
+  varying vec3 vP;
+  uniform float uI;
+  varying float vA;
+  void main() {
+    if (vA <= 0.001) discard;
+    // Over the horizon: hidden, per pixel (the sphere's own test, on the point of the surface under this one: a segment
+    // that crosses the limb is cut there, never drawn on into the sky); towards the limb the ground goes under the
+    // atmosphere's haze, and its lines with it.
+    vec3 n = normalize(vP);
+    vec3 v = uCam - n;
+    float mu = dot(n, v) / max(length(v), 1e-7);
+    if (mu <= 0.0) discard;
+    float a = smoothstep(0.0, 0.05, mu) * (1.0 - pow(1.0 - mu, 6.0)) * smoothstep(0.0, uLimb, mu);
+    gl_FragColor = vec4(uColor * uI * vA * a * clearOfHud(), 1.0);
+  }
+`;
+
+const SATS_VS = /* glsl */ `
+  attribute vec4 aOrb;
+  attribute float aSpeed;
+  attribute vec3 aColor;
+  uniform vec3 uCam;
+  uniform float uTime;
+  uniform float uSize;
+  uniform float uDpr;
+  varying vec3 vColor;
+  void main() {
+    float ph = aOrb.w + uTime * aSpeed;
+    vec3 p = vec3(cos(ph), 0.0, sin(ph)) * aOrb.x;
+    float ci = cos(aOrb.y), si = sin(aOrb.y);
+    p = vec3(p.x, -p.z * si, p.z * ci);
+    float cr = cos(aOrb.z), sr = sin(aOrb.z);
+    p = vec3(p.x * cr + p.z * sr, p.y, -p.x * sr + p.z * cr);
+    vec3 v = p - uCam;
+    float L = length(v);
+    vec3 dir = v / L;
+    float b = dot(uCam, dir);
+    float c = dot(uCam, uCam) - 1.0;
+    float disc = b * b - c;
+    float behind = (disc > 0.0 && -b - sqrt(disc) > 0.0 && -b - sqrt(disc) < L) ? 0.0 : 1.0;
+    vColor = aColor * behind;
+    gl_PointSize = clamp(uSize / L, 1.0, 2.6) * uDpr * behind;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  }
+`;
+const SATS_FS = /* glsl */ `
+${AVOID}
+  uniform float uI;
+  varying vec3 vColor;
+  void main() {
+    float r = length(gl_PointCoord - 0.5);
+    float a = smoothstep(0.5, 0.05, r);
+    if (a <= 0.0) discard;
+    gl_FragColor = vec4(vColor * a * uI * clearOfText(), 1.0);
+  }
+`;
+
+/**
+ * The cloud layer: a shell between uBase and uTop (Earth radii over the sea), ray-marched in the frame of the city
+ * (uOff: the camera's offset from it, from the CPU in double precision), so the shell's metres stay exact either side of
+ * the swap. Night stratocumulus: cells a few kilometres across with gaps between them, thicker cores darker, the
+ * undersides lit faintly warm by the city, the tops a cool grey; far off it fades into the haze. Inside the deck
+ * (uInside) it brightens towards a soft grey-white and wisps stream past the camera (a short march close in, through
+ * noise fixed in space: the camera rises through it); uVeil makes it whole (the swap is hidden in it). Thinning out
+ * away from the city and as the camera climbs (uAmount).
+ */
+const CLOUD_FS = /* glsl */ `
+  precision highp float;
+  ${RAY}
+  uniform float uAlt;
+  uniform vec3 uCamUp;
+  uniform vec3 uOff;
+  uniform vec3 uE;
+  uniform vec3 uN;
+  uniform float uBase;
+  uniform float uTop;
+  uniform float uTime;
+  uniform float uAmount;
+  uniform float uVeil;
+  uniform float uInside;
+  uniform float uHorizon;
+  uniform float uAbove;
+  uniform vec3 uSkyHaze;
+  uniform vec3 uSkyFog;
+  uniform vec3 uCloudC;
+  uniform vec3 uHazeC;
+  uniform vec3 uCityC;
+  uniform float uSteps;
+  const float R_KM = ${R_KM.toFixed(4)};
+
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+  }
+  float fbm(vec2 p) {
+    float s = 0.0, a = 0.5;
+    for (int k = 0; k < 4; k++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; }
+    return s;
+  }
+  /** Height over the sea (Earth radii) at distance t along the ray (no 1 − 1 cancellation). */
+  float heightAt(float t, float b) {
+    float num = 2.0 * uAlt + uAlt * uAlt + 2.0 * t * b + t * t;
+    return num / (sqrt(1.0 + num) + 1.0);
+  }
+  vec2 groundKm(vec3 d, float t) {
+    vec3 q = uOff + d * t;
+    return vec2(dot(q, uE), dot(q, uN)) * R_KM;
+  }
+
+  void main() {
+    vec3 d = rayDir();
+    float r0 = 1.0 + uAlt;
+    float b = r0 * dot(uCamUp, d);
+    float T = 1.0;
+    vec3 colAcc = vec3(0.0);
+    // Inside: a soft grey-white, warmer underneath.
+    vec3 white = uCloudC * mix(1.0, 1.3, uInside) + uCityC * 0.06;
+    float j = hash(gl_FragCoord.xy);
+
+    // Wisps: close in (15–650 m), only while the camera is in the deck.
+    if (uInside > 0.0 && uAmount > 0.0) {
+      // (Fixed distances, no per-pixel jitter: soft sheets. The noise is fixed in space and stretched along the height,
+      // so as the camera rises through it the wisps stream down past it.)
+      for (int i = 0; i < 7; i++) {
+        float tk = (18.0 * pow(1.75, float(i))) / (R_KM * 1000.0);
+        vec2 xy = groundKm(d, tk) * 1000.0;
+        float hk = heightAt(tk, b) * R_KM * 1000.0;
+        vec3 q = vec3(xy.x / 55.0 + uTime * 0.02, xy.y / 55.0, hk / 160.0);
+        float n = vnoise(q.xy + q.z * vec2(0.6, -0.4) + float(i) * 3.7) * 0.65 + vnoise(q.xy * 2.3 - q.z * vec2(0.3, 0.9)) * 0.35;
+        float dens = smoothstep(0.45, 0.8, n) * uInside;
+        float seg = tk * 0.6;
+        float a = (1.0 - exp(-dens * 4.0 * seg * R_KM * 1000.0 / 60.0)) * 0.85;
+        colAcc += T * a * white;
+        T *= 1.0 - a;
+      }
+    }
+
+    // Under the deck: the far ground and the gap up to the deck's base go into the haze (a ray's distance to the sea, or
+    // to the base looking up, past 5 km), so the terrain's edge never shows as a band on the horizon.
+    if (uHorizon > 0.0 && uAlt < uBase) {
+      float up = dot(uCamUp, d);
+      float tq = up < 0.0 ? uAlt / max(-up, 1e-6) : (uBase - uAlt) / max(up, 1e-6);
+      float a = smoothstep(4.0, 11.0, tq * R_KM) * uHorizon;
+      // (The world's own sky and fog colour along this ray: materials.ts skyColor, so it meets the fogged ground exactly.)
+      vec3 hc = mix(uSkyHaze, uSkyFog, smoothstep(0.0, 0.2, up));
+      hc = mix(hc, uSkyFog * 0.85, smoothstep(0.0, -0.3, up));
+      colAcc += T * a * hc;
+      T *= 1.0 - a;
+    }
+
+    float cT = (uAlt - uTop) * (2.0 + uAlt + uTop);
+    float cB = (uAlt - uBase) * (2.0 + uAlt + uBase);
+    float dT = b * b - cT;
+    if (dT > 0.0 && uAmount > 0.0 && T > 0.02) {
+      float tA = max(-b - sqrt(dT), 0.0);
+      float tB = -b + sqrt(dT);
+      float dB = b * b - cB;
+      float t0 = tA, t1 = tB;
+      if (dB > 0.0) {
+        float iA = -b - sqrt(dB), iB = -b + sqrt(dB);
+        if (iA > tA) t1 = min(tB, iA); else t0 = max(tA, iB);
+      }
+      // (Out to 30 km: past that the haze has it.)
+      float tMax = t0 + 30.0 / R_KM;
+      // (How much of the ray's path in the deck lies past that: a smooth ramp, so no edge shows where it starts.)
+      float far = smoothstep(12.0, 30.0, (t1 - t0) * R_KM);
+      t1 = min(t1, tMax);
+      if (t1 > t0) {
+        float dt = (t1 - t0) / uSteps;
+        for (int i = 0; i < 32; i++) {
+          if (float(i) >= uSteps || T < 0.02) break;
+          float t = t0 + (float(i) + j) * dt;
+          vec2 xy = groundKm(d, t);
+          float hr = clamp((heightAt(t, b) - uBase) / (uTop - uBase), 0.0, 1.0);
+          vec2 w = xy * 0.42 + vec2(uTime * 0.01, uTime * 0.004);
+          float cells = fbm(w);
+          float detail = fbm(w * 4.1 + 7.3);
+          float cov = cells + 0.28 * (detail - 0.5);
+          // Each cell domes up: thicker cores reach higher.
+          float topH = 0.35 + 0.65 * smoothstep(0.42, 0.75, cov);
+          float dist = length(xy);
+          float core = smoothstep(0.45, 0.62, cov);
+          float dens = core * smoothstep(0.0, 0.12, hr) * smoothstep(topH, topH - 0.22, hr) * (1.0 - smoothstep(50.0, 120.0, dist));
+          float sigma = dens * 7.0 * uAmount;
+          float a = 1.0 - exp(-sigma * dt * R_KM);
+          // Lit from below by the city (warm, near downtown), the tops cooler and lighter, the cores darker.
+          float under = pow(1.0 - hr, 2.0);
+          vec3 c = uCloudC * (0.55 + 0.6 * hr) * mix(1.0, 0.62, core * (1.0 - hr)) * mix(1.0, 0.3, uAbove);
+          c += uCityC * 0.06 * exp(-dist / 5.0) * under * mix(1.0, 0.25, uAbove);
+          c = mix(c, white, uInside * 0.7);
+          // Far off, into the haze.
+          float hz = smoothstep(4.0, 26.0, t * R_KM);
+          c = mix(c, mix(uHazeC, white, uInside), hz);
+          colAcc += T * a * c;
+          T *= 1.0 - a;
+        }
+        // (A ray still in the deck past 30 km: the haze closes it.)
+        if (far > 0.0) {
+          float a = 0.85 * uAmount * far;
+          colAcc += T * a * mix(uHazeC, white, uInside);
+          T *= 1.0 - a;
+        }
+      }
+    }
+    float alpha = 1.0 - T;
+    colAcc = mix(colAcc, white, uVeil);
+    alpha = mix(alpha, 1.0, uVeil);
+    gl_FragColor = vec4(colAcc, alpha);
+  }
+`;
+
+// ── Data ─────────────────────────────────────────────────────────────────────
+/** lines.bin (scripts/build-globe.mjs) → line segments on the unit sphere, with each vertex's kind (0 coast, 1 border, 2 Newfoundland's coast). */
+function parseLines(buf: ArrayBuffer) {
+  const dv = new DataView(buf);
+  const groups = dv.getUint32(4, true);
+  let o = 8;
+  const pos: number[] = [];
+  const kind: number[] = [];
+  const n = new Vector3();
+  for (let g = 0; g < groups; g++) {
+    const lines = dv.getUint32(o, true);
+    const verts = dv.getUint32(o + 4, true);
+    const w = dv.getFloat32(o + 8, true);
+    const s = dv.getFloat32(o + 12, true);
+    const e = dv.getFloat32(o + 16, true);
+    const nn = dv.getFloat32(o + 20, true);
+    o += 24;
+    const lens: number[] = [];
+    for (let i = 0; i < lines; i++) lens.push(dv.getUint16(o + i * 2, true));
+    o += Math.ceil((lines * 2) / 4) * 4;
+    let k = o;
+    for (const len of lens) {
+      let px = 0;
+      let py = 0;
+      let pz = 0;
+      for (let i = 0; i < len; i++) {
+        const lon = w + (dv.getUint16(k, true) / 65535) * (e - w);
+        const lat = s + (dv.getUint16(k + 2, true) / 65535) * (nn - s);
+        k += 4;
+        normalAt(lat, lon, n);
+        if (i > 0) {
+          pos.push(px, py, pz, n.x, n.y, n.z);
+          kind.push(g, g);
+        }
+        px = n.x;
+        py = n.y;
+        pz = n.z;
+      }
+    }
+    o += verts * 4;
+  }
+  return { pos: new Float32Array(pos), kind: new Float32Array(kind) };
+}
+
+/** Seeded PRNG (mulberry32). */
+function rng(a: number) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Placeholder orbits (illustrative, step 1 only): radius (Earth radii), inclination, node, phase; speed (rad/s); colour. */
+function placeholderSats(phone: boolean, tokens: LandmarkContext['tokens']) {
+  const r = rng(1957);
+  const k = phone ? 1 : 0;
+  const orb: number[] = [];
+  const speed: number[] = [];
+  const col: number[] = [];
+  const leo = new Color(0.62, 0.68, 0.74).multiplyScalar(0.55);
+  const meo = new Color(0.78, 0.8, 0.84);
+  const geo = tokens.accent.clone().multiplyScalar(1.3);
+  // The low shell: planes at a few inclinations, ~540–580 km.
+  const incs = [53, 53, 70, 97.6, 43];
+  const planes = 72;
+  for (let i = 0; i < SATS.leo[k]; i++) {
+    const p = i % planes;
+    const inc = incs[p % incs.length]! * D2R;
+    orb.push(1 + (540 + r() * 40) / R_KM, inc, (p / planes) * Math.PI * 2 + r() * 0.02, r() * Math.PI * 2);
+    speed.push(0.018 + r() * 0.002);
+    col.push(leo.r, leo.g, leo.b);
+  }
+  // The mid band: six planes at 55°, ~20,200 km.
+  for (let i = 0; i < SATS.meo[k]; i++) {
+    orb.push(1 + (20200 + (r() - 0.5) * 600) / R_KM, 55 * D2R, ((i % 6) / 6) * Math.PI * 2, r() * Math.PI * 2);
+    speed.push(0.0045);
+    col.push(meo.r, meo.g, meo.b);
+  }
+  // The geostationary ring (still: the Earth doesn't turn here).
+  for (let i = 0; i < SATS.geo[k]; i++) {
+    orb.push(1 + 35786 / R_KM, r() * 0.4 * D2R, 0, (i / SATS.geo[k]) * Math.PI * 2 + r() * 0.01);
+    speed.push(0);
+    col.push(geo.r, geo.g, geo.b);
+  }
+  const g = new BufferGeometry();
+  const n = speed.length;
+  g.setAttribute('position', new BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute('aOrb', new BufferAttribute(new Float32Array(orb), 4));
+  g.setAttribute('aSpeed', new BufferAttribute(new Float32Array(speed), 1));
+  g.setAttribute('aColor', new BufferAttribute(new Float32Array(col), 3));
+  return g;
+}
+
+// ── The landmark ─────────────────────────────────────────────────────────────
+export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
+  const { tokens, timeline } = ctx;
+  const te = timeline.entries.find((x) => x.entry.id === 'night-sky')!;
+  const C = NIGHT_SKY.cues;
+  const at = (k: keyof typeof C) => te.start + C[k];
+  const phone = matchMedia('(max-width: 640px), (pointer: coarse) and (max-width: 1024px)').matches;
+
+  // The orbit scene.
+  const scene = new Scene();
+  scene.matrixWorldAutoUpdate = true;
+  const cam = new PerspectiveCamera(50, 1, 1e-6, 20);
+  const sun = normalAt(NIGHT_SKY.sun.lat, NIGHT_SKY.sun.lon);
+  const [bw, bs, be, bn] = NIGHT_SKY.nlBox;
+  const common = () => ({
+    uRight: { value: new Vector3() },
+    uUpV: { value: new Vector3() },
+    uFwd: { value: new Vector3() },
+    uTan: { value: new Vector2(1, 1) },
+    uShift: { value: new Vector2() },
+    uAlt: { value: 0 },
+    uCamUp: { value: new Vector3(0, 1, 0) },
+  });
+  const space = tokens.ink.clone();
+  /** The teaser's text block in drawing-buffer px (bottom-left origin), shared by the lines and the satellites. */
+  const avoidPx = new Vector4(-1e6, -1e6, -1e6, -1e6);
+  /** Phones: the bottom HUD's band (its readout and the chapter dots), drawing-buffer px. */
+  const avoidHud = new Vector4(-1e6, -1e6, -1e6, -1e6);
+  const hudEls = [document.querySelector<HTMLElement>('.hud--bl'), document.querySelector<HTMLElement>('.dots')];
+  /** The teaser's text block, as last seen (CSS px): the globe's framing keeps clear of it. */
+  let lastAvoid: { x1: number; y1: number; w: number; h: number } | null = null;
+  const tmp2 = new Vector3();
+  const globeMat = new ShaderMaterial({
+    vertexShader: FULLSCREEN_VS,
+    fragmentShader: GLOBE_FS,
+    uniforms: {
+      ...common(),
+      uSun: { value: sun },
+      uLights: { value: null as Texture | null },
+      uLightsNL: { value: null as Texture | null },
+      uNLBox: { value: [bw * D2R, bs * D2R, be * D2R, bn * D2R] },
+      uNLMix: { value: 0 },
+      uHasLights: { value: 0 },
+      uSpace: { value: space },
+      uCityC: { value: tokens.accent.clone() },
+      uCityI: { value: 1.7 },
+      uNearI: { value: 1 },
+    },
+    depthTest: false,
+    depthWrite: false,
+  });
+  const globe = new Mesh(fullscreen(), globeMat);
+  globe.frustumCulled = false;
+  globe.renderOrder = 0;
+  scene.add(globe);
+
+  const linesMat = new ShaderMaterial({
+    vertexShader: LINES_VS,
+    fragmentShader: LINES_FS,
+    uniforms: { uCam: { value: new Vector3() }, uColor: { value: tokens.wire.clone() }, uI: { value: 0.85 }, uLimb: { value: 0.12 }, uAvoid: { value: avoidPx }, uAvoidHud: { value: avoidHud }, uPad: { value: 24 } },
+    blending: AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+  });
+  const lines = new LineSegments(new BufferGeometry(), linesMat);
+  lines.frustumCulled = false;
+  lines.renderOrder = 1;
+  scene.add(lines);
+
+  const satsMat = new ShaderMaterial({
+    vertexShader: SATS_VS,
+    fragmentShader: SATS_FS,
+    uniforms: { uCam: { value: new Vector3() }, uTime: { value: 0 }, uSize: { value: 18 }, uDpr: { value: 1 }, uI: { value: 0 }, uAvoid: { value: avoidPx }, uAvoidHud: { value: avoidHud }, uPad: { value: 24 } },
+    blending: AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+  });
+  const sats = new Points(placeholderSats(phone, tokens), satsMat);
+  sats.frustumCulled = false;
+  sats.renderOrder = 2;
+  scene.add(sats);
+
+  // The cloud layer (its own scene: drawn over the world, or over the orbit scene).
+  const cloudScene = new Scene();
+  const cityN = normalAt(CITY.lat, CITY.lon);
+  const cloudMat = new ShaderMaterial({
+    vertexShader: FULLSCREEN_VS,
+    fragmentShader: CLOUD_FS,
+    uniforms: {
+      ...common(),
+      uOff: { value: new Vector3() },
+      uE: { value: eastAt(CITY.lon) },
+      uN: { value: northAt(CITY.lat, CITY.lon) },
+      uBase: { value: NIGHT_SKY.cloud.base / R_M },
+      uTop: { value: NIGHT_SKY.cloud.top / R_M },
+      uTime: { value: 0 },
+      uAmount: { value: 0 },
+      uVeil: { value: 0 },
+      uInside: { value: 0 },
+      uHorizon: { value: 0 },
+      uAbove: { value: 0 },
+      uSkyHaze: { value: tokens.haze.clone() },
+      uSkyFog: { value: tokens.fog.clone() },
+      // (The haze token, lifted: the grey-white of being in it; the fog token for the deck far off.)
+      uCloudC: { value: tokens.haze.clone().multiplyScalar(2.6) },
+      uHazeC: { value: tokens.fog.clone().multiplyScalar(0.9) },
+      uCityC: { value: tokens.accent.clone() },
+      uSteps: { value: phone ? 18 : 26 },
+    },
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const cloud = new Mesh(fullscreen(), cloudMat);
+  cloud.frustumCulled = false;
+  cloudScene.add(cloud);
+  // The clouds are soft: drawn at a third of the frame's resolution, then laid over it (premultiplied).
+  const CLOUD_SCALE = 3;
+  const cloudRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+  const compMat = new ShaderMaterial({
+    vertexShader: FULLSCREEN_VS,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uTex;
+      uniform vec2 uTexel;
+      varying vec2 vNdc;
+      // (A small tent blur on the way up: the march's per-pixel jitter averages out instead of showing as grain.)
+      void main() {
+        vec2 uv = vNdc * 0.5 + 0.5;
+        vec4 c = texture2D(uTex, uv) * 0.4;
+        c += texture2D(uTex, uv + vec2(uTexel.x, 0.0)) * 0.15;
+        c += texture2D(uTex, uv - vec2(uTexel.x, 0.0)) * 0.15;
+        c += texture2D(uTex, uv + vec2(0.0, uTexel.y)) * 0.15;
+        c += texture2D(uTex, uv - vec2(0.0, uTexel.y)) * 0.15;
+        gl_FragColor = c;
+      }
+    `,
+    uniforms: { uTex: { value: cloudRT.texture }, uTexel: { value: new Vector2(1, 1) } },
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const compScene = new Scene();
+  const comp = new Mesh(fullscreen(), compMat);
+  comp.frustumCulled = false;
+  compScene.add(comp);
+
+  // Data, in the background (the rise starts long before it is needed).
+  const loader = new TextureLoader();
+  const tex = (url: string) =>
+    loader.loadAsync(withBase(url)).then((t) => {
+      t.colorSpace = NoColorSpace;
+      t.minFilter = LinearMipmapLinearFilter;
+      t.magFilter = LinearFilter;
+      t.anisotropy = 4;
+      return t;
+    });
+  void Promise.all([tex(`journey/nightsky/${phone ? 'lights-1k' : 'lights-2k'}.webp`), tex('journey/nightsky/lights-nl.webp')]).then(([g, nl]) => {
+    globeMat.uniforms.uLights!.value = g;
+    globeMat.uniforms.uLightsNL!.value = nl;
+    globeMat.uniforms.uHasLights!.value = 1;
+    journey.invalidate();
+  });
+  void fetch(withBase('journey/nightsky/lines.bin'))
+    .then((r) => r.arrayBuffer())
+    .then((buf) => {
+      const { pos, kind } = parseLines(buf);
+      lines.geometry.setAttribute('position', new BufferAttribute(pos, 3));
+      lines.geometry.setAttribute('aKind', new BufferAttribute(kind, 1));
+      journey.invalidate();
+    });
+
+  // ── The orbit camera's path ──
+  /** The keys for one framing: the world's camera at `swap` (converted), then NIGHT_SKY.keys. */
+  const pathFor = (portrait: boolean) => {
+    const s = ctx.shotAt(at('swap'), portrait);
+    const fwd = s.target.clone().sub(s.pos).normalize();
+    const first = geoOfWorld(s.pos, fwd, s.fov);
+    const keys: { at: number; g: GeoPose }[] = [{ at: C.swap, g: first }];
+    for (const k of NIGHT_SKY.keys) {
+      const v: OrbitKey = portrait && k.phone ? { ...k, ...k.phone } : k;
+      keys.push({ at: k.at, g: { lat: v.lat, lon: v.lon, logAlt: Math.log(v.alt), heading: v.heading, pitch: v.pitch, fov: v.fov, sx: v.shift?.[0] ?? 0, sy: v.shift?.[1] ?? 0 } });
+    }
+    // (Headings unwrapped, so the turn takes the short way.)
+    for (let i = 1; i < keys.length; i++) {
+      let h = keys[i]!.g.heading;
+      const p = keys[i - 1]!.g.heading;
+      while (h - p > 180) h -= 360;
+      while (h - p < -180) h += 360;
+      keys[i]!.g.heading = h;
+    }
+    const xs = keys.map((k) => te.start + k.at);
+    const f = (Object.keys(first) as (keyof GeoPose)[]).map((name) => [name, monotone(xs, keys.map((k) => k.g[name]))] as const);
+    const last = keys[keys.length - 1]!.g;
+    return { at: (u: number, out: GeoPose) => {
+      for (const [name, fn] of f) out[name] = fn(u);
+      return out;
+    }, last };
+  };
+  const paths = { desktop: pathFor(false), portrait: pathFor(true) };
+
+  // ── Per frame ──
+  const g: GeoPose = { lat: 0, lon: 0, logAlt: 0, heading: 0, pitch: 0, fov: 50, sx: 0, sy: 0 };
+  const n = new Vector3();
+  const e = new Vector3();
+  const nn = new Vector3();
+  const fwd = new Vector3();
+  const right = new Vector3();
+  const up = new Vector3();
+  const m4 = new Matrix4();
+  const tmp = new Vector3();
+  const st = { on: false, cloud: 0, veil: 0, alt: 0, altText: null as string | null };
+
+  /** Sets the shared ray uniforms of a fullscreen material from the camera basis. */
+  const setRay = (mat: ShaderMaterial, tanX: number, tanY: number, sx: number, sy: number, alt: number) => {
+    const u = mat.uniforms;
+    (u.uRight!.value as Vector3).copy(right);
+    (u.uUpV!.value as Vector3).copy(up);
+    (u.uFwd!.value as Vector3).copy(fwd);
+    (u.uTan!.value as Vector2).set(tanX, tanY);
+    (u.uShift!.value as Vector2).set(sx, sy);
+    u.uAlt!.value = alt;
+    (u.uCamUp!.value as Vector3).copy(n);
+  };
+
+  /** The orbit pose (the point, the basis) from a GeoPose: n, e, nn, fwd, right, up; returns the height (Earth radii). */
+  const basisOf = (p: GeoPose) => {
+    normalAt(p.lat, p.lon, n);
+    eastAt(p.lon, e);
+    northAt(p.lat, p.lon, nn);
+    const h = p.heading * D2R;
+    const pi = p.pitch * D2R;
+    const horiz = tmp.copy(e).multiplyScalar(Math.sin(h)).addScaledVector(nn, Math.cos(h));
+    fwd.copy(horiz).multiplyScalar(Math.cos(pi)).addScaledVector(n, Math.sin(pi)).normalize();
+    right.copy(e).multiplyScalar(Math.cos(h)).addScaledVector(nn, -Math.sin(h)).normalize();
+    up.crossVectors(right, fwd).normalize();
+    return Math.exp(p.logAlt) / R_M;
+  };
+
+  /** The world's live camera, in the orbit frame (for the clouds below the swap). */
+  const fromWorld = (c: PerspectiveCamera) => {
+    const p = c.position;
+    const lat = ORIGIN.lat - p.z / M_PER_DEG_LAT;
+    const lon = ORIGIN.lon + p.x / M_PER_DEG_LON;
+    normalAt(lat, lon, n);
+    eastAt(lon, e);
+    northAt(lat, lon, nn);
+    c.updateMatrixWorld();
+    const conv = (v: Vector3, out: Vector3) => out.copy(e).multiplyScalar(v.x).addScaledVector(nn, -v.z).addScaledVector(n, v.y).normalize();
+    conv(tmp.setFromMatrixColumn(c.matrixWorld, 0), right);
+    conv(tmp.setFromMatrixColumn(c.matrixWorld, 1), up);
+    conv(tmp.setFromMatrixColumn(c.matrixWorld, 2).negate(), fwd);
+    return Math.max(1, p.y) / R_M;
+  };
+
+  /** The cloud layer's offset from the city (double precision, here). */
+  const setCloudOff = (alt: number) => {
+    (cloudMat.uniforms.uOff!.value as Vector3).copy(n).multiplyScalar(1 + alt).sub(cityN);
+  };
+
+  ORBIT.draw = (renderer: WebGLRenderer, target: WebGLRenderTarget) => {
+    if (!st.on && st.cloud <= 0) return;
+    const auto = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(target);
+    if (st.on) {
+      const cc = renderer.getClearColor(new Color());
+      const ca = renderer.getClearAlpha();
+      renderer.setClearColor(space, 1);
+      renderer.clear(true, true, false);
+      renderer.render(scene, cam);
+      renderer.setClearColor(cc, ca);
+    }
+    if (st.cloud > 0) {
+      const w = Math.max(1, Math.round(target.width / CLOUD_SCALE));
+      const h = Math.max(1, Math.round(target.height / CLOUD_SCALE));
+      if (cloudRT.width !== w || cloudRT.height !== h) {
+        cloudRT.setSize(w, h);
+        (compMat.uniforms.uTexel!.value as Vector2).set(1 / w, 1 / h);
+      }
+      const cc = renderer.getClearColor(new Color());
+      const ca = renderer.getClearAlpha();
+      renderer.setRenderTarget(cloudRT);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, false, false);
+      renderer.render(cloudScene, cam);
+      renderer.setClearColor(cc, ca);
+      renderer.setRenderTarget(target);
+      renderer.render(compScene, cam);
+    }
+    renderer.autoClear = auto;
+  };
+
+  // ?debug: the orbit camera along the rise: its height (must only rise) and its distance from St. John's (only grow).
+  const sj = normalAt(47.5615, -52.7126);
+  (journey as unknown as { orbitTrace?: (k?: number) => unknown }).orbitTrace = (k = 400) => {
+    const out: Record<string, unknown> = {};
+    for (const [name, path] of Object.entries(paths)) {
+      let lastAlt = -Infinity;
+      let lastD = -Infinity;
+      let altDrop = 0;
+      let dDrop = 0;
+      const p: GeoPose = { ...g };
+      const samples: number[][] = [];
+      for (let i = 0; i <= k; i++) {
+        const u = at('swap') + ((at('globe') - at('swap')) * i) / k;
+        path.at(u, p);
+        const alt = basisOf(p);
+        const pos = tmp.copy(n).multiplyScalar(1 + alt);
+        const d = pos.distanceTo(sj) * R_KM;
+        altDrop = Math.max(altDrop, (lastAlt - alt) * R_KM);
+        dDrop = Math.max(dDrop, lastD - d);
+        lastAlt = alt;
+        lastD = d;
+        if (i % (k / 8) === 0) samples.push([Math.round(u), Math.round(alt * R_KM * 10) / 10, Math.round(d), Math.round(p.heading), Math.round(p.pitch)]);
+      }
+      out[name] = { ok: altDrop === 0 && dDrop <= 1e-6, altDropKm: altDrop, distDropKm: dDrop, samples: '[u, alt km, dist km, heading, pitch]', at: samples };
+    }
+    return out;
+  };
+
+  const update = (f: LandmarkFrame) => {
+    if (f.live === false) return;
+    const c = f.camera as PerspectiveCamera;
+    const u = f.u;
+    const portrait = c.aspect < 0.9;
+    const path = portrait ? paths.portrait : paths.desktop;
+    const reduced = f.reduced;
+    // Reduced motion: the still globe from the light well's top; else the orbit from the swap.
+    const on = reduced ? u >= te.start + 40 : u >= at('swap');
+    st.on = on;
+    ORBIT.on = on;
+    const pos = cam.position;
+    let alt: number;
+    let tanY: number;
+    let sx = 0;
+    let sy = 0;
+    if (on) {
+      if (reduced) Object.assign(g, path.last);
+      else path.at(u, g);
+      alt = basisOf(g);
+      // The portrait widening every shot gets (JourneyScene).
+      let fov = g.fov;
+      if (c.aspect < 1.6) {
+        const kk = 1.6 / Math.max(c.aspect, 0.78);
+        fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(fov) / 2) * kk));
+      }
+      tanY = Math.tan(MathUtils.degToRad(fov) / 2);
+      sx = g.sx;
+      sy = g.sy;
+      pos.copy(n).multiplyScalar(1 + alt);
+      // The globe's limb clear of the teaser's text block, all the way out: once the disc is small enough to stand beside
+      // the text (desktop: right of it; phones: under it), the lens shift pushes it just clear (gap), and no more. While
+      // the Earth still fills the frame (the curve) the push eases out, the text standing over the ground.
+      {
+        const av = journey.avoid;
+        if (av) lastAvoid = { x1: av.x1, y1: av.y1, w: innerWidth, h: innerHeight };
+        const kk = c.aspect < 1.6 ? 1.6 / Math.max(c.aspect, 0.78) : 1;
+        const ty = Math.tan(MathUtils.degToRad(g.fov) / 2) * kk;
+        const tx = ty * c.aspect;
+        // (The direction to the Earth's centre in the camera's frame, and the disc's angular radius.)
+        const d = tmp2.copy(pos).negate().normalize();
+        const cx = d.dot(right);
+        const cy = d.dot(up);
+        const cz = d.dot(fwd);
+        const a = Math.asin(Math.min(1, 1 / (1 + alt)));
+        const lim = Math.PI / 2 - 0.05;
+        const GAP = 0.06;
+        if (!portrait) {
+          const th = Math.atan2(cx, cz);
+          const L = lastAvoid ? (lastAvoid.x1 / lastAvoid.w) * 2 - 1 + GAP : GAP;
+          const lo = th - a;
+          const hi = th + a;
+          const r = lo > -lim && hi < lim ? (Math.tan(hi) - Math.tan(lo)) / (2 * tx) : Infinity;
+          const w = 1 - smooth(1.0, 1.5, r);
+          if (w > 0) sx += Math.max(0, L - (Math.tan(lo) / tx + sx)) * w;
+        } else {
+          const ph = Math.atan2(cy, cz);
+          const B = lastAvoid ? 1 - (lastAvoid.y1 / lastAvoid.h) * 2 - GAP : -GAP;
+          const lo = ph - a;
+          const hi = ph + a;
+          const r = lo > -lim && hi < lim ? (Math.tan(hi) - Math.tan(lo)) / (2 * ty) : Infinity;
+          const w = 1 - smooth(1.0, 1.5, r);
+          if (w > 0) sy -= Math.max(0, Math.tan(hi) / ty + sy - B) * w;
+        }
+      }
+      m4.makeBasis(right, up, tmp.copy(fwd).negate());
+      cam.quaternion.setFromRotationMatrix(m4);
+      cam.fov = fov;
+      cam.aspect = c.aspect;
+      // Near and far from the height: nothing is drawn by depth here, only clipped.
+      cam.near = Math.max(alt * 0.05, 2e-7);
+      cam.far = pos.length() + 8;
+      cam.updateProjectionMatrix();
+      cam.projectionMatrix.elements[8] = -sx;
+      cam.projectionMatrix.elements[9] = -sy;
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+      cam.updateMatrixWorld();
+    } else {
+      alt = fromWorld(c);
+      tanY = Math.tan(MathUtils.degToRad(c.fov) / 2);
+    }
+    st.alt = alt;
+    const tanX = tanY * c.aspect;
+
+    // The clouds: from the light well's top (the ceiling over the city) until well over them; thinning as the camera climbs.
+    const altM = alt * R_M;
+    const cloudOn = !reduced && u >= te.start + 40 && u < at('curve');
+    st.cloud = cloudOn ? 1 - smooth(20e3, 90e3, altM) : 0;
+    // (The veil gathers as the camera goes into the deck and is whole at the swap; it clears as it comes out of the top.)
+    st.veil = reduced ? 0 : (1 - smooth(0, 7, Math.abs(u - at('swap')))) ** 1.5;
+    if (st.cloud > 0) {
+      setRay(cloudMat, tanX, tanY, sx, sy, alt);
+      setCloudOff(alt);
+      cloudMat.uniforms.uAmount!.value = st.cloud;
+      cloudMat.uniforms.uVeil!.value = st.veil;
+      cloudMat.uniforms.uTime!.value = reduced ? 0 : f.time;
+      const { base, top } = NIGHT_SKY.cloud;
+      const hr = (altM - base) / (top - base);
+      cloudMat.uniforms.uInside!.value = smooth(-0.1, 0.15, hr) * (1 - smooth(0.85, 1.1, hr));
+      // (Seen from above, at night, the deck's tops are dim: lit only from below, through it.)
+      cloudMat.uniforms.uAbove!.value = smooth(1.05, 1.8, hr);
+      // (The horizon's haze: the world's view only, coming in as the camera leaves the light well.)
+      cloudMat.uniforms.uHorizon!.value = on ? 0 : smooth(te.start + 40, te.start + 50, u);
+    }
+    // The HUD: the camera's real height in place of the coordinates, while the orbit scene is on.
+    const altText = on ? altLabel(altM) : null;
+    if (altText !== st.altText) {
+      st.altText = altText;
+      journey.emit('alt', altText);
+    }
+    // Phones: the teaser's text, for the satellites (only) to fade behind (CSS px → drawing-buffer px, y up).
+    const av = journey.avoid;
+    if (on && av && portrait) {
+      const res = ctx.shared.uResolution.value;
+      const k = f.pixelRatio;
+      const pad = 10;
+      avoidPx.set((av.x0 - pad) * k, res.y - (av.y1 + pad) * k, (av.x1 + pad) * k, res.y - (av.y0 - pad) * k);
+      satsMat.uniforms.uPad!.value = linesMat.uniforms.uPad!.value = 64 * k;
+    } else avoidPx.set(-1e6, -1e6, -1e6, -1e6);
+    if (on && portrait) {
+      const res = ctx.shared.uResolution.value;
+      const k = f.pixelRatio;
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (const el of hudEls) {
+        const r = el?.getBoundingClientRect();
+        if (!r || !r.width) continue;
+        x0 = Math.min(x0, r.left);
+        y0 = Math.min(y0, r.top);
+        x1 = Math.max(x1, r.right);
+        y1 = Math.max(y1, r.bottom);
+      }
+      const pad = 10;
+      if (x1 > x0) avoidHud.set((x0 - pad) * k, res.y - (y1 + pad) * k, (x1 + pad) * k, res.y - (y0 - pad) * k);
+      else avoidHud.set(-1e6, -1e6, -1e6, -1e6);
+      satsMat.uniforms.uPad!.value = linesMat.uniforms.uPad!.value = 64 * k;
+    } else avoidHud.set(-1e6, -1e6, -1e6, -1e6);
+    if (on) {
+      setRay(globeMat, tanX, tanY, sx, sy, alt);
+      // (Close over the city its lights would be one smooth blob of the map's texels: they come in with height.)
+      globeMat.uniforms.uNearI!.value = smooth(12e3, 90e3, altM) ** 1.5;
+      globeMat.uniforms.uNLMix!.value = 1 - smooth(600e3, 2500e3, altM);
+      (linesMat.uniforms.uCam!.value as Vector3).copy(pos);
+      // (Low over the Earth the haze takes the far coasts well before the horizon: none is left alone on the limb.)
+      linesMat.uniforms.uLimb!.value = MathUtils.lerp(0.5, 0.12, smooth(2e6, 2e7, altM));
+      // The lines: a little fainter far out, where they crowd.
+      // (Under the deck's tops the clouds hide the ground: the lines come in only once clear of them, as the lights do.)
+      linesMat.uniforms.uI!.value = MathUtils.lerp(0.95, 0.6, smooth(1e6, 30e6, altM)) * smooth(12e3, 40e3, altM);
+      (satsMat.uniforms.uCam!.value as Vector3).copy(pos);
+      satsMat.uniforms.uTime!.value = reduced ? 0 : f.time;
+      satsMat.uniforms.uDpr!.value = f.pixelRatio;
+      satsMat.uniforms.uI!.value = smooth(3e6, 20e6, altM);
+    }
+  };
+
+  return {
+    root: new Group(),
+    picks: [],
+    update,
+    dispose() {
+      ORBIT.draw = null;
+      ORBIT.on = false;
+      if (st.altText !== null) journey.emit('alt', null);
+      cloudRT.dispose();
+      for (const o of [globe, lines, sats, cloud, comp]) {
+        o.geometry.dispose();
+        (o.material as ShaderMaterial).dispose();
+      }
+      (globeMat.uniforms.uLights!.value as Texture | null)?.dispose();
+      (globeMat.uniforms.uLightsNL!.value as Texture | null)?.dispose();
+    },
+  };
+}

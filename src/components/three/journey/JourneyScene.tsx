@@ -42,6 +42,7 @@ import { createLights, nanSafe, withLights } from './effects';
 import { FogBank } from './fog-bank';
 import { FogBanks } from './fog-banks';
 import { LatePass, NanProbe } from './late-pass';
+import { ORBIT, OrbitPass } from './orbit-pass';
 import { coreBounds, gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
 import { createCabotTower } from './landmarks/cabot-tower';
 import { ballPx, effectiveFov, flight, flightSpan, progress, rangeAt, SPLASH, trajectory } from './landmarks/shot';
@@ -715,7 +716,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           const inBuilding: { u: number; id: number; kind: string; below: number }[] = [];
           // An approved interior (route.ts \`interior\`: Memorial's University Centre hall and light well): inside it the
           // camera is in that building by design.
-          const interior = te.entry.kind === 'stop' || te.entry.kind === 'end' ? te.entry.interior : undefined;
+          const interior = te.entry.interior;
           const inInterior = (id: number, x: number, z: number) =>
             !!interior && id === interior.building && interior.rings.some((r) => {
               let c = false;
@@ -933,6 +934,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       const e = t.entries.find((x) => x.entry.id === id);
       if (e) lm.update(frame(e));
     }
+    // Above the cloud layer the night sky's orbit scene stands in for the world (orbit-pass.ts): none of it is drawn.
+    threeScene.visible = !ORBIT.on;
 
     // Terrain: the lab's mesh through the intro; the LOD tiles after it, once ready.
     if (outerIn.current) {
@@ -1045,6 +1048,8 @@ function Atmosphere({ fog, banks, bank }: { fog: HarbourFog; banks: FogBanks; ba
     composer.addPass(new EffectPass(camera, fog, banks));
     // Smoke and spray after the depth-based fog (see late-pass.ts), under the fog bank.
     composer.addPass(new LatePass(composer, scene, camera));
+    // The night sky: the cloud layer, and the orbit scene in place of the world above it (orbit-pass.ts).
+    composer.addPass(new OrbitPass());
     // ?debug: journey.nanCheck() counts non-finite pixels here (late-pass.ts NanProbe).
     if (new URLSearchParams(location.search).has('debug')) {
       const probe = new NanProbe();
