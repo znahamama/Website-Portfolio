@@ -1000,18 +1000,23 @@ export const MEM_CAIR = {
   door: { t: memUcOf(MEMORIAL.ucDoor)[0], half: 1.85 },
   seat: [10.3, -5.4] as const,
   face: [1, 0] as const,
-  /** The hall: from t0 to t1 along the front, `back` m in; its ceiling `h` m over its floor. */
-  hall: { t0: 0.6, t1: 12.9, back: -10.5, h: 8 },
+  /** The office (CAIR's: memorial.ts): from t0 to t1 along the front (t1 the hall's old east wall, inside the building;
+   * its window looking out), `back` m in; its drop ceiling `h` m over its floor. Behind a glass wall in the back, the server
+   * room (`server`: t0 → t1, back to `back`). */
+  hall: { t0: 0.6, t1: 12.9, back: -8.5, h: 2.9 },
+  server: { t0: 7.4, t1: 11.8, back: -10.5 },
   /** The light well: its half-width (m), the roof's height above the sea (the University Centre, OSM way 649770927:
    * 23.4 m over its base; measured from the scene's terrain), and its curb over the roof. */
   well: { half: 2.5, roof: 0, curb: 0.4 },
   /** Eye heights over the hall's floor: standing (the walk's), seated, leaning back. */
-  eyeSeat: 1.2,
+  eyeSeat: 1.34,
+  /** The way's time over L / v0 (route.ts memCairPace): 1.5 is the plain slow-down; more lingers at the end. */
+  slow: 2.05,
   eyeLean: 1.55,
   lean: 0.3,
   /** vh: the eye lowers to seated over the walk's last `sit`; the label `label` vh before it is seated; the
    * notifications from `notes` vh after; the moment's tail `tail`; the lean back `out`, to the dwell's end. */
-  sit: 16,
+  sit: 26,
   label: 4,
   notes: 3,
   tail: 3,
@@ -1029,7 +1034,6 @@ export const MEM_TOASTS = {
   events: ['All checks passed', 'Review approved', 'Pull request merged', 'Merged into main'],
   share: 7,
   fade: 1.2,
-  overlap: 1.5,
 } as const;
 /** The CAIR way in (tower metres, dense, with arc lengths): Hermite pieces from the walk at `depart` (its heading),
  * under the canopy, through the door (heading in), to the seat (heading `face`); each piece's tangents its chord. */
@@ -1067,19 +1071,22 @@ const MEM_CAIR_CURVE = (() => {
   }
   return { sA, pts, cum, length: cum.at(-1)!, at };
 })();
+/** The CAIR way's distance at τ (0..1 of its time): a Hermite piece from 0 (speed m0 = T v0, per unit τ) to L (standing). */
+const memCairPace = (t: number, L: number, m0: number) => L * (3 * t * t - 2 * t * t * t) + m0 * (t * t * t - 2 * t * t + t);
 /** Where the CAIR way leaves the walk (dwell vh), the walk's speed there (m/vh), the door, and the eye seated. */
 const MEM_CAIR_VH = (() => {
   const dep = Math.round(memInvert(memPace2, MEM_CAIR_CURVE.sA, MEM_REJOIN + MEM_AFTER.arch, MEM_REJOIN + MEM_AFTER.end));
   const v0 = (memPace2(dep + 0.01) - memPace2(dep - 0.01)) / 0.02;
-  // (v0 (1 − τ²) over the way: its length L takes 1.5 L / v0.)
+  // (One Hermite piece in time from the walk's speed v0 to standing still: T = MEM_CAIR.slow L / v0, longer than the
+  // plain v0 (1 − τ²)'s 1.5 L / v0, so the last metres behind you at the desk take their time; monotone for slow ≤ 3.)
   const L = MEM_CAIR_CURVE.length;
-  const T = Math.round((1.5 * L) / v0);
+  const T = Math.round((MEM_CAIR.slow * L) / v0);
   const frac = (d: number) => {
     let lo = 0;
     let hi = 1;
     for (let i = 0; i < 40; i++) {
       const m = (lo + hi) / 2;
-      if (L * (1.5 * m - 0.5 * m * m * m) < d) lo = m;
+      if (memCairPace(m, L, T * v0) < d) lo = m;
       else hi = m;
     }
     return lo;
@@ -1106,7 +1113,7 @@ export const MEM_CAIR_AT = (() => {
 })();
 /** The hall and its light well as rings (tower metres), for the building check's exemption (`interior`). */
 /** The laptop's screen seen from the seated eye: its middle `dist` m ahead (horizontal), `drop` m below the eye. */
-export const MEM_CAIR_SCREEN = { dist: 0.4, drop: 0.335 } as const;
+export const MEM_CAIR_SCREEN = { dist: 0.58, drop: 0.48 } as const;
 /** The eye's height over the hall's floor leaning back (k 0 → 1: seated → leaning back). */
 const MEMORIAL_CAIR_EYE = (k: number) => MEM_CAIR.eyeSeat + (MEM_CAIR.eyeLean - MEM_CAIR.eyeSeat) * k * k * (3 - 2 * k);
 /** Memorial's interior (the CAIR hall and its light well), for the stop and the end move. */
@@ -1165,10 +1172,10 @@ export function memEyeSigma(vh: number): number {
   const C = MEM_CURVE;
   if (vh <= D.vhA) return memWalkS(vh);
   if (vh >= MEM_CAIR_VH.dep) {
-    // (The CAIR detour: from the walk's speed at the departure to standing still at the hold, v0 (1 − τ²).)
+    // (The CAIR way: from the walk's speed at the departure to standing still at the seat: memCairPace.)
     const t = Math.min(1, (vh - MEM_CAIR_VH.dep) / MEM_CAIR_VH.T);
     const L = MEM_CAIR_CURVE.length;
-    return MEM_CAIR_CURVE.sA + MEM_EXTRA_M + L * Math.min(1, 1.5 * t - 0.5 * t * t * t);
+    return MEM_CAIR_CURVE.sA + MEM_EXTRA_M + Math.min(L, memCairPace(t, L, MEM_CAIR_VH.T * MEM_CAIR_VH.v0));
   }
   if (vh >= MEM_REJOIN) return memPace2(vh) + MEM_EXTRA_M;
   if (vh >= D.study && vh <= D.studyDone) return C.sA + C.holdS;

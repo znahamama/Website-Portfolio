@@ -31,7 +31,6 @@ import type { SharedCity } from '../city/shared';
 import { nanSafe, SAFE_N, withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
 import { createFigures, STEP } from './figures';
-import { createHands } from './hands';
 import { projectBox, TagLayer } from './tags';
 import { createYou, DESK_Y, SEAT_Y } from './you';
 import type { Landmark, LandmarkContext } from './types';
@@ -125,7 +124,8 @@ const BADGE_V = 0.71;
  * The CAIR laptop's screen (a canvas texture, first person: stations 'cair'): its size (px; 16:10), and the type on
  * it, desktop and phones (px: phones larger, fewer columns), redrawn at most this often while typing (s).
  */
-const SCREEN = { w: 1280, h: 800, font: [28, 34], redraw: 1 / 14 } as const;
+/** The laptop's screen canvas (px) and its type sizes (desktop, phones; each also fitted to the widest line it holds). */
+const SCREEN = { w: 1280, h: 800, font: [24, 40], redraw: 1 / 14 } as const;
 
 /** The library's ground floor (m above the sea): between the north corner's ground and the east corner's. */
 const LIB_FLOOR = 62.6;
@@ -138,7 +138,7 @@ const FIG_FADE = [4.5, 8] as const;
 /** Snowflakes (desktop, phones), in a box round the camera (m). */
 const SNOW = { n: [1600, 700], box: [36, 18, 36] } as const;
 /** Light pools: at most this many (the material's array). */
-const POOLS = 24;
+const POOLS = 32;
 /** The campus within this of the tower stays out of the city's recede (m). */
 const KEEP = 260;
 const RECEDE = 0.6;
@@ -196,7 +196,7 @@ function mulberry32(a: number) {
 }
 
 /** Surface kinds (the shader's vMat.x). */
-const K = { concrete: 0, glass: 1, band: 2, brick: 3, tower: 4, lobby: 5, baseband: 6, canopy: 7, trim: 8, grass: 9, paving: 10, metal: 13, wood: 14, snow: 15, shelf: 16, book: 17, screen: 18, paper: 19 } as const;
+const K = { concrete: 0, glass: 1, band: 2, brick: 3, tower: 4, lobby: 5, baseband: 6, canopy: 7, trim: 8, grass: 9, paving: 10, metal: 13, wood: 14, snow: 15, shelf: 16, book: 17, screen: 18, paper: 19, carpet: 20, tiles: 21, rack: 22, door: 23 } as const;
 
 type V2 = readonly [number, number];
 
@@ -274,6 +274,29 @@ class Geo {
       u += L;
     }
     if (top) this.quad(P(-1, -1, y1), P(-1, 1, y1), P(1, 1, y1), P(1, -1, y1), k, [[0, 0], [0, sz], [sx, sz], [sx, 0]], w, shade);
+  }
+  /** A box on any axes (unit X, Y, Z) round its centre c, sizes along them (tilted parts: a chair's back, a lamp's arm). */
+  obox(c: Vector3, X: Vector3, Y: Vector3, Z: Vector3, sx: number, sy: number, sz: number, k: number, w = 0, shade = 0.62) {
+    const P = (i: number, j: number, l: number) => c.clone().addScaledVector(X, (i * sx) / 2).addScaledVector(Y, (j * sy) / 2).addScaledVector(Z, (l * sz) / 2);
+    const F: [number, number, number][][] = [
+      [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]],
+      [[1, -1, 1], [-1, -1, 1], [-1, 1, 1], [1, 1, 1]],
+      [[-1, -1, 1], [-1, -1, -1], [-1, 1, -1], [-1, 1, 1]],
+      [[1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1]],
+      [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]],
+      [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1]],
+    ];
+    for (const f of F) this.quad(P(...f[0]!), P(...f[1]!), P(...f[2]!), P(...f[3]!), k, [[0, 0], [1, 0], [1, 1], [0, 1]], w, shade);
+  }
+  /** An upright cylinder (or a frustum: r0 at y0, r1 at y1) of `seg` sides round c, its top capped (or open). */
+  cyl(c: Vector3, r0: number, r1: number, y0: number, y1: number, k: number, seg = 10, w = 0, shade = 0.62, cap = true) {
+    const at = (i: number, r: number, y: number) => new Vector3(c.x + Math.cos((i / seg) * Math.PI * 2) * r, y, c.z + Math.sin((i / seg) * Math.PI * 2) * r);
+    for (let i = 0; i < seg; i++) {
+      const u0 = (i / seg) * Math.PI * 2 * r0;
+      const u1 = ((i + 1) / seg) * Math.PI * 2 * r0;
+      this.quad(at(i, r0, y0), at(i, r1, y1), at(i + 1, r1, y1), at(i + 1, r0, y0), k, [[u0, 0], [u0, y1 - y0], [u1, y1 - y0], [u1, 0]], w, shade, [true, false, true, false]);
+      if (cap) this.tri(new Vector3(c.x, y1, c.z), at(i + 1, r1, y1), at(i, r1, y1), k, [0, 0], [1, 0], [0, 1], w, shade, false, true, false);
+    }
   }
   geometry() {
     const g = new BufferGeometry();
@@ -462,6 +485,41 @@ void main()`,
       // Paper: faint lines of type.
       alb = vec3(0.86, 0.83, 0.74) * (1.0 - 0.18 * step(0.55, fract(q.y / 0.012)) * (1.0 - farOf(max(fwidth(q / 0.012), vec2(1e-4)))));
       lit *= 0.6;
+    } else if (kind == ${K.carpet}) {
+      // The CAIR office's carpet tiles: 0.5 m squares, each laid turned (a little lighter or darker), fine seams.
+      vec2 cell = q / 0.5;
+      vec2 aw = max(fwidth(cell), vec2(1e-4));
+      float fa = farOf(aw);
+      float h = hash13(vec3(floor(cell), 2.7));
+      vec2 d = abs(fract(cell) - 0.5) * 2.0;
+      float seam = (1.0 - smoothstep(0.93 - aw.x * 2.0, 0.98, max(d.x, d.y))) ;
+      alb = vec3(0.16, 0.18, 0.22) * mix(0.88 + 0.24 * h, 1.0, fa);
+      lit *= 0.42 * mix(0.82 + 0.18 * seam, 0.95, fa);
+    } else if (kind == ${K.tiles}) {
+      // A drop ceiling: 0.6 m tiles in a fine grid; recessed light panels (0.6 × 1.2 m) every 2.4 m, lit warm-white.
+      vec2 cell = q / 0.6;
+      vec2 aw = max(fwidth(cell), vec2(1e-4));
+      vec2 d = abs(fract(cell) - 0.5) * 2.0;
+      float grid = 1.0 - (1.0 - smoothstep(0.9 - aw.x * 2.0, 0.97, max(d.x, d.y))) * (1.0 - farOf(aw));
+      alb = vec3(0.6, 0.6, 0.58);
+      lit *= 0.55 * (1.0 - 0.35 * grid);
+      vec2 pc = mod(q + vec2(0.6, 0.3), vec2(2.4, 2.4));
+      float panel = step(0.0, pc.x) * step(pc.x, 0.6) * step(0.0, pc.y) * step(pc.y, 1.2);
+      lit += mix(uWarm, vec3(1.0), 0.55) * panel * 0.62 * w * night * solid;
+    } else if (kind == ${K.rack}) {
+      // A server rack's front: a dark mesh door, 1U rows (4.4 cm), a frame round it.
+      vec2 cell = vec2(q.x / 0.6, q.y / 0.0445);
+      vec2 aw = max(fwidth(cell), vec2(1e-4));
+      float row = mix(step(0.85, fract(cell.y)), 0.15, farOf(aw));
+      float frame = 1.0 - step(0.04, fract(cell.x)) * step(fract(cell.x), 0.96);
+      alb = vec3(0.08, 0.09, 0.1);
+      lit *= 0.5 * (1.0 + 0.6 * row + 1.2 * frame);
+    } else if (kind == ${K.door}) {
+      // An office door: wood veneer, a narrow glazed slit near its lock side (dark), lit faintly from the room.
+      alb = vec3(0.42, 0.28, 0.17);
+      lit *= 0.6;
+      float slit = step(0.62, q.x) * step(q.x, 0.74) * step(1.05, q.y) * step(q.y, 1.85);
+      lit = mix(lit, lit * 0.25, slit);
     } else if (kind == ${K.screen}) {
       // The laptop's screen, lit from within: pale, lines of type (far off, their average).
       vec2 cell = vec2(q.x / 0.28, q.y / 0.012);
@@ -1015,12 +1073,15 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     geo.box(fc.setY(0), fDir, fN, 2 * CAN.half + 2, 4.6, lo - 0.3, PY, K.paving, 0, 0.55);
   }
 
-  // ── The CAIR station: the University Centre's entrance hall (a custom interior: the city's building cut away there,
-  // city.ts uCut/uCut2), its light well up through the roof (an open shaft: no glass, no frame across it), and the desk
-  // the walk sits down at (route.ts MEM_CAIR; the front's frame, memUc). ──
+  // ── The CAIR station: an office in the University Centre (a custom interior: the city's building cut away there,
+  // city.ts uCut/uCut2) with a server room behind glass, a roll-up banner, a window at its end; the light well up
+  // through the roof (an open shaft: no glass, no frame across it); and the desk where you sit working (you.ts), the way
+  // in coming up behind you and into your eyes (route.ts MEM_CAIR; the front's frame, memUc). ──
+  const youDesk = createYou(shared, warm);
   const cair = (() => {
     const C = MEM_CAIR;
     const H = C.hall;
+    const SV = C.server;
     const U = (t: number, o: number, y: number) => {
       const [x, z] = memUc(t, o);
       return wv(x, y, z);
@@ -1029,10 +1090,11 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const q = U(t, o, 0);
       return [q.x, q.z];
     };
+    const UP = new Vector3(0, 1, 0);
     // Its floor: the plaza's level, or the ground under it where that stands higher (the terrain's grid would show).
     let F: number = PY;
     for (let t = H.t0; t <= H.t1 + 1e-6; t += (H.t1 - H.t0) / 8)
-      for (let o = H.back; o <= 1e-6; o += -H.back / 8) {
+      for (let o = SV.back; o <= 1e-6; o += -SV.back / 8) {
         const q = U(t, o, 0);
         F = Math.max(F, g(q.x, q.z) + 0.04);
       }
@@ -1054,36 +1116,94 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     const wh = C.well.half;
     const L0 = [lt - wh, lt + wh] as const;
     const O0 = [lo - wh, lo + wh] as const;
-    const Wd = H.t1 - H.t0;
-    const Dp = -H.back;
-    // The floor (pale stone); the ceiling (downlights) round the well's opening.
-    geo.quad(U(H.t0, 0, F), U(H.t1, 0, F), U(H.t1, H.back, F), U(H.t0, H.back, F), K.paving, [[0, 0], [Wd, 0], [Wd, Dp], [0, Dp]], 0, 0.5);
-    const ceil = (t0: number, t1: number, o0: number, o1: number) =>
-      geo.quad(U(t0, o1, top), U(t1, o1, top), U(t1, o0, top), U(t0, o0, top), K.canopy, [[t0, o1], [t1, o1], [t1, o0], [t0, o0]], 0.55, 0.5);
+
+    // The floor: carpet tiles (the server room: a raised floor's pale tiles).
+    geo.quad(U(H.t0, 0, F), U(H.t1, 0, F), U(H.t1, H.back, F), U(H.t0, H.back, F), K.carpet, [[H.t0, 0], [H.t1, 0], [H.t1, H.back], [H.t0, H.back]], 0, 0.5);
+    geo.quad(U(SV.t0, H.back, F), U(SV.t1, H.back, F), U(SV.t1, SV.back, F), U(SV.t0, SV.back, F), K.trim, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.45);
+    // The drop ceiling (recessed light panels) round the light well's opening; the server room's.
+    const ceil = (t0: number, t1: number, o0: number, o1: number, w = 1) =>
+      geo.quad(U(t0, o1, top), U(t1, o1, top), U(t1, o0, top), U(t0, o0, top), K.tiles, [[t0, o1], [t1, o1], [t1, o0], [t0, o0]], w, 0.5);
     ceil(H.t0, H.t1, O0[1], 0);
     ceil(H.t0, H.t1, H.back, O0[0]);
     ceil(H.t0, L0[0], O0[0], O0[1]);
     ceil(L0[1], H.t1, O0[0], O0[1]);
-    // The walls: plain plaster at the sides (the desk faces the far one, dim behind the screen), lit glass at the back
-    // (the building's lobby beyond).
+    ceil(SV.t0, SV.t1, SV.back, H.back, 0.35);
+
+    // The left wall (plaster) and its pictures: framed prints (a dark frame, a pale mount, colour in the middle).
     geo.wall(u2(H.t0, 0), u2(H.t0, H.back), F, top, K.concrete, 0, 0.5, F);
-    geo.wall(u2(H.t1, 0), u2(H.t1, H.back), F, top, K.concrete, 0, 0.5, F);
-    geo.wall(u2(H.t0, H.back), u2(H.t1, H.back), F, top, K.concrete, 0, 0.5, F);
-    geo.wall(u2(H.t0 + 1.5, H.back + 0.02), u2(H.t1 - 1.5, H.back + 0.02), F + 0.2, F + 2.8, K.lobby, 0.18, 0.55, F);
-    // The front: under the canopy the lobby's glass (the UC block) with the door's opening; above the canopy a tall
-    // glazed front up to the ceiling; a band at the canopy's back and over the ceiling (where the city's wall resumes).
+    const picture = (c: Vector3, along: Vector3, n: Vector3, w: number, h: number, tone: number) => {
+      geo.obox(c, along, UP, n, w, h, 0.03, K.wood, 0, 0.55);
+      geo.obox(c.clone().addScaledVector(n, 0.017), along, UP, n, w - 0.06, h - 0.06, 0.004, K.paper, 0, 0.55);
+      geo.obox(c.clone().addScaledVector(n, 0.02), along, UP, n, w - 0.2, h - 0.2, 0.004, K.book, tone, 0.55);
+    };
+    const toT = new Vector3().subVectors(U(1, 0, 0), U(0, 0, 0)).normalize();
+    const toO = new Vector3().subVectors(U(0, 1, 0), U(0, 0, 0)).normalize();
+    picture(U(H.t0 + 0.02, -2.2, F + 1.6), toO, toT, 0.8, 0.6, 1);
+    picture(U(H.t0 + 0.02, -5.0, F + 1.6), toO, toT, 0.6, 0.8, 3);
+    // The back wall: plaster; the server room's glass wall (floor to ceiling, mullions every 1.15 m); two office doors
+    // (veneer, a frame, a handle, a name plate) and pictures between them.
+    geo.wall(u2(H.t0, H.back), u2(SV.t0, H.back), F, top, K.concrete, 0, 0.5, F);
+    geo.wall(u2(SV.t1, H.back), u2(H.t1, H.back), F, top, K.concrete, 0, 0.5, F);
+    for (let t = SV.t0; t <= SV.t1 + 1e-6; t += (SV.t1 - SV.t0) / 4) geo.box(U(t, H.back, 0), toT, toO, 0.05, 0.08, F, top, K.metal, 0, 0.6);
+    geo.box(U((SV.t0 + SV.t1) / 2, H.back, 0), toT, toO, SV.t1 - SV.t0, 0.08, F, F + 0.08, K.metal, 0, 0.6);
+    geo.box(U((SV.t0 + SV.t1) / 2, H.back, 0), toT, toO, SV.t1 - SV.t0, 0.08, top - 0.06, top, K.metal, 0, 0.6);
+    for (const t of [2.2, 4.9]) {
+      geo.obox(U(t, H.back + 0.03, F + 1.05), toT, UP, toO, 0.95, 2.1, 0.04, K.door, 0, 0.6);
+      geo.obox(U(t, H.back + 0.03, F + 2.13), toT, UP, toO, 1.07, 0.06, 0.06, K.metal, 0, 0.6);
+      for (const s of [-1, 1]) geo.obox(U(t + s * 0.505, H.back + 0.03, F + 1.05), toT, UP, toO, 0.06, 2.1, 0.06, K.metal, 0, 0.6);
+      geo.obox(U(t + 0.36, H.back + 0.08, F + 1.02), toT, UP, toO, 0.12, 0.025, 0.05, K.metal, 0, 0.7);
+      geo.obox(U(t + 0.75, H.back + 0.015, F + 1.5), toT, UP, toO, 0.16, 0.1, 0.01, K.paper, 0, 0.55);
+    }
+    picture(U(3.55, H.back + 0.02, F + 1.6), toT, toO, 0.7, 0.5, 2);
+    picture(U(6.4, H.back + 0.02, F + 1.6), toT, toO, 0.5, 0.6, 4);
+    // The server room: plaster walls, a row of racks facing the glass (fronts: K.rack), their status lights (`leds`).
+    geo.wall(u2(SV.t0, H.back), u2(SV.t0, SV.back), F, top, K.concrete, 0, 0.45, F);
+    geo.wall(u2(SV.t1, H.back), u2(SV.t1, SV.back), F, top, K.concrete, 0, 0.45, F);
+    geo.wall(u2(SV.t0, SV.back), u2(SV.t1, SV.back), F, top, K.concrete, 0, 0.45, F);
+    const leds: Vector3[] = [];
+    const rackO = H.back - 0.55 - 0.5;
+    for (let i = 0; i < 6; i++) {
+      const t = SV.t0 + 0.65 + i * 0.62;
+      geo.box(U(t, rackO, 0), toT, toO, 0.6, 1.0, F, F + 2.0, K.metal, 0, 0.5);
+      geo.obox(U(t, rackO + 0.505, F + 1.0), toT, UP, toO, 0.58, 1.96, 0.01, K.rack, 0, 0.55);
+      for (let k = 0; k < 9; k++) leds.push(U(t - 0.2 + 0.4 * h01(i * 9 + k, 41), rackO + 0.52, F + 0.2 + 1.7 * h01(i * 9 + k, 42)));
+    }
+    // The right wall (the building's east corner): plaster round a window looking out (a frame, two mullions, a sill).
+    const Wn = { o0: -5.6, o1: -1.3, y0: F + 0.85, y1: F + 2.45 };
+    geo.wall(u2(H.t1, 0), u2(H.t1, Wn.o1), F, top, K.concrete, 0, 0.5, F);
+    geo.wall(u2(H.t1, Wn.o0), u2(H.t1, H.back), F, top, K.concrete, 0, 0.5, F);
+    geo.wall(u2(H.t1, Wn.o1), u2(H.t1, Wn.o0), F, Wn.y0, K.concrete, 0, 0.5, F);
+    geo.wall(u2(H.t1, Wn.o1), u2(H.t1, Wn.o0), Wn.y1, top, K.concrete, 0, 0.5, F);
+    geo.box(U(H.t1 - 0.05, (Wn.o0 + Wn.o1) / 2, 0), toT, toO, 0.22, Wn.o1 - Wn.o0 + 0.1, Wn.y0 - 0.04, Wn.y0, K.trim, 0, 0.6);
+    for (const o of [Wn.o0, Wn.o1, (2 * Wn.o0 + Wn.o1) / 3, (Wn.o0 + 2 * Wn.o1) / 3]) geo.box(U(H.t1, o, 0), toT, toO, 0.1, 0.06, Wn.y0, Wn.y1, K.metal, 0, 0.6);
+    for (const y of [Wn.y0, Wn.y1]) geo.box(U(H.t1, (Wn.o0 + Wn.o1) / 2, 0), toT, toO, 0.1, Wn.o1 - Wn.o0, y - 0.03, y + 0.03, K.metal, 0, 0.6);
+    // A tall plant in the far corner; a low cabinet under the window.
+    const corner = U(H.t1 - 0.45, H.back + 0.45, 0);
+    geo.cyl(corner, 0.2, 0.17, F, F + 0.45, K.concrete, 10, 0, 0.55);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const out = new Vector3(Math.cos(a), 0, Math.sin(a));
+      const d = out.clone().multiplyScalar(0.35).setY(1).normalize();
+      const side = new Vector3().crossVectors(d, out).normalize();
+      geo.obox(corner.clone().setY(F + 0.45 + 0.35 + 0.15 * h01(i, 51)).addScaledVector(out, 0.12), side, d, new Vector3().crossVectors(side, d), 0.09, 0.8 + 0.3 * h01(i, 52), 0.01, K.grass, 0, 0.5);
+    }
+    geo.box(U(H.t1 - 0.3, -3.45, 0), toO, toT, 1.6, 0.45, F, F + 0.7, K.wood, 0, 0.55);
+    // The roll-up banner stand in the corner beyond the desk, turned to the way in (its print: `banner`, a canvas below): a foot, a pole behind, its top bar.
+    const bC = U(12.25, -7.05, 0);
+    const toward = new Vector3().subVectors(U(8.6, -3.6, 0), bC).setY(0).normalize();
+    const bX = new Vector3(toward.z, 0, -toward.x);
+    geo.box(bC.clone().setY(0), bX, toward, 0.9, 0.24, F, F + 0.07, K.metal, 0, 0.6);
+    geo.box(bC.clone().addScaledVector(toward, -0.06).setY(0), bX, toward, 0.025, 0.025, F + 0.07, F + 2.06, K.metal, 0, 0.6);
+    geo.obox(bC.clone().setY(F + 2.06), bX, UP, toward, 0.86, 0.03, 0.03, K.metal, 0, 0.6);
+    const banner = { c: bC.clone().addScaledVector(toward, 0.015).setY(F + 1.08), x: bX.clone(), n: toward.clone(), w: 0.85, h: 1.96 };
+
+    // The front: under the canopy the lobby's glass (the UC block) with the door's opening.
     const yC = PY + CAN.y - 0.05;
-    const yT = PY + CAN.y + CAN.t;
-    geo.wall(u2(H.t0, 0.05), u2(H.t1, 0.05), yT, top, K.lobby, 0.22, 0.6, yT);
-    geo.box(U((H.t0 + H.t1) / 2, 0.0, 0), fDir, fN, Wd, 0.14, yC, yT + 0.02, K.concrete, 0, 0.55);
-    geo.box(U((H.t0 + H.t1) / 2, 0.0, 0), fDir, fN, Wd + 0.3, 0.2, top - 0.02, top + 0.6, K.concrete, 0, 0.55);
-    // The door: its frame (two posts and a header with a transom light over it; open).
     const d0 = C.door.t - C.door.half;
     const d1 = C.door.t + C.door.half;
     for (const t of [d0, d1]) geo.box(U(t, 0.05, 0), fDir, fN, 0.1, 0.16, PY, yC, K.metal, 0, 0.6);
     geo.box(U(C.door.t, 0.05, 0), fDir, fN, d1 - d0, 0.16, PY + 2.75, PY + 2.85, K.metal, 0, 0.6);
     geo.wall(u2(d0, 0.05), u2(d1, 0.05), PY + 2.85, yC, K.lobby, 0.8, 0.6, PY);
-    // A threshold up to the hall's floor, where that stands above the plaza.
     if (F > PY + 0.01) geo.box(U(C.door.t, -0.4, 0), fDir, fN, d1 - d0, 0.9, PY - 0.2, F, K.trim, 0, 0.5);
     // The light well: four walls from the ceiling up through the roof, and a curb round its rim over the roof (outside
     // the opening: nothing crosses it).
@@ -1099,20 +1219,48 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     geo.box(U(L0[0] - cb / 2, lo, 0), fDir, fN, cb, 2 * wh, roof - 0.3, yR, K.metal, 0, 0.55);
     geo.box(U(L0[1] + cb / 2, lo, 0), fDir, fN, cb, 2 * wh, roof - 0.3, yR, K.metal, 0, 0.55);
 
-    // The desk set, in the seat's frame: S the seated eye's foot, fz its facing, fx to its right; y over the floor.
-    const S = wv(MEM_CAIR_AT.seat[0], F, MEM_CAIR_AT.seat[1]);
+    // You at the desk (you.ts, seated, typing), placed so your eyes are where the way in ends (MEM_CAIR.seat): your
+    // head's middle 7 cm behind them. Everything on the desk is in your frame (R your seat's foot, fz facing, fx right).
     const fz = new Vector3(MEM_CAIR_AT.face[0], 0, MEM_CAIR_AT.face[1]).normalize();
     const fx = new Vector3(-fz.z, 0, fz.x);
-    // (The set sits 8 cm nearer than its numbers: the screen MEM_CAIR_SCREEN.dist from the eye.)
-    const P3 = (x: number, y: number, z: number) => S.clone().addScaledVector(fx, x).addScaledVector(fz, z - 0.08).setY(F + y);
+    const yaw = Math.atan2(fz.x, fz.z);
+    youDesk.root.rotation.y = yaw;
+    youDesk.root.position.set(0, 0, 0);
+    youDesk.update(0, { lamp: new Vector3(), lampOn: 0, book: null, motion: false });
+    const headOff = youDesk.head(new Vector3());
+    const eye = wv(MEM_CAIR_AT.seat[0], 0, MEM_CAIR_AT.seat[1]).setY(F + headOff.y + 0.03);
+    const R = eye.clone().sub(headOff.clone().setY(0)).addScaledVector(fz, -0.07).setY(F);
+    youDesk.root.position.copy(R);
+    const P3 = (x: number, y: number, z: number) => R.clone().addScaledVector(fx, x).addScaledVector(fz, z).setY(F + y);
+    const ob = (x: number, y: number, z: number, sx: number, sy: number, sz: number, k: number, w = 0, X = fx, Y = UP, Z = fz) => geo.obox(P3(x, y, z), X, Y, Z, sx, sy, sz, k, w, 0.6);
     const D = DESK_Y;
-    // A long table (wood), its legs; the laptop (its base, the keys, the lid's back); a notebook; a mug.
-    geo.box(P3(0, 0, 0.54), fx, fz, 1.6, 0.76, F + D - 0.035, F + D, K.wood, 0, 0.6);
-    for (const [du, dv] of [[-0.75, -0.33], [0.75, -0.33], [-0.75, 0.33], [0.75, 0.33]] as const)
-      geo.box(P3(du, 0, 0.54 + dv), fx, fz, 0.04, 0.04, F, F + D - 0.035, K.metal, 0, 0.6, false);
-    const hingeZ = 0.452;
+    // The desk: a wood top on a dark frame.
+    geo.box(P3(0, 0, 0.78), fx, fz, 1.6, 0.74, F + D - 0.035, F + D, K.wood, 0, 0.6);
+    for (const [du, dv] of [[-0.76, -0.33], [0.76, -0.33], [-0.76, 0.33], [0.76, 0.33]] as const) geo.box(P3(du, 0, 0.78 + dv), fx, fz, 0.04, 0.04, F, F + D - 0.035, K.metal, 0, 0.6, false);
+    geo.box(P3(0, 0, 1.12), fx, fz, 1.5, 0.02, F + 0.35, F + D - 0.04, K.metal, 0, 0.55);
+    // The office chair: five legs on casters, a gas column, the seat, a tilted back, arm rests.
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      const dir = fx.clone().multiplyScalar(Math.cos(a)).addScaledVector(fz, Math.sin(a));
+      const side = new Vector3(-dir.z, 0, dir.x);
+      geo.obox(R.clone().addScaledVector(dir, 0.16).setY(F + 0.07), dir, UP, side, 0.32, 0.03, 0.04, K.metal, 0, 0.55);
+      geo.cyl(R.clone().addScaledVector(dir, 0.31), 0.025, 0.025, F, F + 0.05, K.metal, 6, 0, 0.5);
+    }
+    geo.cyl(R.clone(), 0.025, 0.025, F + 0.08, F + SEAT_Y - 0.08, K.metal, 8, 0, 0.6);
+    ob(0, SEAT_Y - 0.045, 0.02, 0.5, 0.07, 0.48, K.metal);
+    {
+      const back = UP.clone().multiplyScalar(Math.cos(0.18)).addScaledVector(fz, -Math.sin(0.18));
+      const bn = new Vector3().crossVectors(fx, back);
+      geo.obox(P3(0, SEAT_Y + 0.38, -0.3), fx, back, bn, 0.46, 0.55, 0.06, K.metal, 0, 0.55);
+      geo.obox(P3(0, SEAT_Y + 0.08, -0.24), fx, UP, fz, 0.06, 0.2, 0.04, K.metal, 0, 0.55);
+    }
+    for (const s of [-1, 1]) {
+      ob(s * 0.27, SEAT_Y + 0.2, 0.0, 0.05, 0.03, 0.28, K.metal);
+      ob(s * 0.27, SEAT_Y + 0.08, -0.08, 0.03, 0.22, 0.03, K.metal);
+    }
+    // The laptop (as at the library: its base, the lid tilted back, the screen plane), the keys (`keys`, a lit grid).
+    const hingeZ = 0.76;
     geo.box(P3(0, 0, hingeZ - 0.12), fx, fz, 0.35, 0.24, F + D, F + D + 0.016, K.metal, 0, 0.6);
-    geo.quad(P3(-0.15, D + 0.0165, hingeZ - 0.15), P3(0.15, D + 0.0165, hingeZ - 0.15), P3(0.15, D + 0.0165, hingeZ - 0.025), P3(-0.15, D + 0.0165, hingeZ - 0.025), K.band, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.3);
     const tilt = 0.26;
     const lidH = 0.222;
     const lid = (z: number, y: number) => [z + y * Math.sin(tilt), D + 0.016 + y * Math.cos(tilt)] as const;
@@ -1121,46 +1269,99 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       const [z1, y1] = lid(hingeZ + 0.006, lidH);
       geo.quad(P3(-0.175, y0, z0), P3(0.175, y0, z0), P3(0.175, y1, z1), P3(-0.175, y1, z1), K.metal, [[0, 0], [1, 0], [1, 1], [0, 1]], 0, 0.6);
     }
-    geo.box(P3(-0.46, 0, 0.36), fx, fz, 0.2, 0.26, F + D, F + D + 0.012, K.paper, 0, 0.6);
-    const mug = P3(0.4, D, 0.56);
-    geo.box(mug.clone(), fx, fz, 0.075, 0.075, F + D, F + D + 0.095, K.book, 0, 0.6);
-    geo.box(mug.clone().addScaledVector(fx, 0.05), fx, fz, 0.025, 0.02, F + D + 0.025, F + D + 0.08, K.book, 0, 0.6);
-    // The screen: a plane in the lid, its bezel inside (memorial.ts draws a canvas on it). Its middle sits where route.ts
-    // MEM_CAIR_SCREEN puts it (so the route's keys and the rig agree).
+    const keys = { c: P3(0, D + 0.02, hingeZ - 0.075), w: 0.3, d: 0.11 };
+    // The second monitor on its stand, left, turned to you; a desk lamp (right, its arm up and over, the shade warm); a
+    // notebook and a pen; a plant in a pot; the mug (round, a handle; its steam: `mug`).
+    {
+      const mc = P3(-0.52, D + 0.36, 0.98);
+      const toEye = eye.clone().sub(mc).setY(0).normalize();
+      const mx = new Vector3(toEye.z, 0, -toEye.x).negate();
+      geo.obox(mc, mx, UP, toEye, 0.56, 0.34, 0.025, K.metal, 0, 0.6);
+      geo.obox(mc.clone().addScaledVector(toEye, 0.014), mx, UP, toEye, 0.52, 0.3, 0.004, K.screen, 1, 0.6);
+      geo.obox(P3(-0.52, D + 0.12, 0.99), mx, UP, toEye, 0.05, 0.24, 0.03, K.metal, 0, 0.6);
+      geo.obox(P3(-0.52, D + 0.008, 0.99), mx, UP, toEye, 0.24, 0.016, 0.18, K.metal, 0, 0.6);
+    }
+    const lampBase = P3(0.62, D, 1.02);
+    geo.cyl(lampBase, 0.07, 0.065, F + D, F + D + 0.02, K.metal, 10, 0, 0.6);
+    const elbow = P3(0.66, D + 0.42, 1.06);
+    const head = P3(0.5, D + 0.44, 0.86);
+    for (const [a, b] of [[lampBase.clone().setY(F + D + 0.02), elbow], [elbow, head]] as const) {
+      const d = new Vector3().subVectors(b, a);
+      const l = d.length();
+      d.normalize();
+      const sx = new Vector3().crossVectors(d, UP).normalize();
+      geo.obox(a.clone().lerp(b, 0.5), sx, d, new Vector3().crossVectors(sx, d), 0.018, l, 0.018, K.metal, 0, 0.6);
+    }
+    geo.cyl(head.clone(), 0.04, 0.085, head.y - 0.11, head.y - 0.01, K.metal, 10, 0, 0.6, false);
+    const bulb = head.clone().setY(head.y - 0.08);
+    geo.box(P3(-0.3, 0, 0.62), fx, fz, 0.21, 0.28, F + D, F + D + 0.012, K.paper, 0, 0.6);
+    ob(-0.24, D + 0.017, 0.62, 0.012, 0.01, 0.15, K.book, 1);
+    {
+      const pot = P3(-0.76, D, 0.6);
+      geo.cyl(pot, 0.06, 0.07, F + D, F + D + 0.11, K.concrete, 10, 0, 0.6);
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + 0.4;
+        const out = new Vector3(Math.cos(a), 0, Math.sin(a));
+        const d = out.clone().multiplyScalar(0.55).setY(1).normalize();
+        const side = new Vector3().crossVectors(d, out).normalize();
+        geo.obox(pot.clone().setY(F + D + 0.11 + 0.08).addScaledVector(out, 0.04), side, d, new Vector3().crossVectors(side, d), 0.045, 0.17 + 0.06 * h01(i, 61), 0.006, K.grass, 0, 0.5);
+      }
+    }
+    const mug = P3(0.36, D, 0.6);
+    geo.cyl(mug, 0.04, 0.042, F + D, F + D + 0.095, K.book, 14, 0, 0.6, false);
+    geo.cyl(mug, 0.037, 0.037, F + D + 0.01, F + D + 0.08, K.metal, 14, 0, 0.3);
+    {
+      const hx = fx.clone();
+      const seg = 6;
+      for (let i = 0; i < seg; i++) {
+        const a0 = -Math.PI / 2 + (i / seg) * Math.PI;
+        const a1 = -Math.PI / 2 + ((i + 1) / seg) * Math.PI;
+        const p = (a: number) => mug.clone().addScaledVector(hx, 0.042 + 0.028 * Math.cos(a)).setY(F + D + 0.05 + 0.028 * Math.sin(a));
+        const a = p(a0);
+        const b = p(a1);
+        const d = new Vector3().subVectors(b, a);
+        const l = d.length();
+        d.normalize();
+        geo.obox(a.clone().lerp(b, 0.5), new Vector3().crossVectors(d, fz).normalize(), d, fz, 0.012, l + 0.004, 0.012, K.book, 0, 0.6);
+      }
+    }
+    // The screen: a plane in the lid (memorial.ts draws a canvas on it).
     const [sz, sy] = lid(hingeZ, lidH / 2);
     const screenC = P3(0, sy, sz);
     const sUp = new Vector3(0, Math.cos(tilt), 0).addScaledVector(fz, Math.sin(tilt));
-    const sN = new Vector3().crossVectors(fx, sUp).normalize().negate();
     const SW = 0.33;
     const SH = 0.206;
-    const corner = (x: number, y: number) => screenC.clone().addScaledVector(fx, x * SW / 2).addScaledVector(sUp, y * SH / 2);
+    const sCorner = (x: number, y: number) => screenC.clone().addScaledVector(fx, (x * SW) / 2).addScaledVector(sUp, (y * SH) / 2);
     return {
       F,
       top,
       roof,
-      S,
       fx,
       fz,
-      /** The seated eye; the screen's middle, its axes, size and its four corners (the station's box); its normal. */
-      eye: S.clone().setY(F + C.eyeSeat),
+      R,
+      eye,
+      /** Your head's middle (the dissolve's distance is measured to it). */
+      headC: eye.clone().addScaledVector(fz, -0.07).setY(eye.y - 0.03),
       screenC,
       sUp,
-      sN,
       SW,
       SH,
-      box: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)],
-      /** Where the label stands: off the screen's top-left corner, clear of it. */
-      tag: [corner(-1.12, 1.25), corner(-0.7, 1.25), corner(-0.7, 1.12), corner(-1.12, 1.12)],
-      /** The keyboard's middle (the hands' frame) and the mug's top (its steam). */
-      keys: P3(0, D + 0.016, hingeZ - 0.09),
-      mug: mug.clone().setY(F + D + 0.1),
-      /** The hall's light (pools), and the desk's. */
-      room: U((H.t0 + H.t1) / 2, H.back / 2, F + 3),
-      desk: P3(0, 2.2, 0.6),
-      /** The near-plane check: what stands closest (the desk's front edge and the keys). */
-      near: [P3(0, D, 0.16), P3(0, D, hingeZ - 0.09)],
-      /** The city cuts (city.ts): the hall (and a little past its walls), and the light well up through the roof. */
-      cutA: { c: U((H.t0 + H.t1) / 2, (H.back + 0.35) / 2, (F - 3 + top + 0.3) / 2), h: new Vector3(Wd / 2 + 0.05, (0.35 - H.back) / 2 + 0.05, (top + 0.3 - (F - 3)) / 2) },
+      box: [sCorner(-1, -1), sCorner(1, -1), sCorner(1, 1), sCorner(-1, 1)],
+      keys,
+      mug: mug.clone().setY(F + D + 0.095),
+      bulb,
+      banner,
+      leds,
+      /** The server room's glass (a sheen: memorial.ts). */
+      glass: { c: U((SV.t0 + SV.t1) / 2, H.back, F + H.h / 2), x: toT.clone(), w: SV.t1 - SV.t0, h: H.h },
+      /** The office's lights (pools: the ceiling's panels), the desk lamp's. */
+      room: [U(3, -2.5, F + 2), U(8.5, -2.2, F + 2), U(8.5, -6.5, F + 2), U(3.2, -6.8, F + 2), U(12, -4, F + 2)],
+      desk: bulb.clone().setY(F + D + 0.25),
+      /** The near-plane check: what stands closest (the desk's front edge, the keys, the screen). */
+      near: [P3(0, D, 0.41), keys.c, screenC],
+      /** The city cuts (city.ts): the office, the server room and a little past their walls (out past the window's
+       * wall at the building's corner), and the light well up through the roof. */
+      cutA: { c: U((0.45 + 13.6) / 2, (SV.back - 0.2 + 0.35) / 2, (F - 3 + top + 0.3) / 2), h: new Vector3((13.6 - 0.45) / 2, (0.35 - SV.back + 0.2) / 2, (top + 0.3 - (F - 3)) / 2) },
       cutB: { c: U(lt, lo, (top - 0.3 + roof + 2) / 2), h: new Vector3(wh + 0.1, wh + 0.1, (roof + 2 - (top - 0.3)) / 2) },
     };
   })();
@@ -1655,7 +1856,8 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   pools.push([P(La + 3, tName, G0 + 1.5), 6]);
   // The study room's ceiling light (its shelves and floor in their colours); the CAIR hall's, and its desk's.
   pools.push([study.room, 3.2]);
-  pools.push([cair.room, 4.5], [cair.desk, 1.6]);
+  for (const p of cair.room) pools.push([p, 2.8]);
+  pools.push([cair.desk, 1.1]);
   const poolU = mainMat.uniforms.uPool!.value as Vector4[];
   pools.slice(0, POOLS).forEach(([p, r], i) => poolU[i]!.set(p.x, p.y, p.z, r));
   mainMat.uniforms.uPoolN!.value = Math.min(POOLS, pools.length);
@@ -1950,29 +2152,32 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   }
 
   // ── The CAIR station, first person: the laptop's screen (a canvas texture: an editor typing, a terminal's counters,
-  // notifications sliding in at its top-right), your hands at the keys (hands.ts), a mug's steam (late layer). ──
+  // notifications stacking at its top-right), the keys lighting as you type, a mug's steam (late layer). ──
   const cairStats = (JSON.parse(document.querySelector<HTMLElement>('.stage')?.dataset.memorial ?? '[]') as { id: string; stats?: { prsMerged?: number; testsFrom?: number; testsTo?: number } }[]).find((m) => m.id === 'cair-memorial')?.stats ?? {};
   const STAT = { prs: cairStats.prsMerged ?? 0, from: cairStats.testsFrom ?? 0, to: cairStats.testsTo ?? 0 };
   // Illustrative code only: a generic Django task list (a model, a serializer, a view set, a test), not from CAIR or any
   // real project; its first line says so on the screen too.
   const CODE = `# Illustrative code: not from any real project.
 from django.db import models
-from rest_framework import serializers, viewsets
+from rest_framework import serializers
+from rest_framework import viewsets
 
 
 class Task(models.Model):
     title = models.CharField(max_length=200)
     done = models.BooleanField(default=False)
-    created = models.DateTimeField(auto_now_add=True)
+    created = models.DateTimeField(
+        auto_now_add=True)
 
     class Meta:
         ordering = ["-created"]
 
 
-class TaskSerializer(serializers.ModelSerializer):
+class TaskSerializer(
+        serializers.ModelSerializer):
     class Meta:
         model = Task
-        fields = ["id", "title", "done", "created"]
+        fields = ["id", "title", "done"]
 
 
 class TaskViewSet(viewsets.ModelViewSet):
@@ -1981,8 +2186,9 @@ class TaskViewSet(viewsets.ModelViewSet):
 
 
 def test_create_task(client):
-    response = client.post("/tasks/", {"title": "Write tests"})
-    assert response.status_code == 201
+    data = {"title": "Write tests"}
+    resp = client.post("/tasks/", data)
+    assert resp.status_code == 201
     assert Task.objects.count() == 1
 `;
   const accentCss = () => getComputedStyle(document.documentElement).getPropertyValue('--signal-accent').trim() || '#ffb454';
@@ -1995,14 +2201,25 @@ def test_create_task(client):
   screenTex.anisotropy = 8;
   const KW = /\b(from|import|class|def|assert|return|True|False|None)\b/g;
   /** Draws the screen: `chars` of the code typed, the counters, the notifications (alpha and slide, 0..1 each). */
-  const drawScreen = (o: { chars: number; caret: boolean; tests: number; prs: number; notes: { a: number; k: number }[]; phone: boolean; top: boolean }) => {
+  const monoOf = (px: number, wt = '') => `${wt}${px}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
+  /** The largest size (≤ base) at which every string fits in maxW (px): no line is ever cut at the screen's edge. */
+  const fitFont = (strs: string[], maxW: number, base: number, wt = '') => {
+    sc2.font = monoOf(base, wt);
+    const w = Math.max(...strs.map((x) => sc2.measureText(x).width));
+    return w <= maxW ? base : Math.floor((base * maxW) / w);
+  };
+  const CODE_LINES = CODE.split('\n');
+  const CMD = { tests: '$ pytest -q', prs: '$ gh pr list -s merged' };
+  const drawScreen = (o: { chars: number; caret: boolean; tests: number; prs: number; notes: { a: number; in: number; k: number; slot: number }[]; phone: boolean; top: boolean }) => {
     const c = sc2;
     const Wc = SCREEN.w;
     const Hc = SCREEN.h;
     const acc = accentCss();
-    const fs = SCREEN.font[o.phone ? 1 : 0];
+    const base = SCREEN.font[o.phone ? 1 : 0];
+    const edW = o.phone ? Wc : 850;
+    const fs = fitFont(CODE_LINES.map((l) => `${l} `), edW - Math.round(base * 2.4) - 30, base);
     const lh = Math.round(fs * 1.36);
-    const mono = `${fs}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
+    const mono = monoOf(fs);
     c.fillStyle = '#0b0e13';
     c.fillRect(0, 0, Wc, Hc);
     // The title bar.
@@ -2021,7 +2238,7 @@ def test_create_task(client):
     c.textBaseline = 'middle';
     c.fillText('tasks.py', 110, 24);
     // The editor (phones: the top, full width; desktop: the left) and the terminal.
-    const ed = o.phone ? { x: 0, y: 46, w: Wc, h: 430 } : { x: 0, y: 46, w: 850, h: Hc - 46 };
+    const ed = o.phone ? { x: 0, y: 46, w: Wc, h: 430 } : { x: 0, y: 46, w: edW, h: Hc - 46 };
     const tm = o.phone ? { x: 0, y: 480, w: Wc, h: Hc - 480 } : { x: 856, y: 46, w: Wc - 856, h: Hc - 46 };
     const text = CODE.slice(0, o.chars);
     const lines = text.split('\n');
@@ -2069,48 +2286,59 @@ def test_create_task(client):
     c.fillStyle = '#1f2630';
     c.fillRect(tm.x, tm.y, o.phone ? tm.w : 2, o.phone ? 2 : tm.h);
     const tx = tm.x + 24;
-    let ty = tm.y + lh + 10;
-    c.font = mono;
+    // (The terminal's own size: its commands and labels fitted to its column.)
+    const colW = (o.phone ? Wc / 2 : tm.w) - 48;
+    const tf = fitFont([CMD.tests, CMD.prs, 'tests passed', 'PRs merged'], colW, base);
+    const tlh = Math.round(tf * 1.36);
+    const tmono = monoOf(tf);
+    // (Desktop: below the notifications' two slots, which stack over the terminal's top.)
+    let ty = o.phone ? tm.y + tlh + 10 : 300;
+    c.font = tmono;
     c.fillStyle = '#8b949e';
-    c.fillText('$ pytest -q', tx, ty);
-    const big = `600 ${Math.round(fs * 2.1)}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
+    c.fillText(CMD.tests, tx, ty);
+    const big = monoOf(fitFont(['1,579'], colW, Math.round(tf * 2.1), '600 '), '600 ');
     const fmt = (n: number) => n.toLocaleString('en-US');
     const block = (x: number, y: number, n: string, label: string) => {
       c.font = big;
       c.fillStyle = acc;
       c.fillText(n, x, y);
-      c.font = mono;
+      c.font = tmono;
       c.fillStyle = '#c9d1d9';
-      c.fillText(label, x, y + lh);
+      c.fillText(label, x, y + tlh);
     };
     if (o.phone) {
-      ty += Math.round(fs * 2.4);
+      ty += Math.round(tf * 2.4);
       block(tx, ty, fmt(o.tests), 'tests passed');
       block(tx + Wc / 2, ty, fmt(o.prs), 'PRs merged');
+      c.font = tmono;
       c.fillStyle = '#8b949e';
-      c.fillText('$ gh pr list --state merged', tx + Wc / 2, tm.y + lh + 10);
+      c.fillText(CMD.prs, tx + Wc / 2, tm.y + tlh + 10);
     } else {
-      // A row of passing dots (filling as the count climbs).
+      // A row of passing dots (filling as the count climbs; as many as the column holds).
       const span = STAT.to - STAT.from || 1;
-      const dots = Math.round(28 * (o.tests - STAT.from) / span);
+      const most = Math.floor(colW / c.measureText('.').width);
+      const dots = Math.round(Math.min(28, most) * (o.tests - STAT.from) / span);
       c.fillStyle = acc;
-      c.fillText('.'.repeat(Math.max(0, dots)), tx, ty + lh);
-      ty += lh + Math.round(fs * 2.6);
+      c.fillText('.'.repeat(Math.max(0, dots)), tx, ty + tlh);
+      ty += tlh + Math.round(tf * 2.6);
       block(tx, ty, fmt(o.tests), 'tests passed');
-      ty += lh + Math.round(fs * 2.0);
+      ty += tlh + Math.round(tf * 2.0);
+      c.font = tmono;
       c.fillStyle = '#8b949e';
-      c.fillText('$ gh pr list --state merged', tx, ty);
-      ty += Math.round(fs * 2.6);
+      c.fillText(CMD.prs, tx, ty);
+      ty += Math.round(tf * 2.6);
       block(tx, ty, fmt(o.prs), 'PRs merged');
     }
-    // Notifications at the top-right, newest on top, sliding in from the right.
-    const nw = o.phone ? 560 : 430;
+    // Notifications at the top-right, a stack: the newest slides in on top from the right, pushing the older ones down a
+    // slot (`slot`, continuous); the one pushed into the third slot fades as it goes. Never two in one place.
+    const nw = o.phone ? 560 : 400;
     const nh = o.phone ? 112 : 92;
-    o.notes.forEach((n, j) => {
+    const fsN = base;
+    o.notes.forEach((n) => {
       if (n.a <= 0) return;
-      const x = Wc - nw - 18 + (1 - n.a) * (nw * 0.6);
-      const y = 60 + j * (nh + 12);
-      c.globalAlpha = Math.min(1, n.a * 1.4);
+      const x = Wc - nw - 18 + (1 - n.in) * (nw * 0.6);
+      const y = 60 + n.slot * (nh + 12);
+      c.globalAlpha = n.a;
       c.fillStyle = '#1b222c';
       c.strokeStyle = '#3a4350';
       c.lineWidth = 2;
@@ -2119,13 +2347,13 @@ def test_create_task(client):
       c.fill();
       c.stroke();
       c.fillStyle = acc;
-      c.font = `600 ${Math.round(fs * 1.1)}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
+      c.font = `600 ${Math.round(fsN * 1.1)}px "IBM Plex Mono", ui-monospace, Menlo, monospace`;
       c.fillText('✓', x + 18, y + nh * 0.6);
       c.fillStyle = '#e6edf3';
-      c.font = `500 ${Math.round(fs * 0.92)}px system-ui, -apple-system, sans-serif`;
+      c.font = `500 ${Math.round(fsN * 0.92)}px system-ui, -apple-system, sans-serif`;
       c.fillText(MEM_TOASTS.events[n.k]!, x + 56, y + nh * 0.45);
       c.fillStyle = '#8b949e';
-      c.font = `${Math.round(fs * 0.72)}px system-ui, -apple-system, sans-serif`;
+      c.font = `${Math.round(fsN * 0.72)}px system-ui, -apple-system, sans-serif`;
       c.fillText('just now', x + 56, y + nh * 0.78);
       c.globalAlpha = 1;
     });
@@ -2158,10 +2386,144 @@ def test_create_task(client):
   screenMesh.frustumCulled = false;
   root.add(screenMesh);
   let screenKey = '';
-  const hands = createHands(shared, warm);
-  hands.root.position.copy(cair.keys);
-  hands.root.rotation.y = Math.atan2(cair.fz.x, cair.fz.z);
-  root.add(hands.root);
+  // The keys: a lit grid over the laptop's keyboard, keys lighting as you type (time-based; none under reduced motion).
+  const keysMat = new ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOn: { value: 0 }, uAcc: { value: new Color(accentCss()) } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime, uOn;
+      uniform vec3 uAcc;
+      varying vec2 vUv;
+      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        // 14 × 5 keys (the space bar the bottom row's middle), each a soft square; a key lights when the typing's step
+        // picks it and fades over the next steps.
+        vec2 g = vUv * vec2(14.0, 5.0);
+        vec2 id = floor(g);
+        if (id.y < 0.5 && id.x > 3.5 && id.x < 9.5) id = vec2(6.0, 0.0);
+        vec2 f = fract(g) - 0.5;
+        float key = 1.0 - smoothstep(0.34, 0.42, max(abs(f.x), abs(f.y)));
+        if (id == vec2(6.0, 0.0)) key = 1.0 - smoothstep(0.34, 0.42, abs(f.y));
+        float glow = 0.0;
+        for (int k = 0; k < 4; k++) {
+          float n = floor(uTime * 9.0) - float(k);
+          vec2 pick = floor(vec2(h(vec2(n, 1.3)) * 14.0, h(vec2(n, 7.9)) * 5.0));
+          if (pick.y < 0.5 && pick.x > 3.5 && pick.x < 9.5) pick = vec2(6.0, 0.0);
+          float age = uTime * 9.0 - n;
+          glow += step(distance(pick, id), 0.1) * exp(-age * 1.1);
+        }
+        vec3 col = vec3(0.05, 0.055, 0.065) * key + uAcc * key * min(glow, 1.0) * 0.9 * uOn;
+        gl_FragColor = vec4(col, key * 0.92);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const keysMesh = new Mesh(new PlaneGeometry(cair.keys.w, cair.keys.d), keysMat);
+  {
+    const B = new Matrix4().makeBasis(cair.fx, cair.fz, new Vector3().crossVectors(cair.fx, cair.fz));
+    keysMesh.quaternion.setFromRotationMatrix(B);
+    keysMesh.position.copy(cair.keys.c);
+  }
+  keysMesh.frustumCulled = false;
+  root.add(keysMesh);
+  // You at the desk (you.ts: typing), dissolving as the camera comes into your eyes (`fade`).
+  root.add(youDesk.root);
+  // The server room's status lights: small points, green with a few amber and blue, each blinking on its own beat.
+  const ledGeo = new BufferGeometry();
+  ledGeo.setAttribute('position', new BufferAttribute(new Float32Array(cair.leds.flatMap((q) => [q.x, q.y, q.z])), 3));
+  ledGeo.setAttribute('aSeed', new BufferAttribute(new Float32Array(cair.leds.map((_, i) => h01(i, 71))), 1));
+  const ledMat = new ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOn: { value: 0 }, uPx: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute float aSeed;
+      uniform float uTime, uPx;
+      varying float vSeed;
+      varying float vBlink;
+      void main() {
+        vSeed = aSeed;
+        float r = fract(aSeed * 7.31);
+        float beat = floor(uTime * (1.2 + 3.0 * r) + aSeed * 11.0);
+        vBlink = r < 0.55 ? 1.0 : step(0.35, fract(sin(beat * 12.9898 + aSeed * 78.233) * 43758.5453));
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(uPx * 0.012 / max(-mv.z, 0.05), 1.5, 9.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOn;
+      varying float vSeed;
+      varying float vBlink;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        float a = (1.0 - smoothstep(0.35, 1.0, d)) * vBlink * uOn;
+        vec3 c = vSeed < 0.72 ? vec3(0.35, 1.0, 0.55) : vSeed < 0.88 ? vec3(1.0, 0.7, 0.25) : vec3(0.35, 0.65, 1.0);
+        gl_FragColor = vec4(c * a * 1.6, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    toneMapped: false,
+  });
+  const ledPts = new Points(ledGeo, ledMat);
+  ledPts.frustumCulled = false;
+  root.add(ledPts);
+  // The server room's glass: a faint sheen (the room seen clearly through it).
+  const glassMat = new MeshBasicMaterial({ color: new Color(0.55, 0.65, 0.75), transparent: true, opacity: 0.05, depthWrite: false, side: DoubleSide });
+  const glassMesh = new Mesh(new PlaneGeometry(cair.glass.w, cair.glass.h), glassMat);
+  glassMesh.position.copy(cair.glass.c);
+  glassMesh.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(cair.glass.x, new Vector3(0, 1, 0), new Vector3().crossVectors(cair.glass.x, new Vector3(0, 1, 0))));
+  root.add(glassMesh);
+  // The roll-up banner's print (plain type, maroon and grey; no logo): CAIR and the centre's line.
+  const bannerCv = document.createElement('canvas');
+  bannerCv.width = 512;
+  bannerCv.height = Math.round((512 * cair.banner.h) / cair.banner.w);
+  {
+    const c = bannerCv.getContext('2d')!;
+    const W = bannerCv.width;
+    const Hb = bannerCv.height;
+    c.fillStyle = '#e4e2de';
+    c.fillRect(0, 0, W, Hb);
+    c.fillStyle = '#7a1f2b';
+    c.fillRect(0, 0, W, 26);
+    c.fillRect(0, Hb - 210, W, 210);
+    c.fillStyle = '#7a1f2b';
+    c.textAlign = 'center';
+    c.textBaseline = 'alphabetic';
+    c.font = '700 168px system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif';
+    c.fillText('CAIR', W / 2, 330);
+    c.fillStyle = '#5b5e63';
+    c.fillRect(W * 0.3, 372, W * 0.4, 5);
+    c.font = '500 40px system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif';
+    ['High-performance', 'research computing', 'centre'].forEach((l, i) => c.fillText(l, W / 2, 450 + i * 52));
+  }
+  const rollTex = new CanvasTexture(bannerCv);
+  rollTex.colorSpace = SRGBColorSpace;
+  rollTex.anisotropy = 8;
+  const bannerPrintMat = new ShaderMaterial({
+    uniforms: { uTex: { value: rollTex }, uOn: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uTex;
+      uniform float uOn;
+      varying vec2 vUv;
+      void main() {
+        // (Printed, lit by the office's ceiling: darker towards its foot.)
+        vec3 col = texture2D(uTex, vUv).rgb * mix(0.22, 0.4, vUv.y) * uOn;
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+  const bannerPrint = new Mesh(new PlaneGeometry(cair.banner.w, cair.banner.h), bannerPrintMat);
+  bannerPrint.position.copy(cair.banner.c);
+  bannerPrint.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(cair.banner.x, new Vector3(0, 1, 0), cair.banner.n));
+  root.add(bannerPrint);
   // The mug's steam: a few soft puffs rising, widening and fading, looping (late layer, additive; still under reduced
   // motion).
   const STEAM = { n: 7, rise: 0.22, period: 3.4 } as const;
@@ -2506,6 +2868,43 @@ def test_create_task(client):
    * lifts (up the light well, tipped towards the desk's side). */
   const leanAt = wv(MEM_CAIR_AT.lean[0], 0, MEM_CAIR_AT.lean[1]);
   const leanUp = cair.fz.clone().multiplyScalar(1).setY(1.4).normalize();
+  /** How far right of the way the eye comes up behind you (m: over your right shoulder). */
+  const CAIR_SIDE = 0.3;
+  /** The seated view's fit from the eye at p: the direction to the screen's middle as the frame sees it, and the
+   * vertical fov (degrees) at which the screen fills 76% of the frame's height (or 82% of its width, if that binds),
+   * leaving room over its top-left corner for its tag's label (tags.ts hides one within EDGE of the frame). */
+  const screenFit = (() => {
+    const fw = new Vector3();
+    const rt = new Vector3();
+    const up = new Vector3();
+    const q = new Vector3();
+    return (p: Vector3, aspect: number) => {
+      fw.copy(cair.screenC).sub(p).normalize();
+      for (let it = 0; it < 2; it++) {
+        rt.crossVectors(fw, new Vector3(0, 1, 0)).normalize();
+        up.crossVectors(rt, fw);
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const c of cair.box) {
+          q.copy(c).sub(p);
+          const z = q.dot(fw);
+          x0 = Math.min(x0, q.dot(rt) / z);
+          x1 = Math.max(x1, q.dot(rt) / z);
+          y0 = Math.min(y0, q.dot(up) / z);
+          y1 = Math.max(y1, q.dot(up) / z);
+        }
+        const mx = (x0 + x1) / 2;
+        const my = (y0 + y1) / 2;
+        if (it === 1) {
+          // (Portrait screens: JourneyScene widens the lens by kk (the lab's rule), so the fit asks for that much less.)
+          const kk = aspect < 1.6 ? 1.6 / Math.max(aspect, 0.78) : 1;
+          const tv = Math.max((y1 - y0) / 2 / 0.76, (x1 - x0) / 2 / 0.82 / aspect) / kk;
+          return { dir: fw.clone(), fov: (2 * Math.atan(tv) * 180) / Math.PI };
+        }
+        fw.addScaledVector(rt, mx).addScaledVector(up, my).normalize();
+      }
+      return { dir: fw.clone(), fov: 40 };
+    };
+  })();
   /** Graduation's gaze: between the clock and the shield. */
   const gradAim = wv(0, PY + (CLOCK.y + SHIELD.y) / 2, 0);
   let arrive: { aspect: number; pos: Vector3; target: Vector3 } | null = null;
@@ -2612,15 +3011,34 @@ def test_create_task(client):
           const lean = smooth(e.cues.cairDone!, e.end, f.u);
           const floorY = MathUtils.lerp(PY, cair.F, inside);
           if (lean > 0) cam3.copy(cair.eye).lerp(leanAt, lean);
-          cam3.y = floorY + MathUtils.lerp(MEMORIAL.eye, C.eyeSeat, sit) + (C.eyeLean - C.eyeSeat) * lean;
+          // Coming up behind you: over your right shoulder (`side`, back onto the way by 0.25 m from your eyes) and above
+          // your head until the last metre, then down into your eyes (your own height as you.ts poses you: cair.eye),
+          // you dissolving as it goes in (update()).
+          const dh = Math.hypot(cam3.x - cair.eye.x, cam3.z - cair.eye.z);
+          const down = lean > 0 ? 1 : 1 - smooth(0.04, 1.0, dh);
+          const side = (1 - lean) * smooth(0.25, 0.95, dh) * (1 - smooth(1.9, 3.2, dh));
+          cam3.addScaledVector(cair.fx, CAIR_SIDE * side);
+          cam3.y = floorY + MathUtils.lerp(MEMORIAL.eye, cair.eye.y - cair.F, down) + (C.eyeLean - (cair.eye.y - cair.F)) * lean;
           const len = Math.max(2, tgt3.distanceTo(cam3));
           const dPath = tgt3.clone().sub(cam3).normalize();
           const dScreen = cair.screenC.clone().sub(cam3).normalize();
           const toScreen = smooth(vSeat - 22, vSeat - 1, vh);
-          const d = turnTowards(dPath, dScreen, toScreen);
+          // Seated, the gaze on the screen's middle as the frame sees it (the middle of its corners' angular extent),
+          // and the lens fitted so the screen fills the frame (76% of its height, or 82% of its width on phones).
+          const fit = screenFit(cam3, pc.aspect);
+          const d = turnTowards(dPath, toScreen >= 1 ? fit.dir : dScreen, toScreen);
           if (lean > 0) turnTowards(d, leanUp, lean);
-          tgt3.copy(cam3).addScaledVector(d, len);
-          let dmin = Infinity;
+          // (Seated, the target is the screen itself: JourneyScene's pointer parallax scales with the distance to it,
+          // which at this long a lens would swing the screen across the frame.)
+          const look = MathUtils.lerp(len, cam3.distanceTo(cair.screenC), smooth(vSeat - 6, vSeat, vh) * (1 - lean));
+          tgt3.copy(cam3).addScaledVector(d, look);
+          const zoom = smooth(vSeat - 14, vSeat, vh) * (1 - smooth(e.cues.cairDone!, e.end, f.u));
+          if (toScreen > 0 && toScreen < 1) {
+            // (Turning onto the screen: aim at the fitted middle once the turn is nearly done.)
+            tgt3.copy(cam3).addScaledVector(turnTowards(d.clone(), fit.dir, smooth(0.6, 1, toScreen)), look);
+          }
+          cam.fov = MathUtils.lerp(cam.fov, fit.fov, zoom);
+          let dmin = cair.headC.distanceTo(cam3) - 0.16;
           for (const q of cair.near) dmin = Math.min(dmin, q.distanceTo(cam3));
           cam.near = MathUtils.clamp((dmin - 0.25) * 0.8, 0.05, 1);
         }
@@ -2788,8 +3206,12 @@ def test_create_task(client):
       const cp = momentOf('cair', f, phoneCam);
       const atDesk = f.u > c.cairDepart! - 2 && f.u < e.end + 40;
       screenMesh.visible = steam.visible = atDesk;
-      // (Your hands only once you sit: standing behind the desk they would be arms without a body.)
-      hands.root.visible = atDesk && f.u - e.dwellStart >= MEM_CAIR_AT.seated - 3 && f.u < e.end + 4;
+      keysMesh.visible = ledPts.visible = glassMesh.visible = bannerPrint.visible = atDesk;
+      // You: whole as the way in comes up behind you, dissolving as the camera reaches your head (from 0.55 m to its
+      // back's surface), and gone once it is in your eyes (to the end: it would stand in the leaning-back view).
+      const dHead = cam.position.distanceTo(cair.headC);
+      const youFade = Math.max(1 - smooth(0.17, 0.55, dHead), smooth(MEM_CAIR_AT.seated - 4, MEM_CAIR_AT.seated - 2, f.u - e.dwellStart));
+      youDesk.root.visible = atDesk && youFade < 0.999;
       if (atDesk) {
         const notesAt = f.u - c.notes!;
         const k = f.reduced ? (f.u >= c.notes! ? 1 : 0) : smooth(c.notes!, c.cairDone!, f.u);
@@ -2797,27 +3219,35 @@ def test_create_task(client):
         const prs = Math.round(STAT.prs * k);
         const T = MEM_TOASTS;
         const nN = T.events.length;
-        // Each notification: in over `fade` from its share's start, out (pushed off) when the next has come in; the last
-        // stays. Newest on top: at most two at once.
-        const notes: { a: number; k: number }[] = [];
-        for (let j = nN - 1; j >= 0 && notes.length < 2; j--) {
-          const a0 = notesAt - j * T.share;
-          if (a0 <= 0) continue;
-          const fin = f.reduced ? 1 : Math.min(1, a0 / T.fade);
-          const fout = j === nN - 1 ? 1 : f.reduced ? (a0 < T.share ? 1 : 0) : Math.min(1, Math.max(0, (T.share + T.overlap - a0) / T.fade));
-          if (fin * fout > 0) notes.push({ a: fin * fout, k: j });
+        // A stack: each notification comes in on top over `fade` from its share's start; every later arrival pushes it
+        // down one slot (continuously, as that one slides in); pushed into the third slot it fades out on the way, so
+        // at most two show, never two in one place. Reduced motion: the last two, still.
+        const arr = T.events.map((_, j) => (f.reduced ? (notesAt >= 0 && j >= nN - 2 ? 1 : 0) : MathUtils.clamp((notesAt - j * T.share) / T.fade, 0, 1)));
+        const notes: { a: number; in: number; k: number; slot: number }[] = [];
+        for (let j = 0; j < nN; j++) {
+          if (arr[j]! <= 0) continue;
+          let slot = 0;
+          for (let i = j + 1; i < nN; i++) slot += arr[i]!;
+          const a = Math.min(1, arr[j]! * 1.4) * (1 - MathUtils.clamp(slot - 1, 0, 1));
+          if (a > 0.003) notes.push({ a, in: arr[j]!, k: j, slot });
         }
         // Typing: a character every 1/16 s, a pause at the end of the file, again (reduced motion: the file, still).
         const total = CODE.length;
         const chars = f.reduced ? total : Math.floor((time * 16) % (total + 48));
         const caret = !f.reduced && Math.floor(time * 2) % 2 === 0;
-        const key = `${chars}|${caret}|${tests}|${prs}|${notes.map((n) => `${n.k}:${n.a.toFixed(2)}`).join(',')}|${phone}`;
+        const key = `${chars}|${caret}|${tests}|${prs}|${notes.map((n) => `${n.k}:${n.a.toFixed(2)}:${n.slot.toFixed(2)}`).join(',')}|${phone}`;
         if (key !== screenKey) {
           screenKey = key;
           drawScreen({ chars, caret, tests, prs, notes, phone, top: f.reduced });
         }
         screenMat.uniforms.uOn!.value = 0.75 + 0.25 * st.on;
-        hands.update(time, { motion, typing: 1, screen: cair.screenC, screenOn: 0.6 + 0.4 * st.on });
+        if (youDesk.root.visible) youDesk.update(time, { lamp: cair.bulb, lampOn: 1, book: null, motion, screen: cair.screenC, screenOn: 0.6 + 0.4 * st.on, fade: youFade });
+        keysMat.uniforms.uTime!.value = motion ? time : 0;
+        keysMat.uniforms.uOn!.value = motion ? 1 : 0;
+        ledMat.uniforms.uTime!.value = motion ? time : 0;
+        ledMat.uniforms.uOn!.value = 1;
+        ledMat.uniforms.uPx!.value = shared.uResolution.value.y / (2 * Math.tan(((cam as PerspectiveCamera).fov * Math.PI) / 360));
+        bannerPrintMat.uniforms.uOn!.value = 0.6 + 0.4 * st.on;
         steamMat.uniforms.uTime!.value = motion ? time : 1.4;
         steamMat.uniforms.uOn!.value = 1;
       }
@@ -2847,7 +3277,12 @@ def test_create_task(client):
         const age = frozen ? 9 : Math.max(0, f.u - S0.start) * TAG_S;
         // (Ongoing (CAIR): its label pulses, still under reduced motion.)
         const level = r.st.ongoing ? (frozen ? 1 : 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(time * 2.4))) : active ? 1 : DONE;
-        tags.set(r.i, show && !r.st.untagged ? { ...box, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level, priority: 3, hidden: box.behind, canFlip: true, scale: phone ? 0.8 : 1 } : null);
+        // (CAIR seated: the screen fills the frame, so brackets round it (and their lock's pop) would reach the frame's
+        // edge and hide the tag: the label alone instead, just over the screen's top-left corner.)
+        const big = r.st.id === 'cair' && (box.hy > 0.28 * res.y || box.hx > 0.3 * res.x);
+        const lhDev = tags.labelSize(r.i, f.pixelRatio, phone ? 0.8 : 1).h;
+        const place = big ? { ...box, cx: box.cx - box.hx, hx: 0, cy: box.cy + box.hy + lhDev + 8 * f.pixelRatio, hy: 0, bracket: false } : box;
+        tags.set(r.i, show && !r.st.untagged ? { ...place, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level, priority: 3, hidden: box.behind, canFlip: !big, scale: phone ? 0.8 : 1 } : null);
         if (f.live) {
           const x0 = ((box.cx - box.hx) / res.x) * innerWidth;
           const x1 = ((box.cx + box.hx) / res.x) * innerWidth;
@@ -2950,7 +3385,7 @@ def test_create_task(client):
           /** The library station's box (you, the chair, the desk set): world corners. */
           study: study.box.map((q) => q.toArray()),
           /** The CAIR hall: its floor, its ceiling, the University Centre's roof (m above the sea); the camera's near plane. */
-          cair: { floor: +cair.F.toFixed(2), top: +cair.top.toFixed(2), roof: +cair.roof.toFixed(2), near: +(f.camera as PerspectiveCamera).near.toFixed(3) },
+          cair: { floor: +cair.F.toFixed(2), top: +cair.top.toFixed(2), roof: +cair.roof.toFixed(2), near: +(f.camera as PerspectiveCamera).near.toFixed(3), eye: cair.eye.toArray(), mug: cair.mug.toArray(), keys: cair.keys.c.toArray(), fx: cair.fx.toArray(), fz: cair.fz.toArray() },
         };
       }
     },
@@ -2959,7 +3394,16 @@ def test_create_task(client):
       for (const m of [glow, snow, beam, steam]) unlate(m);
       tags.dispose();
       you.dispose();
-      hands.dispose();
+      youDesk.dispose();
+      keysMat.dispose();
+      keysMesh.geometry.dispose();
+      ledGeo.dispose();
+      ledMat.dispose();
+      glassMat.dispose();
+      glassMesh.geometry.dispose();
+      rollTex.dispose();
+      bannerPrintMat.dispose();
+      bannerPrint.geometry.dispose();
       screenTex.dispose();
       delete journey.pops.cair;
       for (const r of rigs) delete journey.stations[r.st.id];

@@ -105,17 +105,26 @@ export function createYou(shared: Shared, warm: Color) {
   const uScreen = { value: new Vector3() };
   const uScreenOn = { value: 0 };
   const uWarm = { value: warm };
+  /** 0 whole .. 1 gone: a screen-door dissolve (the camera passing into your head at the CAIR desk: no inside shows). */
+  const uFade = { value: 0 };
   const fillMat = new ShaderMaterial({
     defines: { FILL: '' },
-    uniforms: { uParts, uLamp, uLampOn, uScreen, uScreenOn, uWarm, uInk: shared.uInk, uHaze: shared.uHaze, uWire: shared.uWire },
+    uniforms: { uParts, uLamp, uLampOn, uScreen, uScreenOn, uWarm, uFade, uInk: shared.uInk, uHaze: shared.uHaze, uWire: shared.uWire },
     vertexShader: VERT,
     fragmentShader: /* glsl */ `
       uniform vec3 uInk, uHaze, uWire, uWarm, uLamp, uScreen;
-      uniform float uLampOn, uScreenOn;
+      uniform float uLampOn, uScreenOn, uFade;
       varying vec3 vWorld;
       varying vec3 vN;
       varying float vKind;
       void main() {
+        // (An ordered 4 × 4 dither: at the screen's pixel density it reads as transparency, not as static.)
+        if (uFade > 0.0) {
+          vec2 b0 = floor(gl_FragCoord.xy);
+          vec2 b1 = floor(b0 * 0.5);
+          float bay = fract(dot(b1, vec2(0.5, b1.y * 0.75))) * 0.25 + fract(dot(b0, vec2(0.5, b0.y * 0.75)));
+          if (bay + 1.0 / 32.0 < uFade) discard;
+        }
         float nl = dot(vN, vN);
         vec3 N = nl > 1e-12 ? vN * inversesqrt(nl) : vec3(0.0, 1.0, 0.0);
         vec3 V = normalize(cameraPosition - vWorld);
@@ -148,13 +157,20 @@ export function createYou(shared: Shared, warm: Color) {
       }`,
   });
   const edgeMat = new ShaderMaterial({
-    uniforms: { uParts, uWire: shared.uWire, uWarm, uLampOn },
+    uniforms: { uParts, uWire: shared.uWire, uWarm, uLampOn, uFade },
     vertexShader: VERT,
     fragmentShader: /* glsl */ `
       uniform vec3 uWire, uWarm;
-      uniform float uLampOn;
+      uniform float uLampOn, uFade;
       varying float vKind;
       void main() {
+        // (An ordered 4 × 4 dither: at the screen's pixel density it reads as transparency, not as static.)
+        if (uFade > 0.0) {
+          vec2 b0 = floor(gl_FragCoord.xy);
+          vec2 b1 = floor(b0 * 0.5);
+          float bay = fract(dot(b1, vec2(0.5, b1.y * 0.75))) * 0.25 + fract(dot(b0, vec2(0.5, b0.y * 0.75)));
+          if (bay + 1.0 / 32.0 < uFade) discard;
+        }
         // Fine edges, a little warmer than the walkers' with the lamp on.
         gl_FragColor = vec4(mix(uWire, uWarm, 0.35 * uLampOn) * (vKind > 1.5 ? 0.22 : 0.3), 1.0);
         #include <colorspace_fragment>
@@ -185,7 +201,9 @@ export function createYou(shared: Shared, warm: Color) {
    * Cycle: typing, then reading (head down-left, the left hand on the book) with a page turned midway. `moment`: a
    * station's moment (0..1) instead: typing, then over to the book and a page turned, then back to the keys.
    */
-  const update = (t: number, o: { lamp: Vector3; lampOn: number; book: Vector3 | null; motion: boolean; moment?: number; screen?: Vector3; screenOn?: number }) => {
+  const update = (t: number, o: { lamp: Vector3; lampOn: number; book: Vector3 | null; motion: boolean; moment?: number; screen?: Vector3; screenOn?: number; fade?: number }) => {
+    uFade.value = o.fade ?? 0;
+    fill.visible = edges.visible = uFade.value < 0.999;
     uLamp.value.copy(o.lamp);
     uLampOn.value = o.lampOn;
     if (o.screen) uScreen.value.copy(o.screen);
@@ -237,6 +255,11 @@ export function createYou(shared: Shared, warm: Color) {
   return {
     root,
     update,
+    /** The head's middle (world; after update(), with the root's matrix current). */
+    head(out: Vector3) {
+      root.updateMatrixWorld(true);
+      return out.set(0, 0.11, 0.01).applyMatrix4(n('head').matrixWorld).applyMatrix4(root.matrixWorld);
+    },
     dispose() {
       fill.geometry.dispose();
       edges.geometry.dispose();
