@@ -540,21 +540,21 @@ export const LOOP = {
 // ── The route ────────────────────────────────────────────────────────────────
 
 /**
- * Stop 0 replays the lab's camera (/lab/signal/, commit 3a9dfb4) key for key, on a shorter scroll (round 3 pacing,
- * 2026-12-14: the lab's 1901 and Poldhu captions are gone, so the intro is 200 vh, not 450). Lab progress q (the lab's
- * keys sit at q 0, 0.2, …, 0.9) maps to intro vh through INTRO_KNOTS, piecewise linear: the fly-in to the name, then the
- * two swings round the tower (out to sea and back) get the most room, and the near-still stretches the least. The
- * intro's reveal (landmarks/cabot-tower.ts) is measured in the same q (introQ). Past the intro q runs on at INTRO_TAIL
- * per vh into Queen's Battery's approach (the far build front and the arcs' fade, q 0.9 → 1).
+ * Stop 0 is the lab's opening (/lab/signal/, commit 3a9dfb4): its fly-in to the name, key for key (q 0 → 0.2, vh 0 →
+ * 70), then a short hold on the name and straight on into Queen's Battery's swing. (Round 3 pacing, 2026-12-14: the
+ * lab's 1901 and Poldhu captions are gone, and with them their shots, the swing out to sea and the arcs over the water
+ * at q 0.35–0.8; the intro is 90 vh, 200 before and 450 before that.) Lab progress q maps to intro vh through
+ * INTRO_KNOTS, piecewise linear. The intro's reveal (landmarks/cabot-tower.ts) is measured in the same q (introQ): the
+ * stone is done by the name (q 0.19), the city's build (q 0.2 → 0.52) runs through the name's hold, and the arcs
+ * (q 0.72 →) start as the swing does, as they did. Past the intro q runs on at INTRO_TAIL per vh into Queen's
+ * Battery's approach (the far build front and the arcs' fade, q 0.9 → 1).
  */
 export const INTRO_KNOTS: readonly (readonly [number, number])[] = [
   [0, 0],
   [0.2, 70],
-  [0.35, 95],
-  [0.5, 135],
-  [0.65, 185],
-  [0.8, 197],
-  [0.9, 200],
+  [0.52, 84],
+  [0.8, 89.5],
+  [0.9, 90],
 ];
 /** Lab progress per vh past the intro's end (the old 0.1 per 50 vh, at the battery's approach's new 0.75 pace). */
 const INTRO_TAIL = 0.1 / 37.5;
@@ -1613,12 +1613,14 @@ export const ROUTE: Entry[] = [
         // The lab's keys (src/components/three/signal/path.ts), y relative to the tower's floor.
         { at: lab(0), pos: [-1150, { sea: 40 }, 780], target: [-40, -30, 20], fov: 30 },
         { at: lab(0.2), pos: [-30, 9, 50], target: [-6, 9.5, -4], fov: 38 },
-        { at: lab(0.35), pos: [-62, 22, -18], target: [0, 8, 0], fov: 40 },
-        { at: lab(0.5), pos: [52, 32, -58], target: [-210, -70, 190], fov: 42 },
-        { at: lab(0.65), pos: [-24, 40, 66], target: [140, -10, -40], fov: 42 },
-        { at: lab(0.8), pos: [-84, 31, 73], target: [85, 7, -24], fov: 40 },
-        // A short hold while the signal arrives (the arcs roll in from q 0.72).
-        { at: lab(0.9), pos: [-80, 32, 70], target: [85, 7, -24], fov: 40 },
+        // The name's hold (its text full until 86): the fly-in carries on a metre or so.
+        { at: 82, pos: [-29, 9, 49.3], target: [-5.8, 9.5, -4.1], fov: 38 },
+        // Then out round the tower on the beam's side, up to the turret's height and looking down at the tower's middle (the
+        // tower stays in frame through the rise on desktop too), so Queen's
+        // Battery's swing goes on round to its frame behind the turret, never through the tower (a straight swing from
+        // the name's low pose passed 9 m from its axis). (The lab's keys at q 0.35–0.8, out to sea and back for the
+        // 1901 and Poldhu captions, are not in the journey: round 3 pacing, 2026-12-14.)
+        { at: lab(0.9), pos: [20, 24, 26], target: [1, 9, -1], fov: 40 },
       ],
       fog: [
         [lab(0), 0.001],
@@ -1628,7 +1630,8 @@ export const ROUTE: Entry[] = [
         [lab(0.8), 0.00015],
       ],
       marks: {
-        // (The lab's 1901 and Poldhu captions, at q 0.5 and 0.8, are not in the journey: round 3 pacing, 2026-12-14.)
+        // (The lab's 1901 and Poldhu captions, at q 0.5 and 0.8, are not in the journey, nor their shots: round 3
+        // pacing, 2026-12-14.)
         receiving: { at: lab(0) },
         tower: { at: lab(0.2) },
       },
@@ -1646,9 +1649,10 @@ export const ROUTE: Entry[] = [
     ground: { radius: 20, blend: 14, offset: 0 },
     detail: 'close',
     // Stretches that move away from the battery, approved as exemptions from traceShot's distance rule (Stop awayOk):
-    // - swing → beamLeaves: the swing round the tower to the frame behind its turret (2026-12-14, option (a)).
-    // - easeIn → arrive: the chase easing in to the arrival, up to 1.1 m back out (vh 622–649; 2026-12-14).
-    // - fire → flightOut: the camera following the ball away from the battery towards the harbour (vh 826–910;
+    // - swing → beamLeaves: the swing round the tower to the frame behind its turret (2026-12-14, option (a); since
+    //   round 3 it starts out on the tower's beam side, the intro's last key, the swing out to sea gone: vh 90–105).
+    // - easeIn → arrive: the chase easing in to the arrival, up to 1.1 m back out (vh 219–240; 2026-12-14).
+    // - fire → flightOut: the camera following the ball away from the battery towards the harbour (vh 355–450;
     //   2026-12-14). The flight has its own check: traceShot() measures its distance to the splash, never rising.
     awayOk: [
       ['swing', 'beamLeaves'],
