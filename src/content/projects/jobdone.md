@@ -1,6 +1,6 @@
 ---
-# Sources: legacy/app-projects.html and github.com/znahamama/JobDone-App- README; year from the resume
-# (May 2025); role as stated by Ziad (2026-12-02). Features checked against the code in lib/ (main branch):
+# Sources: legacy/app-projects.html (the old site; removed from the tree 2026-12-14, in git history at 7a6cb6f) and github.com/znahamama/JobDone-App- README; year from the resume
+# (May 2025); role as stated by Ziad (2026-12-02; reworded 2026-12-14: he built the entire app, the team was 5). Features checked against the code in lib/ (main branch):
 # the README also lists Google Sign-In and Provider, but neither is used in the code, so they're left out.
 title: JobDone
 slug: jobdone
@@ -15,8 +15,8 @@ problem: >-
   People need help with tasks, and local service providers (fixers) need a way to find that work. JobDone
   lets people post the tasks they need help with and receive offers from fixers, all in one app.
 role: >-
-  Team project (5 people). I built the app end to end: job posting, offers, real-time chat, map search and the
-  Firebase backend.
+  Team project (5 people). I built the entire app end to end: job posting, offers, real-time chat, map search and
+  the Firebase backend.
 highlights:
   - Separate sign-up for customers and fixers, with email/password login and password reset.
   - >-

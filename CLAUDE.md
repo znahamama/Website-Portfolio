@@ -3,14 +3,14 @@
 ## Context
 - Ziad: CS grad (Memorial University of Newfoundland), applying for junior software and AI roles. AWS Certified Solutions Architect. Strongest in Python, Django, REST APIs, LLM integration and AWS.
 - The homepage is a scroll journey through St. John's, in the dark Signal look of the lab (`/lab/signal/` at 3a9dfb4): Cabot Tower (intro) → Queen's Battery (Flame Frontier) → Harbour (Tender Radar) → Port terminal (AWS OCR pipeline) → Jellybean Row (JobDone) → George Street, a passing moment (Playlist Migrator) → Memorial University (CAIR internship, BSc, AWS certification) → the night sky, a passing moment (Satellite Launch dashboard) → back to Cabot Tower (contact). `/list/` holds everything as one plain document.
-  - **J1 (built):** the engine, stop 0 (intro) and stop 1 (Queen's Battery). **J2 (built):** stop 2 (the harbour: the shot lands, the OSM city layer, generic ships, the radar sweep), then a temporary end marker at the port. **J2b (built):** one continuous shot from the battery to the harbour, the splash spray, windows on the city, fog banks on the water, the chapter dots. **J3 (built):** stop 3 (the port) and stop 4 (Jellybean Row), then the temporary end marker on the way to George Street. **J4a (built):** George Street. **J4b (built):** stop 5 (Memorial University; its third version, a first-person walk; its story is four clickable stations along it, built one per round: the library (built), the tower's graduation with its beam (built), the AWS banner (built), the University Centre (CAIR, built)), then the temporary end marker just past it ("Next: the night sky"). **J4c:** the night sky (built). **J4d step A (built, awaiting review):** stop 6, Cabot Tower (`contact`): the morning, TRANSMITTING and the contact card; the temporary end is gone (`END` is null). **J4d step B (built, awaiting review):** dusk → night → a seamless loop back to vh 0 (below).
+  - **J1 (built):** the engine, stop 0 (intro) and stop 1 (Queen's Battery). **J2 (built):** stop 2 (the harbour: the shot lands, the OSM city layer, generic ships, the radar sweep), then a temporary end marker at the port. **J2b (built):** one continuous shot from the battery to the harbour, the splash spray, windows on the city, fog banks on the water, the chapter dots. **J3 (built):** stop 3 (the port) and stop 4 (Jellybean Row), then the temporary end marker on the way to George Street. **J4a (built):** George Street. **J4b (built):** stop 5 (Memorial University; its third version, a first-person walk; its story is four clickable stations along it, built one per round: the library (built), the tower's graduation with its beam (built), the AWS banner (built), the University Centre (CAIR, built)), then the temporary end marker just past it ("Next: the night sky"). **J4c:** the night sky (built). **J4d step A (built, approved 2026-12-14):** stop 6, Cabot Tower (`contact`): the morning, TRANSMITTING and the contact card; the temporary end is gone (`END` is null). **J4d step B (built and committed, awaiting review):** dusk → night → a seamless loop back to vh 0 (below).
   - **Never** open on the name, put dark scrims or backdrops behind text (the only exception is the lab's soft radial gradient behind phone beat text), or put a band behind the top bar (the one exception: Cabot Tower's daylight, below).
-- Live today: the old static site at https://znahamama.github.io/Website-Portfolio/, served from `main`. It stays live until the `rebuild` branch is merged. The old site's source is in `legacy/`.
+- Live today: the old static site at https://znahamama.github.io/Website-Portfolio/, served from `main`. It stays live until the `rebuild` branch is merged. The old site's source was `legacy/`, removed from the tree on 2026-12-14; it is in git history (`git show 7a6cb6f:legacy/<file>`).
 
 ## Principles
 1. Phase 1 is a finished product, not a placeholder.
 2. One content source: projects, experience and skills live in typed content files (`src/content/`), and every view reads from them.
-3. 3D is progressive enhancement. All text is DOM; the canvas is `aria-hidden`. Without WebGL the homepage sends visitors to `/list/`; if the scene fails after WebGL started, a still image stands in and the DOM journey carries on. With `prefers-reduced-motion`, the scene still renders, but with all automatic motion off: the camera snaps to scroll, no parallax, still frames for one-shot effects (the cannon), instant jumps and dialogs. Hover and click still work. `?motion=on` overrides it for review. Use `usePrefersReducedMotion()` from `src/lib/motion.ts`.
+3. 3D is progressive enhancement. All text is DOM; the canvas is `aria-hidden`. Without WebGL the homepage sends visitors to `/list/` (a hash to its section or case study: `#contact` → `list/#contact-title`); if the scene fails after WebGL started, a still image stands in and the DOM journey carries on. With `prefers-reduced-motion`, the scene still renders, but with all automatic motion off: the camera snaps to scroll, no parallax, still frames for one-shot effects (the cannon), instant jumps and dialogs. Hover and click still work. `?motion=on` overrides it for review. Use `usePrefersReducedMotion()` from `src/lib/motion.ts`.
 4. Everything clickable in 3D is also a normal link, reachable by keyboard and screen reader.
 5. Performance budget: Lighthouse 90+ on mobile, LCP under 2.5 s on 4G, hero scene under 2 MB compressed. No large GIFs: convert to MP4/WebM.
 6. One look: the lab's luminous wireframe → scan → solid structures on real NRCan terrain, in fog, with the `--signal-*` tokens (`src/styles/tokens.css`; the lab keeps its own copy and the build fails if they drift). Landmarks are modelled from photographs and placed at their OpenStreetMap positions; nothing the sources don't show.
@@ -26,6 +26,7 @@ npm install        # once (Node 26: `node -v`)
 npm run dev        # dev server → http://localhost:4321/Website-Portfolio/
 npm run check      # astro check (types)
 npm run build      # astro check + static build → dist/
+npm run build:debug  # the same with ?debug available: the checks (traceShot, fitCheck, the scripts) need it or the dev server
 npm run preview    # serve dist/ → http://localhost:4321/Website-Portfolio/
 npm run content:todo  # list every TODO field and draft entry in src/content/
 ```
@@ -58,7 +59,6 @@ public/media/           static images/video fetched by URL (fallbacks, MP4/WebM,
 public/journey/         terrain-core.png (= the lab's heightmap), terrain-outer.png, terrain.json, still.webp, city/<region>.json (OSM)
 scripts/                dev scripts (content-todo.mjs; journey-reentry.mjs, the re-entry check; journey-nan.mjs, the NaN pixel sweep; signal-terrain.mjs, `--region journey` regenerates public/journey/; osm-city.mjs, `--region downtown` / `--region campus` regenerates public/journey/city/)
 screenshots/            review screenshots (j1/, j1b/, j2/, j2b/; the lab baseline in j1/baseline/)
-legacy/                 old site. Source material only, never built or imported
 .github/workflows/      GitHub Pages deploy
 ```
 
@@ -92,9 +92,9 @@ legacy/                 old site. Source material only, never built or imported
   - **Framing (fits):** a stop's arrival, dwell and panel keys are `fit`s, not hand-placed poses: route.ts gives the subject (points), the view direction and pitch, and a region (`right` of the teaser on desktop, `below` it on phones, `clear` once it has scrolled away, `panel` beside the chapter panel); `frameSubject()` (`camera.ts`) solves the closest camera that puts every point in that safe area (`src/components/journey/safe-area.ts`, measured from the DOM), again on every resize. Keys around a fit sit on its line of sight (`from: { key, along }`), so the approach stays forward-only at every size; `prefer` and `reach` keep a fitted arrival where a rig's glide needs it (the harbour). Check with `journey.fitCheck()` under `?debug`.
   - **Viewport matrix** (the full matrix only when a fit changes; otherwise 1288×719@2 and 390, see Testing policy): 1280×720, 1288×719@2, 1366×768, 1440×900, 1512×982, 1920×1080, 390×844 and 430×932; report any frame with a cropped subject, a subject under the teaser or a hidden label.
   - **City windows:** `CityLayer.setWindows(which, { lit, gain })` sets each building's lit fraction and brightness (by OSM id or index); the default is a sparse, varied base. `uCutC`/`uCutA`/`uCutB`/`uCutH` and `uCut2C`/`uCut2H` (the same axes) cut two boxes out of every city building (a stop's interior behind it: Memorial's CAIR hall and light well); half-size 0 is none, and the stop sets them while staged and clears them as it leaves. `setFlags(which, { hidden, recede })` hides a building (a stop draws its own) or keeps it out of the recede (`uRecede`, 0..1: the city sinks into the haze round a stop's subject).
-  - Review aids: `?stop=N`, `?p=0..1`, `?debug` (stats, stop jumps, pacing, `window.journey`, `journey.traceShot()`, `journey.fitCheck()`, `journey.__poseAt(u)`: the sampled camera pose, for comparing the walk between versions), `?accent=`, `?motion=on`, `?fire=τ` (freezes a firing τ s after its trigger, firing on arrival; negative holds before it), `?sweep=θ` (freezes the harbour's radar sweep θ° past its start).
+  - Review aids: `?stop=N`, `?p=0..1`, `?debug` (dev server or `npm run build:debug` only: `DEBUG_BUILD` in state.ts; a production build ignores it and ships no debug panel) (stats, stop jumps, pacing, `window.journey`, `journey.traceShot()`, `journey.fitCheck()`, `journey.__poseAt(u)`: the sampled camera pose, for comparing the walk between versions), `?accent=`, `?motion=on`, `?fire=τ` (freezes a firing τ s after its trigger, firing on arrival; negative holds before it), `?sweep=θ` (freezes the harbour's radar sweep θ° past its start).
   - `/lab/signal/` stays exactly as it is (lab files untouched; compare with `screenshots/j1/baseline/`).
-- `legacy/` is excluded from TypeScript (`tsconfig.json`) and from Tailwind scanning (`@source not` in `global.css`). Don't import from it. Copy what you need into `src/` or `public/`.
+- The old site (`legacy/`) is no longer in the tree. When its content is a source, read it from git history (`git show 7a6cb6f:legacy/index.html`); never restore the folder.
 
 ## Content
 Schemas are in `src/content.config.ts`. Pages read content only through `getContent()` in `src/lib/content.ts`.
@@ -107,10 +107,10 @@ Schemas are in `src/content.config.ts`. Pages read content only through `getCont
 | `skills` | `src/content/skills.yaml` | `group`: Backend, Cloud, AI, Data or Frontend. Never store which projects use a skill: it's derived from `projects.stack`. |
 | `site` | `src/content/site.yaml` | Name, headline, bio, location, availability, socials (GitHub, LinkedIn, email only), resume. |
 
-Only 6 projects are on the site, by decision: Tender Radar, Flame Frontier, AWS OCR pipeline and JobDone (featured), and Satellite Launch Visualizations and Playlist Migrator (more). Everything else stays in `legacy/` and on GitHub.
+Only 6 projects are on the site, by decision: Tender Radar, Flame Frontier, AWS OCR pipeline and JobDone (featured), and Satellite Launch Visualizations and Playlist Migrator (more). Everything else stays on GitHub (and the old site in git history).
 
 **Facts and TODOs**
-- Write only what a source says (the legacy page, the project's README, or Ziad himself). No invented metrics, users, outcomes or features.
+- Write only what a source says (the old site's page, in git history at 7a6cb6f; the project's README; or Ziad himself). No invented metrics, users, outcomes or features.
 - A value you can't fill becomes a string starting with `TODO:` (add the hint the source gives, if any). Non-string fields that may be unknown (`year`, `media`, `start`, `end`) accept a TODO string.
 - An entry with any TODO has `status: draft`. A `ready` entry with a TODO in its frontmatter or write-up **fails the build**.
 - `npm run content:todo` lists every TODO with file:line, plus the draft entries.
@@ -129,7 +129,7 @@ Only 6 projects are on the site, by decision: Tender Radar, Flame Frontier, AWS 
 - Moving to the user site later: create a `znahamama.github.io` repo (or rename this one) and set `BASE = '/'` in `astro.config.ts`.
 
 ## TODO
-- [ ] **Launch task:** redirect stubs for the old URLs: `app-projects.html`, `AWS-projects.html`, `data-visualization.html`, `game-development.html`, `python-scripts.html`, `web-projects.html` → their new locations. Update the README's live link.
+- [ ] **Launch task:** update the README's live link at the merge. (Done 2026-12-14: the old URLs' redirect stubs, `public/*.html`.)
 - [ ] **Content:** fill the TODOs (`npm run content:todo`) and flip entries to `status: ready`. Flame Frontier needs media once its README images are public.
-- [ ] **Contact:** port EmailJS (public key/service/template IDs are in `legacy/index.html` and `legacy/script.js`). Turn on the EmailJS domain allowlist and keep a `mailto:` fallback.
+- [ ] **Contact:** port EmailJS (public key/service/template IDs are in the old site's `legacy/index.html` and `legacy/script.js`, in git history at 7a6cb6f). Turn on the EmailJS domain allowlist and keep a `mailto:` fallback.
 - [ ] **Later, optional:** shrink `.git` (~123 MB of GIFs in history) with `git filter-repo`. This rewrites history and needs a force-push.

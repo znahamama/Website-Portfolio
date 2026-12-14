@@ -1,3 +1,4 @@
+import { slicer } from './slice';
 import {
   AdditiveBlending,
   BoxGeometry,
@@ -583,7 +584,10 @@ export async function createMemorial(ctx: LandmarkContext, city: SharedCity): Pr
   return build(ctx, city, await loadCity('campus'));
 }
 
-function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark {
+/** (Built in slices, slice.ts: ~200 ms in one go dropped a frame on entering George Street, a stop before it. Each
+ * `if (sl.due()) await sl.pause()` only gives the frame back; what is built, and in what order, is unchanged.) */
+async function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Promise<Landmark> {
+  const sl = slicer();
   const { shared, tokens } = ctx;
   const root = new Group();
   const layer = city.layer;
@@ -630,6 +634,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
 
   const geo = new Geo();
 
+  if (sl.due()) await sl.pause();
   // ── The steps (OSM way 1158839932, as one straight flight from the footway up to the plaza's south edge). ──
   const foot = MEMORIAL.walk[MEMORIAL.at.foot]!;
   const top = MEMORIAL.walk[MEMORIAL.at.top]!;
@@ -690,6 +695,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     }
   }
 
+  if (sl.due()) await sl.pause();
   // ── The plaza: its deck (OSM way 1158839929) at PY, retaining walls down to the ground round it. ──
   {
     const p3 = plaza.map(([x, z]) => new Vector3(x, PY, z));
@@ -707,6 +713,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     }
   }
 
+  if (sl.due()) await sl.pause();
   // ── Grass banks round the plaza (and either side of the steps), sloping from its edge to the ground (reference 05). ──
   {
     const C = 1;
@@ -726,6 +733,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     };
     for (let x = x0; x < x1; x += C)
       for (let z = z0; z < z1; z += C) {
+        if (sl.due()) await sl.pause();
         const cx = x + C / 2;
         const cz = z + C / 2;
         if (onPlaza(cx, cz) || inside(ucRing, cx, cz) || stairD(cx, cz) < STAIR_W / 2 + 0.35 || eStairD(cx, cz) < 1.5) continue;
@@ -742,6 +750,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       }
   }
 
+  if (sl.due()) await sl.pause();
   // ── The library (OSM relation 9072451): base, terraces on the north-west and north-east sides, brick on the others. ──
   const L = MEMORIAL.library;
   const N0 = wv(L.n[0], 0, L.n[1]);
@@ -863,6 +872,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     geo.wall([e0.x, e0.z], [e1.x, e1.z], G0, G0 + 3.2, K.lobby, 0.7, 0.6, G0);
   }
 
+  if (sl.due()) await sl.pause();
   // ── The library station: the study room behind the opened bay, the desk set, you (you.ts). ──
   const study = (() => {
     const r = LIB_BASE.recess;
@@ -968,6 +978,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     };
   })();
 
+  if (sl.due()) await sl.pause();
   // ── Memorial Tower (OSM node 2048250898): the slab, the arch through it on the walk's axis, the plinths beside it. ──
   const S = MEMORIAL.slab;
   const ax = new Vector3(MEMORIAL.arch[0], 0, MEMORIAL.arch[1]).normalize();
@@ -1022,6 +1033,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     }
   }
 
+  if (sl.due()) await sl.pause();
   // ── The University Centre's plaza entrance (OSM node 6097155588): the overhanging canopy, lit, and its lobby. ──
   const fA = W(MEMORIAL.ucFacade[0]);
   const fB = W(MEMORIAL.ucFacade[1]);
@@ -1073,6 +1085,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     geo.box(fc.setY(0), fDir, fN, 2 * CAN.half + 2, 4.6, lo - 0.3, PY, K.paving, 0, 0.55);
   }
 
+  if (sl.due()) await sl.pause();
   // ── The CAIR station: an office in the University Centre (a custom interior: the city's building cut away there,
   // city.ts uCut/uCut2) with a server room behind glass, a roll-up banner, a window at its end; the light well up
   // through the roof (an open shaft: no glass, no frame across it); and the desk where you sit working (you.ts), the way
@@ -1377,6 +1390,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   if (Math.abs(cair.screenC.clone().sub(cair.eye).setY(0).length() - MEM_CAIR_SCREEN.dist) > 0.02 || Math.abs(cair.eye.y - cair.screenC.y - MEM_CAIR_SCREEN.drop) > 0.02)
     console.warn('memorial: the CAIR screen is not where route.ts MEM_CAIR_SCREEN says');
 
+  if (sl.due()) await sl.pause();
   // ── Plaza furniture: picnic tables (OSM benches), planters, bike stands, lamp posts. ──
   const tables = MEMORIAL.benches.map((p) => wv(p[0], PY, p[1]));
   tables.forEach((c, i) => {
@@ -1468,6 +1482,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   };
   const junction = (x: number, z: number) => Math.min(coreField(x, z), rectField(x, z));
 
+  if (sl.due()) await sl.pause();
   // ── Paths: the walk and the campus footways near it, a pale strip on the ground (not on the deck or the steps). ──
   const pathLines: Vector3[][] = [];
   {
@@ -1495,6 +1510,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
         const d = b.clone().sub(a).normalize();
         const sd = new Vector3(-d.z, 0, d.x).multiplyScalar(1.1);
         for (let k = 0; k < n; k++) {
+          if (sl.due()) await sl.pause();
           const p0 = a.clone().lerp(b, k / n);
           const p1 = a.clone().lerp(b, (k + 1) / n);
           const mid = p0.clone().lerp(p1, 0.5);
@@ -1522,10 +1538,14 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     const nx = Math.ceil((Math.max(...xs) + 2 - x0) / CELL);
     const nz = Math.ceil((Math.max(...zs) + 2 - z0) / CELL);
     const F = new Float32Array((nx + 1) * (nz + 1));
-    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) F[j * (nx + 1) + i] = junction(x0 + i * CELL, z0 + j * CELL);
+    for (let j = 0; j <= nz; j++) {
+      if (sl.due()) await sl.pause();
+      for (let i = 0; i <= nx; i++) F[j * (nx + 1) + i] = junction(x0 + i * CELL, z0 + j * CELL);
+    }
     const at = (x: number, z: number) => new Vector3(x, g(x, z) + 0.07, z);
     for (let j = 0; j < nz; j++)
       for (let i = 0; i < nx; i++) {
+        if (sl.due()) await sl.pause();
         // The cell's corners in order round it, and its paved polygon: inside corners and the crossings between.
         const cs: [number, number, number][] = [
           [i, j, F[j * (nx + 1) + i]!],
@@ -1566,6 +1586,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
       }
   }
 
+  if (sl.due()) await sl.pause();
   // ── Snowbanks: along the road's edges, by the sign, and in stretches along the walk's paths. ──
   const ROAD_PTS: V2[] = [
     [111.9, 7.8],
@@ -1645,6 +1666,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     bank(walkLine, -2.0, 0.9, 0.3, 4, 3);
   }
 
+  if (sl.due()) await sl.pause();
   // ── The entrance sign (illustrative placement): maroon, "MEMORIAL UNIVERSITY" in plain type, on two posts. ──
   const signC = wv(MEMORIAL.sign.at[0], 0, MEMORIAL.sign.at[1]);
   signC.y = g(signC.x, signC.z);
@@ -1716,6 +1738,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   const libName = quadMesh(P(La + 0.06, tName, G0 + 3.5), bAx, 13, 1.0, libTextMat);
   libName.renderOrder = 2;
 
+  if (sl.due()) await sl.pause();
   // ── The clock and the shield: glowing face, working hands (St. John's time), on both broad faces. ──
   const CLOCK = { r: 1.55, y: S.h - 4.6 } as const;
   const SHIELD = { w: 2.1, h: 2.5, y: S.h - 9.6 } as const;
@@ -1827,6 +1850,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   /** The clock's turns from the story (added to the real time's). */
   const story = { minute: 0, hour: 0 };
 
+  if (sl.due()) await sl.pause();
   // ── The AWS banner's place (BANNER) and its two arms off the post. ──
   const bannerLamp = lampPts[BANNER.lamp]!;
   const bannerN = wv(BANNER.face[0], 0, BANNER.face[1]).sub(bannerLamp).setY(0).normalize();
@@ -1843,6 +1867,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   /** The banner's corners (world): its button's box. */
   const bannerPts = [0, 1].flatMap((i) => [0, 1].map((j) => bannerC.clone().addScaledVector(bannerA, (i - 0.5) * BANNER.w).setY(bannerC.y + j * BANNER.h)));
 
+  if (sl.due()) await sl.pause();
   // ── The structures' mesh. ──
   const mainGeo = geo.geometry();
   const mainMat = withCampus(withEdges(nanSafe(structureMaterial(shared, tokens.stone, { vertical: true, shade: true })), { fill: 0.22, rim: 0.55, wire: 0.4 }), warm);
@@ -1854,6 +1879,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   root.add(mainMesh);
   const rowLit = mainMat.uniforms.uRowLit!.value as number[];
 
+  if (sl.due()) await sl.pause();
   // ── Light pools (lamps, the canopy, the lobbies, the sign's ground light): the material's uPool and the city's paint. ──
   const pools: [Vector3, number][] = [];
   lampPts.forEach((c) => pools.push([c.clone().setY(c.y + 1.2), 5.2]));
@@ -1872,6 +1898,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   // (No wet road: George Street's sheen without its reflections read as a black puddle on the service road by the sign,
   // fading in and out as the walk passed. The road is the ground's own, between its snowbanks.)
 
+  if (sl.due()) await sl.pause();
   // ── Glow: lamp heads (a hot core and a halo), the canopy's downlights, the sign's ground light. Late layer. ──
   const glowPts: { p: Vector3; c: number; size: number; core: number; gate?: number }[] = [
     ...heads.map((p) => ({ p, c: 0.5, size: 0.5, core: 1 })),
@@ -1944,6 +1971,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   glow.renderOrder = 11;
   root.add(glow);
 
+  if (sl.due()) await sl.pause();
   // ── Graduation's beam (BEAM): a vertical shaft of gold light from the tower's roof, a ribbon turned to face the camera
   // about its axis. A hot core and a soft halo, fading towards its top; while rising, a bright head climbs; risen, a
   // slow pulse. Never narrower than a couple of pixels. Additive, no depth written: the late layer. ──
@@ -2015,6 +2043,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   beam.visible = false;
   root.add(beam);
 
+  if (sl.due()) await sl.pause();
   // ── The AWS banner (BANNER): dark fabric, lit from within as its station plays; its text from the yaml (the
   // certification's date and title: JourneyStage's data-memorial). Both sides (the back mirrored back to reading). ──
   const awsMark = (JSON.parse(document.querySelector<HTMLElement>('.stage')?.dataset.memorial ?? '[]') as { id: string; which: string; date: string; title?: string; badge?: string }[]).find((m) => m.id === 'aws-solutions-architect' && m.which === 'start');
@@ -2081,6 +2110,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
   bannerMesh.frustumCulled = false;
   root.add(bannerMesh);
 
+  if (sl.due()) await sl.pause();
   // ── The AWS badge (BADGE): the image as issued, on both faces of the banner under its text (the back mirrored back,
   // as the banner's), drawn exactly (its own colours, alpha blended); a soft glow of its own shape behind it. Lit with
   // the banner's text (its opacity). ──
@@ -2158,6 +2188,7 @@ function build(ctx: LandmarkContext, city: SharedCity, data: CityData): Landmark
     root.add(m);
   }
 
+  if (sl.due()) await sl.pause();
   // ── The CAIR station, first person: the laptop's screen (a canvas texture: an editor typing, a terminal's counters,
   // notifications stacking at its top-right), the keys lighting as you type, a mug's steam (late layer). ──
   const cairStats = (JSON.parse(document.querySelector<HTMLElement>('.stage')?.dataset.memorial ?? '[]') as { id: string; stats?: { prsMerged?: number; testsFrom?: number; testsTo?: number } }[]).find((m) => m.id === 'cair-memorial')?.stats ?? {};
@@ -2591,6 +2622,7 @@ def test_create_task(client):
   steam.renderOrder = 12;
   root.add(steam);
 
+  if (sl.due()) await sl.pause();
   // ── Snow falling: flakes in a box round the camera, wrapped (late layer, additive, tiny). ──
   const NS = SNOW.n[phone ? 1 : 0];
   const snowGeo = new BufferGeometry();
@@ -2651,6 +2683,7 @@ def test_create_task(client):
   snow.renderOrder = 13;
   root.add(snow);
 
+  if (sl.due()) await sl.pause();
   // ── Life: students walking both ways on the walk and the paths (some with backpacks), groups talking on the plaza and
   // at the University Centre's door, people at the picnic tables. Dim, unlit; capped on phones. ──
   const nW = LIFE.walkers[phone ? 1 : 0];
@@ -2745,12 +2778,14 @@ def test_create_task(client):
   /** Where the eye looks while it stands at the study's window: you, between the face and the chest. */
   const studyAim = study.O.clone().setY(study.floor + 1.0);
 
+  if (sl.due()) await sl.pause();
   // ── You (you.ts), at the study's desk. ──
   const you = createYou(shared, warm);
   you.root.position.copy(study.O);
   you.root.rotation.y = study.yaw;
   root.add(you.root);
 
+  if (sl.due()) await sl.pause();
   // ── The stations (route.ts stations): their moments (scrubbed by scroll between their cues; phones may use their own
   // cues), their labels (the experience yaml's dates: JourneyStage's data-memorial), and the box each puts on the page
   // for its button. ──
@@ -2780,6 +2815,7 @@ def test_create_task(client):
   /** A station tag's lock and typing, scrubbed by scroll: seconds of its animation per vh past its cue. */
   const TAG_S = 0.25;
 
+  if (sl.due()) await sl.pause();
   // ── State. ──
   const keep = new Set<number>();
   for (const r of data.buildings) {
@@ -2830,6 +2866,7 @@ def test_create_task(client):
     }
   };
 
+  if (sl.due()) await sl.pause();
   // ── The walk (first person): route.ts MEM_PACE, eye level over the ground, the steps and the deck. ──
   const sTopM = (() => {
     let c = 0;

@@ -4,13 +4,15 @@ import { withBase } from '../../lib/url';
 
 const { site } = await getContent();
 const home = withBase('');
-// The homepage is the journey; the list holds everything in one document.
+const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
+// The journey's top bar's labels, in its order (TopBar.astro): Map opens the journey's map, Contact the list's
+// Contact section (the journey's own contact card is at its very end).
 const links = [
-  { href: home, label: 'Route' },
   { href: `${home}#map`, label: 'Map' },
   { href: withBase('list/'), label: 'List' },
+  { href: resume, label: 'Résumé', external: true },
+  { href: `${withBase('list/')}#contact-title`, label: 'Contact' },
 ];
-const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resume);
 ---
 
 <header class="sticky top-0 z-40 border-b border-line bg-night" data-nav>
@@ -40,24 +42,21 @@ const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resu
     >
       <ul class="flex flex-col md:flex-row md:items-center md:gap-7">
         {
-          links.map(({ href, label }) => (
+          links.map(({ href, label, external }) => (
             <li>
               <a
                 href={href}
+                target={external ? '_blank' : undefined}
+                rel={external ? 'noopener noreferrer' : undefined}
                 class="block border-b border-line py-3.5 text-lead font-medium text-fog hover:text-mustard md:border-0 md:py-2 md:text-sm md:text-muted md:hover:text-fog"
               >
                 {label}
+                {external && <span aria-hidden="true"> ↗</span>}
               </a>
             </li>
           ))
         }
       </ul>
-      <a
-        href={resume} target="_blank" rel="noopener noreferrer"
-        class="mt-5 inline-flex h-11 items-center gap-1.5 rounded-full border border-mustard px-5 text-sm font-semibold text-mustard hover:bg-mustard hover:text-night md:mt-0 md:h-10"
-      >
-        Resume <span aria-hidden="true">↗</span>
-      </a>
     </div>
   </nav>
 </header>

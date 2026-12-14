@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig, fontProviders } from 'astro/config';
 import react from '@astrojs/react';
+import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { palette } from './src/lib/palette';
 
@@ -41,7 +42,12 @@ for (const [name, value] of signalTokens('./src/styles/lab-signal.css')) {
 export default defineConfig({
   site: SITE,
   base: BASE,
-  integrations: [react()],
+  integrations: [
+    react(),
+    // sitemap-index.xml (robots.txt points to it). Only the real pages: the lab, the 404 and the old URLs'
+    // redirect stubs (public/*.html, never listed by the integration anyway) stay out.
+    sitemap({ filter: (page) => !/\/lab\/|\/404\/?$/.test(page) }),
+  ],
   fonts: [
     {
       provider: fontProviders.fontsource(),
@@ -85,5 +91,29 @@ export default defineConfig({
   ],
   vite: {
     plugins: [tailwindcss()],
+    build: {
+      // A dynamic import's chunks are preloaded when it starts, but the page's own module scripts already load these
+      // shared chunks (the journey's state and Vite's preload helper), so a modulepreload for them only makes WebKit
+      // warn that they went unused (N7, 2026-12-14).
+      // The scene's libraries in chunks of their own (S1): the old single `tower` chunk (814 KB, three.js, the React
+      // Three runtime, postprocessing and the tower) now downloads in parallel and stays cached across deploys
+      // that only change the journey's own code.
+      // (three.js's core alone is 557 KB minified, 140 KB gzipped, and loads only once the page is idle.)
+      chunkSizeWarningLimit: 600,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'three', test: /node_modules[\\/]three[\\/]/ },
+              { name: 'r3f', test: /node_modules[\\/](@react-three[\\/]fiber|react-reconciler|its-fine|zustand|scheduler|suspend-react)[\\/]/ },
+              { name: 'postprocessing', test: /node_modules[\\/]postprocessing[\\/]/ },
+            ],
+          },
+        },
+      },
+      modulePreload: {
+        resolveDependencies: (_file, deps) => deps.filter((d) => !/(^|\/)(state|preload-helper)\.[\w-]+\.js$/.test(d)),
+      },
+    },
   },
 });

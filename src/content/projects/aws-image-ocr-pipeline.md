@@ -1,5 +1,5 @@
 ---
-# Sources: legacy/AWS-projects.html and github.com/znahamama/aws-check-image-pipeline README; year from the
+# Sources: legacy/AWS-projects.html (the old site; removed from the tree 2026-12-14, in git history at 7a6cb6f) and github.com/znahamama/aws-check-image-pipeline README; year from the
 # resume (Dec 2025); role from the repo's contributors list (znahamama only, 9 of 9 commits).
 title: AWS Serverless Image Ingestion & OCR Pipeline
 slug: aws-image-ocr-pipeline

@@ -49,9 +49,10 @@ const experienceChapters = entries.flatMap((te) => {
                 {stop.kind === 'stop' ? `Chapter ${num} · ${stop.name}` : `${num} ${stop.name}`}
               </p>
               <button type="button" class="act dialog-close" data-close aria-label="Close chapter">
-                <span class="b">[</span>&nbsp;Esc&nbsp;<span class="b">]</span>
+                <span class="b">[</span>&nbsp;<span class="key-esc">Esc</span><span class="key-close">Close</span>&nbsp;<span class="b">]</span>
               </button>
             </div>
+            <div class="chapter-scroll">
             <h2 class="chapter-title" id={`${id}-title`}>{p.title}</h2>
             {p.award && (
               <p class="mono award">
@@ -60,6 +61,7 @@ const experienceChapters = entries.flatMap((te) => {
               </p>
             )}
             <p class="lead">{p.summary}</p>
+            {stop.kind === 'moment' && stop.panelNote && <p class="mono dim panel-note">{stop.panelNote}</p>}
             {p.role && (
               <section class="chapter-section">
                 <h3 class="mono">Role</h3>
@@ -103,7 +105,7 @@ const experienceChapters = entries.flatMap((te) => {
                       loop
                       playsinline
                       preload="none"
-                      poster={withBase(media.poster)}
+                      data-poster={withBase(media.poster)}
                       aria-label={media.alt}
                       data-chapter-video
                     >
@@ -125,12 +127,18 @@ const experienceChapters = entries.flatMap((te) => {
                   Live demo&nbsp;<span aria-hidden="true">↗</span>
                 </a>
               )}
+              {p.links.demo && (
+                <a class="act" href={p.links.demo} target="_blank" rel="noopener noreferrer">
+                  Demo video&nbsp;<span aria-hidden="true">↗</span>
+                </a>
+              )}
               {p.links.repo && (
                 <a class="act" href={p.links.repo} target="_blank" rel="noopener noreferrer">
                   Code&nbsp;<span aria-hidden="true">↗</span>
                 </a>
               )}
             </p>
+            </div>
           </article>
         );
       })
@@ -143,9 +151,10 @@ const experienceChapters = entries.flatMap((te) => {
             <div class="dialog-head">
               <p class="mono">{`Chapter ${chapterNumber(stop)} · ${stop.name}`}</p>
               <button type="button" class="act dialog-close" data-close aria-label="Close chapter">
-                <span class="b">[</span>&nbsp;Esc&nbsp;<span class="b">]</span>
+                <span class="b">[</span>&nbsp;<span class="key-esc">Esc</span><span class="key-close">Close</span>&nbsp;<span class="b">]</span>
               </button>
             </div>
+            <div class="chapter-scroll">
             <h2 class="chapter-title" id={`${id}-title`}>{stop.name}</h2>
             {items.map(({ data: x }) => (
               <section class="chapter-section">
@@ -180,6 +189,7 @@ const experienceChapters = entries.flatMap((te) => {
                 )}
               </section>
             ))}
+            </div>
           </article>
         );
       })

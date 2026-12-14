@@ -9,7 +9,7 @@
 import { pacing, type Timeline } from '../../journey/route';
 import { withBase } from '../../lib/url';
 import meta from '../../../public/journey/terrain.json';
-import type { TimelineMark } from '../../lib/content';
+import { getContent, projectPath, type TimelineMark } from '../../lib/content';
 
 interface Props {
   timeline: Timeline;
@@ -18,6 +18,23 @@ interface Props {
 }
 const { timeline, memorial } = Astro.props;
 const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
+// Without WebGL the visitor goes to /list/, keeping where a link pointed: #contact → its Contact section, a stop with a
+// featured project → the case study, any other project stop → the list's projects, Memorial → its experience.
+const { projects } = await getContent();
+const listUrl = withBase('list/');
+const noGl: Record<string, string> = { contact: `${listUrl}#contact-title` };
+for (const te of timeline.entries) {
+  const e = te.entry;
+  if (e.kind === 'end') continue;
+  const c = e.content;
+  if (c.kind === 'project') {
+    const p = projects.find((x) => x.data.slug === c.slug);
+    noGl[e.id] = p && p.data.tier === 'featured' ? withBase(projectPath(p)) : `${listUrl}#projects-title`;
+  } else if (c.kind === 'experience') noGl[e.id] = `${listUrl}#experience-title`;
+  else if (c.kind === 'contact') noGl[e.id] = `${listUrl}#contact-title`;
+}
+// The ?debug panel: dev and debug builds only (state.ts DEBUG_BUILD); no markup in production.
+const debugBuild = import.meta.env.DEV || import.meta.env.PUBLIC_JOURNEY_DEBUG === '1';
 ---
 
 <div
@@ -26,14 +43,15 @@ const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
   data-core={withBase(`journey/${meta.core.file}`)}
   data-outer={withBase(`journey/${meta.outer}`)}
   data-meta={JSON.stringify(meta)}
-  data-list={withBase('list/')}
+  data-list={listUrl}
+  data-list-hash={JSON.stringify(noGl)}
   data-memorial={memorial ? JSON.stringify(memorial) : undefined}
 >
   <img src={withBase("journey/still.webp")} alt="" decoding="async" loading="lazy" hidden />
   <canvas></canvas>
 </div>
 
-<div class="debug mono" hidden>
+{debugBuild && (<div class="debug mono" hidden>
   <label>progress <output>0.00</output><input type="range" min="0" max="1" step="0.001" value="0" /></label>
   <div>
     {stops.map((s) => <button type="button" data-debug-u={s.land}>{s.entry.kind === 'stop' ? `stop ${s.entry.number}` : s.entry.id}</button>)}
@@ -42,13 +60,13 @@ const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
   <div>{['amber', 'lime', 'cyan'].map((a) => <button type="button" data-accent={a}>{a}</button>)}</div>
   <p style="margin: 0.4rem 0 0; text-transform: none; letter-spacing: 0.02em">{pacing(timeline)}</p>
   <pre style="margin: 0.5rem 0 0; font: inherit; text-transform: none"></pre>
-</div>
+</div>)}
 
 <script>
   // Dev only: there is no React island on this page, so Astro doesn't add React
   // Fast Refresh's preamble (the lab's fix). Empty in production builds.
   import '@vitejs/plugin-react/preamble';
-  import { journey, motionForced, progressFromUrl, stopFromUrl, hashTarget } from './state';
+  import { journey, motionForced, progressFromUrl, stopFromUrl, hashTarget, debugOn } from './state';
   import { startScroll } from './scroll';
   import { startChapters } from './chapters';
   import { startKeyboard } from './keyboard';
@@ -57,12 +75,14 @@ const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
   const stage = document.querySelector<HTMLElement>('.stage')!;
   const canvas = stage.querySelector('canvas')!;
   const still = stage.querySelector('img')!;
-  const params = new URLSearchParams(location.search);
+  const debug = debugOn();
 
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, stencil: false, powerPreference: 'high-performance' });
-  if (!gl && !params.has('debug')) {
-    // No WebGL: the plain list carries everything.
-    location.replace(stage.dataset.list!);
+  if (!gl && !debug) {
+    // No WebGL: the plain list carries everything (a #hash goes to the matching page or section).
+    const byHash = JSON.parse(stage.dataset.listHash ?? '{}') as Record<string, string>;
+    const id = decodeURIComponent(location.hash.replace(/^#/, ''));
+    location.replace(byHash[id] ?? stage.dataset.list!);
   } else {
     const smooth = root.classList.contains('js-motion');
     const chapters = startChapters();
@@ -111,9 +131,11 @@ const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
     };
 
     if (gl) {
-      canvas.addEventListener('webglcontextlost', fallback);
-      const boot = () =>
-        import('../three/journey/JourneyScene')
+      // The scene, once mounted (its unmount), or the mount in progress.
+      let scene: Promise<{ unmount: () => void } | void> | null = null;
+      let lost = false;
+      const boot = () => {
+        scene = import('../three/journey/JourneyScene')
           .then(({ mountJourney }) =>
             mountJourney(canvas, gl, {
               coreUrl: stage.dataset.core!,
@@ -123,6 +145,9 @@ const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
                 if (loaded) loaded.textContent = ' · ' + String(Math.round(f * 100)).padStart(3, '0') + '%';
               },
               onReady() {
+                if (lost) return;
+                canvas.style.visibility = '';
+                still.hidden = true;
                 stage.dataset.live = 'true';
                 root.classList.add('scene-live');
                 if (loaded) loaded.textContent = '';
@@ -130,14 +155,42 @@ const stops = timeline.entries.filter((t) => t.entry.kind !== 'end');
               onError: fallback,
             }),
           )
-          .catch(fallback);
+          .catch((e) => {
+            if (!lost) fallback(e);
+          });
+      };
+      // A lost context (a backgrounded tab on iOS, a GPU reset): keep the right to restore it (preventDefault), stop
+      // and tear the scene down, the still image standing in; restored, mount it again. The page (scroll, text, HUD)
+      // never stops, and the scene reads the journey's position, so it comes back where the reader is.
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        if (lost) return;
+        lost = true;
+        console.warn('[journey] WebGL context lost: the still image stands in until it is restored');
+        // (Hidden but still laid out: the scene mounted again on restore measures the canvas, and a canvas out of the
+        // layout is 0 × 0, its render targets empty.)
+        canvas.style.visibility = 'hidden';
+        still.hidden = false;
+        root.classList.remove('scene-live');
+        delete stage.dataset.live;
+        const s = scene;
+        scene = null;
+        void s?.then((h) => h?.unmount()).catch(() => {});
+      });
+      canvas.addEventListener('webglcontextrestored', () => {
+        if (!lost) return;
+        lost = false;
+        console.info('[journey] WebGL context restored: mounting the scene again');
+        journey.snap = true;
+        boot();
+      });
       const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1));
       if (document.readyState === 'complete') idle(boot, { timeout: 1500 });
       else window.addEventListener('load', () => idle(boot, { timeout: 1500 }), { once: true });
     } else fallback('WebGL unavailable (debug)');
 
-    if (params.has('debug')) {
-      const panel = document.querySelector<HTMLElement>('.debug')!;
+    const panel = debug ? document.querySelector<HTMLElement>('.debug') : null;
+    if (panel) {
       panel.hidden = false;
       // For scripted review (screenshots, FPS runs): the shared state on window.
       (window as unknown as { journey: typeof journey }).journey = journey;

@@ -1,5 +1,5 @@
 ---
-# Sources: legacy/python-scripts.html and github.com/znahamama/PlaylistMigrator README.
+# Sources: legacy/python-scripts.html (the old site; removed from the tree 2026-12-14, in git history at 7a6cb6f) and github.com/znahamama/PlaylistMigrator README.
 title: Playlist Migrator
 slug: playlist-migrator
 tagline: A Python script that moves playlists from Anghami to Spotify

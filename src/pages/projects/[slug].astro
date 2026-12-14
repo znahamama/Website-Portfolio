@@ -55,11 +55,12 @@ const archFull = p.architecture && !coverIsDiagram ? await full(p.architecture.s
 
 const linkList = [
   p.links.repo && { href: p.links.repo, label: 'Code on GitHub' },
-  p.links.live && { href: p.links.live, label: 'Live site' },
+  p.links.live && { href: p.links.live, label: 'Live demo' },
   p.links.demo && { href: p.links.demo, label: 'Demo video' },
 ].filter((l): l is { href: string; label: string } => Boolean(l));
 
-const description = `${p.title}: ${p.tagline}. ${p.summary}`.slice(0, 300);
+// Search results cut at ~155 characters: the title and tagline (every one ≤ 140), not the summary cut mid-word.
+const description = `${p.title}: ${p.tagline}.`;
 ---
 
 <BaseLayout title={`${p.title} | ${site.name}`} description={description}>
@@ -141,7 +142,8 @@ const description = `${p.title}: ${p.tagline}. ${p.summary}`.slice(0, 300);
                         widths={[m.src.width]}
                         sizes="(min-width: 64rem) 12.5rem, 30vw"
                         loading="eager"
-                        fetchpriority={i === 0 ? 'high' : 'auto'}
+                        fetchpriority="high"
+                        decoding="sync"
                         class="h-auto w-full rounded-t-md border border-b-0 border-line"
                         style={i === 0 ? `view-transition-name: cover-${p.slug}` : undefined}
                       />

@@ -4,7 +4,11 @@ headline: "Software developer: Python, Django, REST APIs, LLM integration and AW
 intro: >-
   Computer Science graduate from Memorial University of Newfoundland, building secure, scalable software with
   hands-on work in Python, AWS and event-driven systems.
-# Bio: legacy/index.html, typos fixed ("maintainabilityfrom", missing hyphens).
+# Meta description (≤155 characters, the build checks): the headline and the intro, trimmed (S16, 2026-12-14).
+description: >-
+  Software developer in Python, Django, REST APIs, LLM integration and AWS. Computer Science graduate from Memorial
+  University of Newfoundland.
+# Bio: legacy/index.html (the old site; removed from the tree 2026-12-14, in git history at 7a6cb6f), typos fixed ("maintainabilityfrom", missing hyphens).
 bio:
   - >-
     I'm a Computer Science graduate from Memorial University of Newfoundland with a strong focus on
@@ -18,10 +22,8 @@ bio:
 location: "St. John's, NL"
 # Availability: from Ziad's J1 brief ("St. John's, NL · Open to junior software & AI roles").
 availability: Open to junior software & AI roles
-# Photo: legacy/images/Ziad Photo.jpg.
-photo:
-  src: ../assets/site/headshot.jpg
-  alt: Ziad Hamama, a head-and-shoulders portrait in a white T-shirt against a plain white background.
+# Photo: none on the site for now (no page used it; the build emitted 570 KB for nothing: N6, 2026-12-14). The file
+# stays in src/assets/site/headshot.jpg; to use it, add `photo: { src: ../assets/site/headshot.jpg, alt: … }`.
 socials:
   github: https://github.com/znahamama
   linkedin: https://www.linkedin.com/in/ziad-hamama/

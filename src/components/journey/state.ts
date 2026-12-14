@@ -201,6 +201,17 @@ export const journey = {
 };
 
 /** ?p=0..1, clamped; undefined when absent or not a number. */
+/**
+ * The ?debug tools (window.journey, traceShot, the panel) exist only in a dev build or a build made with
+ * PUBLIC_JOURNEY_DEBUG=1 (`npm run build:debug`, for the scripted suites); never in the deployed site. Both are
+ * replaced at build time, so a production build drops the debug code.
+ */
+export const DEBUG_BUILD = import.meta.env.DEV || import.meta.env.PUBLIC_JOURNEY_DEBUG === '1';
+/** ?debug, where the build allows it. */
+export function debugOn(): boolean {
+  return DEBUG_BUILD && new URLSearchParams(location.search).has('debug');
+}
+
 export function progressFromUrl(): number | undefined {
   const raw = new URLSearchParams(location.search).get('p');
   if (raw === null || raw.trim() === '') return undefined;

@@ -184,13 +184,16 @@ const site = defineCollection({
       headline: z.string().min(1),
       /** One sentence under the headline in the hero. */
       intro: z.string().min(1).max(200),
+      /** The pages' meta description (search results cut at ~155 characters): the headline and the intro, short. */
+      description: z.string().min(1).max(155),
       /** Paragraphs. */
       bio: z.array(z.string().min(1)).min(1),
       location: z.literal("St. John's, NL"),
       /** What Ziad is looking for, shown with the location on the journey's tower beat and the list page. */
       availability: z.string().min(1).max(60),
       /** Headshot in src/assets/site/, relative to site.yaml. */
-      photo: z.strictObject({ src: image(), alt: z.string().min(1) }),
+      /** A portrait (none on the site for now: N6, 2026-12-14; src/assets/site/headshot.jpg, alt in git history). */
+      photo: z.strictObject({ src: image(), alt: z.string().min(1) }).optional(),
       socials: z.strictObject({
         github: z.url(),
         linkedin: z.url(),

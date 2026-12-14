@@ -215,7 +215,6 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
     if (!s) starts.set(portrait, (s = ctx.shotAt(span.fire, portrait)));
     return s;
   };
-  const rig = { pos: new Vector3(), target: new Vector3(), fov: 46 };
 
   // The splash: streaks, a crown of droplets and a drifting mist (effects.ts), on the late layer.
   // Fewer particles on small screens (phones).

@@ -198,6 +198,13 @@ export interface Stop extends EntryBase {
    * against the view) out over it, and takes the position along the path up again from where it ends.
    */
   walkBack?: readonly (readonly [string, string])[];
+  /**
+   * Approved stretches of the approach (each between two of its cues) that move away from the anchor: Queen's
+   * Battery's swing round Cabot Tower, from the tower's last pose (233 m from the battery) to the frame behind the
+   * turret as the beam leaves (360 m; approved 2026-12-14, option (a): no visual change). traceShot leaves its distance
+   * rule out over it (and the first step after it).
+   */
+  awayOk?: readonly (readonly [string, string])[];
   /** An approved interior the camera enters (Memorial's University Centre hall): see Interior. */
   interior?: Interior;
   /**
@@ -247,6 +254,8 @@ export interface Moment extends EntryBase {
   pass?: Segment;
   /** An approved interior its approach passes through (the night sky's: rising up the University Centre's light well). */
   interior?: Interior;
+  /** One line in its chapter panel about how the scene relates to the project (the night sky's globe vs the dashboard). */
+  panelNote?: string;
 }
 
 /** The label a chapter carries before its name: a stop's number (04), or ·· for a passing moment. */
@@ -1584,6 +1593,16 @@ export const ROUTE: Entry[] = [
     landmark: 'queens-battery',
     ground: { radius: 20, blend: 14, offset: 0 },
     detail: 'close',
+    // Stretches that move away from the battery, approved as exemptions from traceShot's distance rule (Stop awayOk):
+    // - swing → beamLeaves: the swing round the tower to the frame behind its turret (2026-12-14, option (a)).
+    // - easeIn → arrive: the chase easing in to the arrival, up to 1.1 m back out (vh 622–649; 2026-12-14).
+    // - fire → flightOut: the camera following the ball away from the battery towards the harbour (vh 826–910;
+    //   2026-12-14). The flight has its own check: traceShot() measures its distance to the splash, never rising.
+    awayOk: [
+      ['swing', 'beamLeaves'],
+      ['easeIn', 'arrive'],
+      ['fire', 'flightOut'],
+    ],
     // The beam leaves the tower's lit window and the camera rides behind it, down the hill
     // to the hero gun (OSM node 11117330046, at [-19.2, 0, 3.1] from the anchor). Between the
     // cues the landmark's camera rig chases the beam head; the shots below hold the ends.
@@ -1599,7 +1618,9 @@ export const ROUTE: Entry[] = [
         [0, 0.00015],
         [200, 0.0004],
       ],
-      cues: { beamLeaves: 20, chaseIn: 37, dive: 157, vent: 183, chaseOut: 195 },
+      // (`swing`: the approach's start; swing → beamLeaves is the stop's `awayOk`.)
+      // (`easeIn`: only the start of the stop's `awayOk` easeIn → arrive.)
+      cues: { swing: 0, beamLeaves: 20, chaseIn: 37, dive: 157, easeIn: 172, vent: 183, chaseOut: 195 },
       clearance: 1.2,
     },
     dwell: {
@@ -1641,7 +1662,8 @@ export const ROUTE: Entry[] = [
       // Scrolling past `fire` sets the gun off (a click on it fires it sooner); `fire`→`clear` carries
       // the ball only its first few metres out of the muzzle (the launch, gun and smoke in frame),
       // then scroll carries it on to the harbour (stop 2's `splash` cue).
-      cues: { fire: 165, clear: 174 },
+      // (`arrive` and `flightOut`, the dwell's start and end: only the ends of the stop's `awayOk` stretches.)
+      cues: { arrive: 0, fire: 165, clear: 174, flightOut: 260 },
       clearance: 1.2,
     },
     land: 80,
@@ -2037,6 +2059,8 @@ export const ROUTE: Entry[] = [
     // (Memorial's anchor: the rise out of the light well is measured from it, and the sky has no landmark of its own.)
     place: { ...MEMORIAL_PLACE, source: 'The sky over Memorial University’s campus (no landmark; the anchor is Memorial’s)' },
     content: { kind: 'project', slug: 'satellite-launch-visualizations' },
+    // (Review 2026-12-14: the globe is not the project; say so where the project opens.)
+    panelNote: 'The globe here is a new take on the same history, drawn from the GCAT catalogue. The project itself is the Jupyter dashboard in the video below.',
     status: 'built',
     landmark: 'night-sky',
     // From the CAIR desk, leaning back: up the University Centre's light well (an open shaft, MEM_CAIR.well), straight

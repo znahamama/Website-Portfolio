@@ -10,7 +10,7 @@ import {
   ToneMappingMode,
   VignetteEffect,
 } from 'postprocessing';
-import { Component, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -28,10 +28,15 @@ import {
   SphereGeometry,
   Vector2,
   Vector3,
+  WebGLRenderTarget,
+  type Camera,
+  type Object3D,
+  type Scene,
+  type WebGLRenderer,
 } from 'three';
 import { usePrefersReducedMotion } from '../../../lib/motion';
 import { CITY_REGIONS, ROUTE, toLocal, type Built, type TimelineEntry } from '../../../journey/route';
-import { journey, motionForced, type ShotSample, type StopSample } from '../../journey/state';
+import { debugOn, journey, motionForced, type ShotSample, type StopSample } from '../../journey/state';
 import { HarbourFog } from '../signal/fog';
 import { applyTokens, createShared, pointsMaterial, skyMaterial, structureMaterial, waterMaterial, type Shared } from '../signal/materials';
 import { readTokens } from '../signal/tokens';
@@ -159,6 +164,24 @@ async function startTerrain(props: JourneySceneProps): Promise<Terrain> {
 
 /** ?debug: the city data for fitCheck's skyline test, and the clear gap (CSS px) the teaser keeps above the skyline. */
 const debugCity: { loading: boolean; data: CityData | null; solids?: Solid[] } = { loading: false, data: null };
+
+/**
+ * Compiles an object's shaders ahead of its first draw, in parallel where the driver allows (compileAsync:
+ * KHR_parallel_shader_compile). The scene is drawn into the composer's HDR target, so a program's key has a linear
+ * output and no tone mapping; compiled with the screen bound, every key would differ and the real draw would compile
+ * again. So a render target is bound while it compiles.
+ */
+let warmTarget: WebGLRenderTarget | null = null;
+function precompile(gl: WebGLRenderer, obj: Object3D, camera: Camera, scene: Scene): Promise<unknown> {
+  warmTarget ??= new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: true });
+  const prev = gl.getRenderTarget();
+  gl.setRenderTarget(warmTarget);
+  try {
+    return gl.compileAsync(obj, camera, scene).catch(() => undefined);
+  } finally {
+    gl.setRenderTarget(prev);
+  }
+}
 const SKY_GAP = 24;
 
 export async function mountJourney(canvas: HTMLCanvasElement, context: WebGL2RenderingContext, props: JourneySceneProps) {
@@ -166,6 +189,8 @@ export async function mountJourney(canvas: HTMLCanvasElement, context: WebGL2Ren
   extend({ Mesh, Points, Group, PlaneGeometry });
   const root = createRoot(canvas);
   await root.configure({
+    // (No frames until the first scene's shaders have compiled: World's warm-up, below.)
+    frameloop: 'never',
     flat: true,
     gl: { context, antialias: false, stencil: false },
     dpr: DPR,
@@ -179,13 +204,24 @@ export async function mountJourney(canvas: HTMLCanvasElement, context: WebGL2Ren
   );
   const observer = new ResizeObserver(() => store.getState().setSize(canvas.clientWidth, canvas.clientHeight, 0, 0));
   observer.observe(canvas);
-  window.addEventListener('pagehide', (e) => {
-    if (!e.persisted) {
-      observer.disconnect();
-      root.unmount();
-      terrain.worker.terminate();
-    }
-  });
+  let gone = false;
+  /** Tears the scene down (its loop, its React tree and every landmark's dispose, the terrain worker): on leaving the
+   * page, and when the WebGL context is lost (JourneyStage mounts it again, at the same journey position, once the
+   * context is restored). */
+  const unmount = () => {
+    if (gone) return;
+    gone = true;
+    window.removeEventListener('pagehide', onHide);
+    store.getState().setFrameloop('never');
+    observer.disconnect();
+    root.unmount();
+    terrain.worker.terminate();
+  };
+  const onHide = (e: PageTransitionEvent) => {
+    if (!e.persisted) unmount();
+  };
+  window.addEventListener('pagehide', onHide);
+  return { unmount };
 }
 
 function JourneyWorld({ terrain, canvas, onReady }: { terrain: Terrain; canvas: HTMLCanvasElement; onReady: () => void }) {
@@ -195,11 +231,14 @@ function JourneyWorld({ terrain, canvas, onReady }: { terrain: Terrain; canvas: 
   const reduced = prefersReduced && !forced;
   const setLoop = useThree((s) => s.setFrameloop);
   const invalidate = useThree((s) => s.invalidate);
+  // The first frame waits for the first scene's shaders (World's warm-up): compiled in parallel, not in one long task
+  // on that frame (S1).
+  const [warm, setWarm] = useState(false);
   useEffect(() => {
     journey.stats.reduced = reduced;
     journey.stats.forced = forced && prefersReduced;
     const visibility = () => {
-      const mode = document.hidden ? 'never' : reduced ? 'demand' : 'always';
+      const mode = document.hidden || !warm ? 'never' : reduced ? 'demand' : 'always';
       setLoop(mode);
       journey.stats.frameloop = mode;
       if (!document.hidden) invalidate();
@@ -207,19 +246,29 @@ function JourneyWorld({ terrain, canvas, onReady }: { terrain: Terrain; canvas: 
     visibility();
     document.addEventListener('visibilitychange', visibility);
     return () => document.removeEventListener('visibilitychange', visibility);
-  }, [reduced, forced, prefersReduced, setLoop, invalidate]);
+  }, [reduced, forced, prefersReduced, setLoop, invalidate, warm]);
   useEffect(() => {
     if (reduced) journey.pointer.active = false;
     journey.snap = true;
     invalidate();
   }, [reduced, invalidate]);
-  return <World terrain={terrain} canvas={canvas} reduced={reduced} onReady={onReady} />;
+  return <World terrain={terrain} canvas={canvas} reduced={reduced} onReady={onReady} onWarm={() => setWarm(true)} />;
 }
 
-function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas: HTMLCanvasElement; reduced: boolean; onReady: () => void }) {
+function World({ terrain, canvas, reduced, onReady, onWarm }: { terrain: Terrain; canvas: HTMLCanvasElement; reduced: boolean; onReady: () => void; onWarm: () => void }) {
   const { gl, size, invalidate } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const threeScene = useThree((s) => s.scene);
+  // The first scene (the tower, the terrain, the sky) compiles before the loop starts (JourneyWorld's \`warm\`).
+  useEffect(() => {
+    let live = true;
+    void precompile(gl, threeScene, camera, threeScene).then(() => live && onWarm());
+    return () => {
+      live = false;
+    };
+    // (Once, on mount.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const t = journey.timeline;
 
   const scene = useMemo(() => {
@@ -374,7 +423,11 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           if (!terrain.inCore(a.x, a.z)) await terrain.outer;
           return create(scene.ctxFor(te, prev?.exit));
         })
-        .then((lm) => {
+        .then(async (lm) => {
+          // Its shaders compile in parallel before it is added (KHR_parallel_shader_compile: off the main thread where
+          // the driver allows), not on the frame it first comes into view: a stop loads an entry ahead, so they are
+          // ready long before (N13: George Street's ~200 ms frame on entering it).
+          await precompile(gl, lm.root, camera, threeScene);
           loaded.current.set(te.entry.id, lm);
           group.current?.add(lm.root);
           invalidate();
@@ -514,7 +567,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     () => ({ pos: new Vector3(), target: new Vector3(), right: new Vector3(), up: new Vector3(), focus: new Vector3() }),
     [],
   );
-  const debug = useMemo(() => new URLSearchParams(location.search).has('debug'), []);
+  const debug = useMemo(() => debugOn(), []);
   const introMesh = useRef<Mesh>(null);
   const introPoints = useRef<Points>(null);
 
@@ -761,6 +814,15 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
             return [A, B] as const;
           });
           const exempt = (u0: number) => spans.some(([A, B]) => u0 > A && u0 <= B);
+          // Approved stretches of the approach that move away from the anchor (route.ts \`awayOk\`: Queen's Battery's
+          // swing round Cabot Tower): the distance rule is left out over each and for the first step after it.
+          const aways = ((te.entry.kind === 'stop' ? te.entry.awayOk : undefined) ?? []).map(([a0, b0]) => {
+            const A = te.cues[a0];
+            const B = te.cues[b0];
+            if (A === undefined || B === undefined) throw new Error(`traceShot: ${te.entry.id}'s awayOk names a missing cue`);
+            return [A, B] as const;
+          });
+          const away = (u0: number, u1: number) => aways.some(([A, B]) => (u1 > A && u1 <= B) || (u0 >= A && u0 <= B));
           const walkAlong = (x: number, z: number, wide = false) => {
             if (!walk) return 0;
             let best = Infinity;
@@ -834,7 +896,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
               backAt = uu;
             }
             if (walk && uu >= te.dwellStart) walkS = ex ? onWalk : Math.max(walkS, onWalk);
-            if (last && !isLoop && (!(axis || walk) || uu <= te.dwellStart) && dist - last.dist > worst) {
+            if (last && !isLoop && (!(axis || walk) || uu <= te.dwellStart) && !away(last.u, uu) && dist - last.dist > worst) {
               worst = dist - last.dist;
               at = uu;
             }
@@ -1154,7 +1216,7 @@ function Atmosphere({ fog, banks, bank }: { fog: HarbourFog; banks: FogBanks; ba
     // The night sky: the cloud layer, and the orbit scene in place of the world above it (orbit-pass.ts).
     composer.addPass(new OrbitPass());
     // ?debug: journey.nanCheck() counts non-finite pixels here (late-pass.ts NanProbe).
-    if (new URLSearchParams(location.search).has('debug')) {
+    if (debugOn()) {
       const probe = new NanProbe();
       composer.addPass(probe);
       (journey as unknown as { nanCheck: () => Promise<unknown> }).nanCheck = () =>

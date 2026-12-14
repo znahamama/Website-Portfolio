@@ -210,6 +210,9 @@ html.js-motion::-webkit-scrollbar { display: none; }
 .contact-foot .act { color: var(--signal-muted); }
 .end-credits { margin-top: 0.5rem; max-width: 100%; line-height: 1.5; }
 .contact-card.station-card--sheet { inset: auto 0 3.9rem 0 !important; width: auto; max-height: 52vh; border-width: 1px 0; }
+/* (The sheet runs edge to edge above the HUD's foot: its bottom-right corner tick would hang at the screen's edge on
+   the bottom border, a stray white mark: N11.) */
+.contact-card.station-card--sheet .ticks::after { display: none; }
 .contact-card.station-card--sheet .station-body { padding: 1.1rem 1.25rem 1.1rem; }
 .contact-card.station-card--sheet .contact-title { font-size: 1.6rem; }
 /* The morning (HudPlace.astro sets .daylight): the top bar's and the HUD's text over a bright sky take the same soft
@@ -272,6 +275,24 @@ html:not(.scene-live) .hud-dialog { background: var(--signal-fog); }
 .dialog-body { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 1.75rem 2rem 2rem; scrollbar-width: thin; scrollbar-color: var(--signal-dim) transparent; }
 .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .dialog-close { margin: -0.5rem -0.25rem 0 0; }
+/* The close control: [ Esc ] where there's a keyboard, [ Close ] on touch screens. */
+.key-close { display: none; }
+@media (pointer: coarse) { .key-esc { display: none; } .key-close { display: inline; } }
+/* Phones and touch screens: the chapter's head (its label and close) stays put and only the rest scrolls, fading out
+   at the scroll area's top edge (a mask, no backing), so the close control is always in reach. */
+@media (max-width: 640px), (pointer: coarse) {
+  .chapter-dialog .dialog-body { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 0; }
+  .chapter-dialog .chapter:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .chapter-dialog .dialog-head { flex: none; padding-bottom: 0.25rem; }
+  .chapter-scroll {
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.75rem 0 2rem;
+    scrollbar-width: thin; scrollbar-color: var(--signal-dim) transparent;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 0.75rem);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 0.75rem);
+  }
+  /* (At rest the title stands where it did: the scroll area's padding is the fade.) */
+  .chapter-scroll > .chapter-title:first-child { margin-top: 0.15rem; }
+}
 .chapter-title { margin: 0.9rem 0 0; font-size: clamp(2rem, 3.2vw, 3rem); font-weight: 300; line-height: 1; letter-spacing: -0.04em; }
 .award { margin: 1rem 0 0; color: var(--signal-paper); }
 .award .accent { margin-right: 0.5rem; }
@@ -281,6 +302,8 @@ html:not(.scene-live) .hud-dialog { background: var(--signal-fog); }
 .chapter .experience-title { margin: 0 0 0.35rem; font-size: 1.25rem; font-weight: 400; line-height: 1.25; letter-spacing: -0.01em; color: var(--signal-paper); }
 .chapter-section .chapter-links { margin-top: 0.75rem; padding-top: 0; border-top: 0; }
 .chapter p.text, .chapter li { font-size: 0.9375rem; line-height: 1.6; color: var(--signal-muted); margin: 0; }
+/* A moment's note under its lead (the night sky's: the globe is a new take on the project's history). Quiet, in sentence case. */
+.chapter p.panel-note { margin: 1rem 0 0; font-size: 0.75rem; line-height: 1.6; letter-spacing: 0.02em; text-transform: none; color: var(--signal-muted); }
 .chapter p.lead { color: var(--signal-paper); font-size: 1.0625rem; line-height: 1.55; margin: 1.25rem 0 0; }
 .highlights { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--signal-line); }
 .highlights li { padding: 0.75rem 0; border-bottom: 1px solid var(--signal-line); }
@@ -479,6 +502,16 @@ html:not(.scene-live) .station-card { background: var(--signal-fog); }
 .sky-note { margin-left: 0.25rem; }
 .sky-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 .sky-finding, .sky-note-inline { display: none; }
+/* Touch screens: every top-bar link and sky filter takes taps over 44 px of height (N10), with nothing drawn: an
+   invisible strip behind it (z −1: a button's own box always wins over a neighbour's strip where they overlap). */
+@media (pointer: coarse) {
+  .topbar .act, .sky-btn { position: relative; }
+  .topbar .act::after, .sky-btn::after {
+    content: ''; position: absolute; z-index: -1; left: -0.25rem; right: -0.25rem; top: 50%; height: 44px; transform: translateY(-50%);
+  }
+  /* (The count line over the filters is text only: taps go through it to the filters' strips.) */
+  .sky-count { pointer-events: none; }
+}
 .sky-count { margin: 0 0 0.15rem; color: var(--signal-paper); font-size: 0.6875rem; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; }
 .sky-count:empty { display: none; }
 /* The country card: a station card; following the pointer it takes no clicks. */

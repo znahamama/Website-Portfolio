@@ -12,7 +12,6 @@ import {
   LineBasicMaterial,
   LineSegments,
   MathUtils,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   NormalBlending,
@@ -871,7 +870,11 @@ export function createPort(ctx: LandmarkContext, city: SharedCity): Landmark {
         cam.target.copy(held.target);
         cam.fov = held.fov;
       }
-      const w = 1 - smooth(cue(f, 'rise'), e.end, u);
+      // (Phones let the lane tracking go within the rise's first 10 vh: their rise turns round to look down the lane,
+      // and tracking the API gate's place along it dragged the lane off the frame's right edge mid-turn (S13). Desktop's
+      // rise stays nearly side-on, so its tracking eases out over the whole rise, as approved.)
+      const portrait = (f.camera as PerspectiveCamera).aspect < 0.9;
+      const w = 1 - smooth(cue(f, 'rise'), portrait ? Math.min(e.end, cue(f, 'rise') + 10) : e.end, u);
       // Along the lane: the action plus the fit's offset from it (both never decrease, so neither does the camera).
       // Reduced motion shows the final state throughout: the camera steps along its stations as they stand (the
       // container already set down under the gantry), each beat's at its middle.

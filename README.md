@@ -2,7 +2,7 @@
 
 A scroll-driven 3D journey through St. John's, Newfoundland and Labrador. Each landmark along the way presents one project or part of my experience. The terrain is real elevation data, the buildings come from OpenStreetMap, and the landmarks are modelled from photographs. The journey opens at Cabot Tower with the signal RECEIVING and ends back there with it TRANSMITTING. Everything on the journey is also at [`/list/`](https://znahamama.github.io/Website-Portfolio/list/), one plain document with no 3D.
 
-Live: https://znahamama.github.io/Website-Portfolio/. **Launch pending:** that address still serves the old static site (source in `legacy/`). This rebuild is on the `rebuild` branch and replaces it when merged.
+Live: https://znahamama.github.io/Website-Portfolio/. **Launch pending:** that address still serves the old static site (its source was `legacy/`, removed from the tree and kept in git history at `7a6cb6f`). This rebuild is on the `rebuild` branch and replaces it when merged, and the old site's page URLs then redirect to their new places.
 
 ## The stops
 
@@ -52,10 +52,10 @@ A cannon shot carries the journey from the battery to the harbour. Memorial Univ
 ## Quality
 
 - **Screen sizes.** Framings are checked across a matrix of eight viewports: 1280×720, 1288×719@2, 1366×768, 1440×900, 1512×982, 1920×1080, 390×844 and 430×932.
-- **Reduced motion.** With `prefers-reduced-motion` the scene still renders, but all automatic motion is off: the camera snaps to scroll, and animations show their final or still frames. Without WebGL the homepage sends visitors to `/list/`.
+- **Reduced motion.** With `prefers-reduced-motion` the scene still renders, but all automatic motion is off: the camera snaps to scroll, and animations show their final or still frames. Without WebGL the homepage sends visitors to `/list/`, or to the section or case study a link pointed to (`#contact` → the list's Contact).
 - **Keyboard and screen readers.** Everything clickable in 3D is also a real link or button, reachable with Tab and Enter. Station cards move focus in and back, and close with Esc.
 
-**Checks.** The browser checks run in the page with `?debug`:
+**Checks.** The browser checks run in the page with `?debug`, which works only on the dev server or a debug build (`npm run build:debug`); a production build ignores it and ships no debug panel:
 
 ```sh
 npm run dev
@@ -72,6 +72,7 @@ node scripts/journey-nan.mjs 1288x719@2                    # NaN sweep: non-fini
 node scripts/journey-reentry.mjs screenshots/reentry 1288x719@2 --phase=reentry   # same state however a stop is reached
 node scripts/journey-reentry.mjs screenshots/reentry 1288x719@2 --phase=backward  # scrolling back through each stop
 node scripts/journey-reentry.mjs screenshots/reentry 1288x719@2 --phase=sky       # night sky to the end and back
+node scripts/journey-reentry.mjs screenshots/reentry 1288x719@2 --phase=loop      # the loop's wrap back to the opening
 ```
 
 `npm run build` also runs `astro check` and fails on content errors: broken references, a `ready` entry with a TODO, or a stop that opens a missing project.
@@ -85,11 +86,12 @@ npm install
 npm run dev        # http://localhost:4321/Website-Portfolio/
 npm run check      # type check
 npm run build      # type check + static build to dist/
+npm run build:debug  # the same, with ?debug available (for the checks above; never deploy it)
 npm run preview    # serve dist/
 npm run content:todo   # list unfilled content fields and draft entries
 ```
 
-Review aids on the homepage: `?stop=N` jumps to a stop, `?p=0..1` to a point in the journey, `?motion=on` overrides reduced motion.
+Review aids on the homepage: `?stop=N` jumps to a stop, `?p=0..1` to a point in the journey, `?motion=on` overrides reduced motion, and (dev or debug build only) `?debug` shows the debug panel.
 
 **Regenerating the data assets.** The generated files are committed, so this is only needed to rebuild them. The scripts use `sharp`, which comes with Astro.
 
@@ -125,7 +127,7 @@ This site was developed with Claude Code as an AI coding tool. The design, direc
 
 ## Roadmap
 
-- **Cabot Tower (stop 6):** the morning arrival, TRANSMITTING and the contact card are built and awaiting review. Next: dusk to night and a seamless loop back to the opening frame.
+- **Cabot Tower (stop 6) and the loop:** built. The morning arrival, TRANSMITTING and the contact card are approved; dusk to night and the seamless loop back to the opening frame are awaiting review.
 - **Pacing pass:** a pass over the scroll lengths of the whole journey.
-- **Launch:** merge `rebuild` into `main`, switch GitHub Pages to GitHub Actions, and add redirects from the old site's URLs.
-- **Project pages:** restyle the case-study pages (`/projects/<slug>/`) to match the journey's look.
+- **Launch:** merge `rebuild` into `main` and switch GitHub Pages to GitHub Actions. Done ahead of it: redirects from the old site's URLs, social previews, a sitemap, the pre-launch audit's fixes (`screenshots/audit/REPORT.md`).
+- **Project pages:** restyle the case-study pages (`/projects/<slug>/`) to match the journey's look (their nav already matches the journey's).

@@ -141,7 +141,8 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
     root.classList.toggle('scrolled', scrollY > 8 || journey.laps > 0);
     root.classList.toggle('loop-hold', journey.loopHold && u >= lp!.open - 20);
     // TRANSMISSION counts on through the loop (100 a lap) instead of starting again.
-    const pct = String(Math.round(journey.progress * 100) + 100 * journey.laps).padStart(3, '0');
+    // Three digits: after 999 it wraps to 000 and counts on (N12).
+    const pct = String((Math.round(journey.progress * 100) + 100 * journey.laps) % 1000).padStart(3, '0');
     for (const t of texts) t.textContent = pct;
     // The visible teaser's text block, for the scene's tags to keep clear of (journey.avoid).
     let avoid: typeof journey.avoid = null;

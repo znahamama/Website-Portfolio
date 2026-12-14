@@ -25,7 +25,7 @@ const KIND = {
 import terrain from '../../public/journey/terrain.json';
 ---
 
-<JourneyLayout title={`List: ${site.name}`} description={`${site.headline}. ${site.intro}`}>
+<JourneyLayout title={`List | ${site.name}`} description={site.description}>
   <TopBar mode="list" />
   <main class="doc" id="content">
     <header>
@@ -63,12 +63,12 @@ import terrain from '../../public/journey/terrain.json';
                   )}
                   {p.links.live && (
                     <a class="act" href={p.links.live} target="_blank" rel="noopener noreferrer">
-                      Live&nbsp;<span aria-hidden="true">↗</span>
+                      Live demo&nbsp;<span aria-hidden="true">↗</span>
                     </a>
                   )}
                   {p.links.demo && (
                     <a class="act" href={p.links.demo} target="_blank" rel="noopener noreferrer">
-                      Demo&nbsp;<span aria-hidden="true">↗</span>
+                      Demo video&nbsp;<span aria-hidden="true">↗</span>
                     </a>
                   )}
                   {p.links.repo && (

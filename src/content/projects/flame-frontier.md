@@ -81,7 +81,7 @@ flammability boundary at that pressure, and no partial gravity.
 - **Story:** a scrolling story, one dot per test, sorted by the air it burned in.
 - **Evidence:** an oxygen-vs-pressure map of all 586 placed tests, the Flame Sandbox, and real BASS-II flight
   clips tied to their rows in NASA's tables.
-- **Explore:** a catalog of all 24 NASA combustion investigations, a rule-based ranking, a side-by-side
+- **Explore:** a catalogue of all 24 NASA combustion investigations, a rule-based ranking, a side-by-side
   compare, and habitat gap reports.
 - **Ask:** cited answers, checked by code before they are shown.
 - **About:** Known Limits, References and On Earth.

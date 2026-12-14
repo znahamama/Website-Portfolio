@@ -1,5 +1,5 @@
 ---
-# Sources: legacy/data-visualization.html and github.com/znahamama/Global-Satellite-Launch-Visualizations README.
+# Sources: legacy/data-visualization.html (the old site; removed from the tree 2026-12-14, in git history at 7a6cb6f) and github.com/znahamama/Global-Satellite-Launch-Visualizations README.
 # Date range from the data the dashboard reads (satcat.tsv: launches 1957 to 15 Feb 2025; Dashboard.ipynb sets
 # its year axis to the data's maximum year). The README overview and the legacy card say 1957–2023.
 title: Global Satellite Launch Visualizations

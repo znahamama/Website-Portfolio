@@ -239,14 +239,13 @@ export function experienceDates(e: Experience['data']): string {
 }
 
 /**
- * The teaser line of an experience stop, built only from the entries' titles (oldest first): an education and a
- * certification by their title (a certification without its exam code), any other role by its title and the org's
- * short name ("Software Developer Intern, CAIR").
+ * The teaser line of an experience stop, built only from the entries' titles, in the route's order (as the map and the
+ * chapter panel: "Intern, CAIR · BSc · AWS", N1 2026-12-14): an education and a certification by their title (a
+ * certification without its exam code), any other role by its title and the org's short name ("Software Developer
+ * Intern, CAIR").
  */
 export function experienceLine(items: Experience[]): string[] {
-  return [...items]
-    .sort((a, b) => String(a.data.start).localeCompare(String(b.data.start)))
-    .map(({ data: e }) => (e.kind === 'education' ? e.title : e.kind === 'certification' ? withoutCode(e.title) : `${e.title}, ${head(e.org)}`));
+  return items.map(({ data: e }) => (e.kind === 'education' ? e.title : e.kind === 'certification' ? withoutCode(e.title) : `${e.title}, ${head(e.org)}`));
 }
 
 /** A dated marker on an experience stop's timeline (Memorial University): "SEP 2021" over "BSc". */

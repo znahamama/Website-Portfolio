@@ -8,7 +8,7 @@ import { withBase } from '../../lib/url';
 
 const { site } = await getContent();
 const title = `${site.name} | ${site.headline}`;
-const description = site.intro;
+const description = site.description;
 const url = new URL(Astro.url.pathname, Astro.site).href;
 const image = new URL(withBase('og.png'), Astro.site).href;
 ---

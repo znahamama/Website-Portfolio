@@ -1,8 +1,5 @@
 @import "tailwindcss";
 
-/* legacy/ is the old site, kept only as source material. Don't scan it for classes. */
-@source not "../../legacy";
-
 /* ── Design tokens ──────────────────────────────────────────────────────────
    "St. John's harbour at dusk". The ONLY place colours, type, spacing and
    radii are defined. The colour hexes are mirrored in src/lib/palette.ts for

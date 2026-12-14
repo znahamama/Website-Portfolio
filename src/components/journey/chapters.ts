@@ -62,7 +62,11 @@ export function startChapters() {
     openedAt = scrollY;
     chapter.showModal();
     chapter.querySelector('.dialog-body')!.scrollTop = 0;
+    const scroller = article.querySelector<HTMLElement>('.chapter-scroll');
+    if (scroller) scroller.scrollTop = 0;
     for (const v of article.querySelectorAll<HTMLVideoElement>('[data-chapter-video]')) {
+      // (Its poster loads only now: the home page fetches nothing for a closed panel, N5.)
+      if (v.dataset.poster && !v.poster) v.poster = v.dataset.poster;
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) void v.play().catch(() => {});
     }
     setDialog();

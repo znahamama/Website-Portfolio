@@ -36,7 +36,8 @@ const experienceStops = t.entries.flatMap((te) => {
   const e = te.entry;
   if (e.kind === 'end' || e.content.kind !== 'experience') return [];
   const ids = e.content.ids;
-  const items = experience.filter((x) => ids.includes(x.id));
+  // (In the route's order: the teaser's line follows it.)
+  const items = ids.map((id) => experience.find((x) => x.id === id)!);
   return [{ te, line: experienceLine(items), marks: experienceMarks(items) }];
 });
 const memorial = experienceStops.find((x) => x.te.entry.id === 'memorial-university');
@@ -44,7 +45,7 @@ const memorial = experienceStops.find((x) => x.te.entry.id === 'memorial-univers
 
 <JourneyLayout
   title={`${site.name} | Software developer, St. John's`}
-  description={`${site.headline}. ${site.intro}`}
+  description={site.description}
 >
   <JourneyStage timeline={t} memorial={memorial?.marks} />
   <TopBar mode="home" />

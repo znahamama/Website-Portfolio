@@ -41,6 +41,9 @@ export function startSkyPanel() {
     const t = journey.sky.type ? typeBtns[journey.sky.type]!.textContent!.trim() : 'All types';
     const o = journey.sky.orbit ? orbitBtns[journey.sky.orbit]!.textContent!.trim() : 'All orbits';
     countEl.textContent = `${count.n.toLocaleString('en-US')} objects · ${t} · ${o}`;
+    // Before the first object (1957, before Sputnik) "0 objects" read as a data failure: the line holds its place,
+    // empty, until there is one (N9). Under a filter, 0 is an answer, so it shows.
+    countEl.style.visibility = count.n === 0 && !journey.sky.type && !journey.sky.orbit ? 'hidden' : '';
   };
   typeBtns.forEach((b, i) =>
     b.addEventListener('click', () => {
