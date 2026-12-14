@@ -457,6 +457,75 @@ export const TRANSMIT = {
   push: [2, 26] as const,
 };
 
+/**
+ * The loop (J4d step B): past the contact card, the day runs out and the journey closes on its own opening. Every vh here
+ * is from the loop's start (the contact dwell's end); the loop is `length` vh, and its end is the opening frame (vh 0)
+ * exactly, where the scroll wraps to the top (scroll.ts) with the velocity it has.
+ *  - The card fades out over `card` (from the loop's first vh: never before, so nobody skips it by accident).
+ *  - A time-lapse (landmarks/transmit.ts, sky-grade.ts): the sun swings from the morning's bearing round the south to the
+ *    December sunset's (`sunset`, deg) and sets behind Signal Hill where the orbit's view meets it (transmit.ts solves the
+ *    vh: `setAt`); the morning goes (`day`, vh from the set), the dawn's warm palette carries the dusk and goes in turn
+ *    (`dusk`), the clouds clear (`clouds`), the stars come in (`stars`), the city's windows and the tower's lamp come back
+ *    on with the night.
+ *  - The camera (transmit.ts `loopCamera`): one orbit round the tower, anticlockwise (seen from above), the view always
+ *    between the tower and the way it travels (so it only ever steps forward), spiralling out over the Narrows, the open
+ *    sea and the north side, then in over the harbour onto the opening's pose, at the opening's own speed and heading.
+ *  - TRANSMITTING goes (`tx`: the arcs fade, the HUD hands back), and in the last stretch the world un-builds to the
+ *    opening's state (`unbuild`: the intro's reveal run backwards, stone → scan → wire, retreating to the tower; the city,
+ *    the landmarks and the clouds go with the scan front; cabot-tower.ts), the terrain back on the lab's mesh, the fog to
+ *    the opening's; the dots, the place and RECEIVING are the opening's from `open`.
+ *  - `tail`: scroll room past the end (vh) so the wrap keeps the scroll's momentum. Reduced motion or a keyboard reader:
+ *    no wrap; the page holds at the end and offers "Back to the start".
+ */
+export const LOOP = {
+  length: 150,
+  tail: 100,
+  card: [0, 6] as const,
+  /** The December sunset's compass bearing over St. John's (deg). */
+  sunset: 236,
+  /** vh from the sun's set (transmit.ts solves it): the morning's weight 1 → 0, the dusk (the dawn's palette) 1 → 0. */
+  day: [-5, 17] as const,
+  dusk: [9, 35] as const,
+  clouds: [6, 32] as const,
+  stars: [23, 46] as const,
+  /** The sun's fall under the horizon after it sets (deg per vh). */
+  sink: 0.52,
+  /** The arcs fade and the HUD's TRANSMITTING hands back (loop vh). */
+  tx: [105, 118] as const,
+  /** The un-build (loop vh): stone → scan → wire, retreating to the tower; the lab's mesh from its start. */
+  unbuild: [115, 144] as const,
+  /** The dots and the HUD take the opening's state (loop vh). */
+  open: 136,
+  /**
+   * The orbit's waypoints round the tower (transmit.ts loopCamera, loop-orbit.ts): [compass bearing from the tower (deg,
+   * falling: anticlockwise seen from above), distance (m), height over the sea (m)]. From the contact view (WSW of the
+   * tower, 257 m) south over the Narrows' cliff, out over the open sea east of the tower (the sunset behind Signal Hill),
+   * north over Quidi Vidi's side, west over downtown's roofs (≥ 170 m), down the harbour and in along the opening's own
+   * line (`approach` m of it, straight, at its speed and heading) onto its first frame. Heights clear the Southside Hills
+   * (≤ 175 m) and the city's roofs.
+   */
+  orbit: [
+    [181, 255, 196],
+    [146, 720, 205],
+    [100, 1260, 190],
+    [50, 1500, 178],
+    [0, 1580, 178],
+    [-50, 1640, 178],
+    [-92, 1720, 150],
+    [-114, 1800, 85],
+  ] as const,
+  approach: 260,
+  /** The view leans off the tower towards the way it travels by at least what keeps its step forward: the angle from
+   * the travel never over this (deg). */
+  lean: 80,
+  /** The fog (loop vh, density): from the morning's clear air to the opening's. */
+  fog: [
+    [35, 0.00008],
+    [98, 0.00035],
+    [150, 0.001],
+  ] as const,
+};
+
 // ── The route ────────────────────────────────────────────────────────────────
 
 /**
@@ -2121,8 +2190,22 @@ export interface Timeline {
   shots: TimelineShot[];
   fog: [number, number][];
   banks: [number, number][];
-  /** Total scroll length in vh (the page scrolls through this; the story element is one screen taller). */
+  /** Total scroll length in vh (the page scrolls through this; the story element is one screen taller, plus the loop's
+   * tail). With the loop, its end: the opening frame again. */
   total: number;
+  /** The loop (J4d step B, LOOP): its span (absolute vh; `end` = total), the scroll room past it, and its cues (absolute
+   * vh: card, tx, unbuild, open, each [from, to] or one vh). null: the route ends at the last entry. */
+  loop: LoopSpan | null;
+}
+
+export interface LoopSpan {
+  start: number;
+  end: number;
+  tail: number;
+  card: readonly [number, number];
+  tx: readonly [number, number];
+  unbuild: readonly [number, number];
+  open: number;
 }
 
 /** Default hold for marks: the lab's beats are fully visible for ±16 vh (0.16 of 100 vh). */
@@ -2176,6 +2259,19 @@ export function timeline(route: Entry[] = ROUTE, end: End | null = END): Timelin
       entries.push({ entry: e, index: entries.length, start, dwellStart, end: u, marks, land, cues });
     }
   }
+  // The loop: after Cabot Tower's dwell (the contact stop, the route's last), ending on the opening's first key.
+  let loop: LoopSpan | null = null;
+  const last = entries.at(-1);
+  if (!end && last && last.entry.kind === 'stop' && last.entry.content.kind === 'contact' && entries[0]?.entry.kind === 'stop') {
+    const start = u;
+    const opening = entries[0].entry.dwell!.shots[0]!;
+    shots.push({ ...opening, at: LOOP.length, u: start + LOOP.length, anchor: entries[0].entry, clearance: DEFAULT_CLEARANCE });
+    for (const [at, d] of LOOP.fog) fog.push([start + at, d]);
+    u += LOOP.length;
+    last.end = u;
+    const abs = (r: readonly [number, number]) => [start + r[0], start + r[1]] as const;
+    loop = { start, end: u, tail: LOOP.tail, card: abs(LOOP.card), tx: abs(LOOP.tx), unbuild: abs(LOOP.unbuild), open: start + LOOP.open };
+  }
   if (end) {
     const marks: TimelineEntry['marks'] = {};
     cues = {};
@@ -2188,7 +2284,7 @@ export function timeline(route: Entry[] = ROUTE, end: End | null = END): Timelin
   for (let i = 1; i < shots.length; i++) {
     if (shots[i]!.u <= shots[i - 1]!.u) throw new Error(`route: camera shots out of order at ${shots[i]!.u} vh`);
   }
-  return { entries, shots, fog, banks, total: u };
+  return { entries, shots, fog, banks, total: u, loop };
 }
 
 /** Which timeline entry is active at journey position u (vh). */

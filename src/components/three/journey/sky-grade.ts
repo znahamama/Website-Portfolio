@@ -16,7 +16,18 @@ import type { Tokens } from '../signal/tokens';
  * `MORNING_BEARING` as the morning comes in, before it clears the horizon), the land neutral, lit warm on the faces
  * turned to the sun and cool on the others (effects.ts withLights: uDaySun, uDaySky).
  */
-export const GRADE = { dawn: 0, day: 0, sunEl: 3 };
+export const GRADE = {
+  dawn: 0,
+  day: 0,
+  sunEl: 3,
+  /** The sun's compass bearing (deg) when something other than the morning's weight sets it (the loop's time-lapse,
+   * transmit.ts); NaN: sunBearing(day). */
+  bearing: Number.NaN,
+  /** The loop (route.ts LOOP, set by transmit.ts): the night falling after the dusk (0..1: the dawn's palette, which
+   * carries the dusk, goes; night-sky.ts) and the sky clearing (0..1: the cloud deck goes). 0 outside the loop. */
+  night: 0,
+  clear: 0,
+};
 
 const D2R = Math.PI / 180;
 /** The sunrise's compass bearing (deg): the dawn's light and the morning sun. */
@@ -107,8 +118,8 @@ function scan(b: Bound) {
 export function applyGrade(time = 0) {
   const b = bound;
   if (!b) return;
-  const { dawn, day, sunEl } = GRADE;
-  const key = `${dawn.toFixed(5)}|${day.toFixed(5)}|${sunEl.toFixed(4)}`;
+  const { dawn, day, sunEl, bearing } = GRADE;
+  const key = `${dawn.toFixed(5)}|${day.toFixed(5)}|${sunEl.toFixed(4)}|${bearing.toFixed(3)}`;
   const rescan = day > 0 && (b.scanAt < 0 || time - b.scanAt > 0.5);
   if (key === b.last && !rescan) return;
   const sh = b.shared;
@@ -125,7 +136,7 @@ export function applyGrade(time = 0) {
   sh.uFog.value.copy(t.fog).lerp(DAWN.fog, dawn * 0.6).lerp(DAY.fog, day);
   sh.uInk.value.copy(t.ink).lerp(DAY.ink, day);
   sh.uWire.value.copy(t.wire).lerp(DAY.wire, day * 0.45);
-  sh.uLightDir.value.copy(b.light0).lerp(sunDir(sunEl, sun, sunBearing(day)), dawn).normalize();
+  sh.uLightDir.value.copy(b.light0).lerp(sunDir(sunEl, sun, Number.isNaN(bearing) ? sunBearing(day) : bearing), dawn).normalize();
   if (b.lights) {
     b.lights.uDaySun.value.copy(DAY.sun).multiplyScalar(day);
     b.lights.uDaySky.value.copy(DAY.sky).multiplyScalar(day);

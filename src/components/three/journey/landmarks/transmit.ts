@@ -11,16 +11,22 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   OneMinusSrcColorFactor,
+  BufferAttribute,
+  BufferGeometry,
+  PerspectiveCamera,
   PlaneGeometry,
+  Points,
   ShaderMaterial,
   Vector2,
   Vector3,
   Vector4,
 } from 'three';
-import { TRANSMIT } from '../../../../journey/route';
+import { LOOP, TRANSMIT } from '../../../../journey/route';
+import { journey } from '../../../journey/state';
 import { buildTower, TOWER_ROTATION_Y } from '../../signal/tower';
 import { late, unlate } from '../late-pass';
-import { applyGrade, bindGrade, GRADE, sunBearing, sunDir } from '../sky-grade';
+import { applyGrade, bindGrade, GRADE, MORNING_BEARING, sunBearing, sunDir } from '../sky-grade';
+import { createLoopOrbit, type OrbitPose } from './loop-orbit';
 import type { Landmark, LandmarkContext } from './types';
 
 /**
@@ -36,10 +42,17 @@ import type { Landmark, LandmarkContext } from './types';
  *    colour and rhythm): pulses leave the mast top, (( · )), and the arcs roll out over the sea from the foot of the
  *    hill, through the Narrows' mouth and behind the tower (a wider sector than the opening's, so both shots have
  *    them), brighter by the morning's weight. Reduced motion: a still frame of them.
+ * And the loop (J4d step B, route.ts LOOP): the camera's orbit round the tower to the opening frame (loop-orbit.ts, the
+ * rig below); the time-lapse over it: the sun swings round the south to the December sunset's bearing and sets where the
+ * orbit looks at it (behind Signal Hill, seen from the sea), the morning goes, the dawn's palette carries the dusk and
+ * goes (night-sky.ts, GRADE.night), the clouds clear (GRADE.clear), the stars come in; TRANSMITTING fades; the stars go
+ * again with the un-build, so the opening frame has none. Reduced motion: the same, by scroll; the stars still.
  */
 const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b);
 /** The dawn light's elevation (sky-grade.ts DAWN, as approved): the morning's light starts there. */
 const DAWN_EL = 3;
+/** The morning sun's bearing (sky-grade.ts MORNING_BEARING): the loop's time-lapse starts from it. */
+const TRANSMIT_MORNING = MORNING_BEARING;
 /** The Morse S: three onsets `DOT` s apart, the cycle `CYCLE` s (the opening's arcs). */
 const DOT = 0.64;
 const CYCLE = 2.56;
@@ -319,6 +332,34 @@ const GLITTER_FS = /* glsl */ `
     gl_FragColor = vec4(min(c, vec3(0.9)), 1.0);
   }`;
 
+// The stars (the loop's night): points on a sphere round the camera, depth-tested on the late layer so the hills hide
+// them; fading into the haze towards the horizon; a slow twinkle (none under reduced motion). Never past 0.85 (a warm
+// white past 1 tone-maps pink).
+const STAR_VS = /* glsl */ `
+  attribute float aSize;
+  attribute float aSeed;
+  uniform float uPx, uT, uI;
+  varying float vA;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mv;
+    vec3 d = normalize(position);
+    float tw = 0.75 + 0.25 * sin(uT * (0.7 + 1.9 * aSeed) + aSeed * 40.0);
+    vA = uI * smoothstep(0.03, 0.22, d.y) * (0.3 + 0.7 * aSeed * aSeed) * tw;
+    gl_PointSize = aSize * uPx;
+  }`;
+const STAR_FS = /* glsl */ `
+  varying float vA;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5;
+    float r = length(c) * 2.0;
+    float a = vA * (1.0 - smoothstep(0.2, 1.0, r));
+    if (a <= 0.002) discard;
+    gl_FragColor = vec4(vec3(0.86, 0.88, 0.92) * a, 1.0);
+  }`;
+const STARS = 2600;
+const STAR_R = 14000;
+
 export function createTransmit(ctx: LandmarkContext): Landmark {
   const { shared, anchor, timeline } = ctx;
   const te = timeline.entries.find((x) => x.entry.id === 'contact')!;
@@ -471,7 +512,88 @@ export function createTransmit(ctx: LandmarkContext): Landmark {
   mastArcs.frustumCulled = false;
   root.add(mastArcs);
 
-  const st = { emission: -1 };
+  // ── The loop's stars ──
+  const starGeo = new BufferGeometry();
+  {
+    const pos = new Float32Array(STARS * 3);
+    const size = new Float32Array(STARS);
+    const seed = new Float32Array(STARS);
+    // (A fixed sky: the same stars every visit.)
+    let h = 1234567;
+    const rnd = () => ((h = (Math.imul(h, 1103515245) + 12345) >>> 0) / 4294967296);
+    for (let i = 0; i < STARS; i++) {
+      const y = rnd() ** 0.8;
+      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(1 - y * y);
+      pos.set([Math.cos(a) * r * STAR_R, y * STAR_R, Math.sin(a) * r * STAR_R], i * 3);
+      const k = rnd();
+      size[i] = 1.6 + 2.2 * k * k * k;
+      seed[i] = rnd();
+    }
+    starGeo.setAttribute('position', new BufferAttribute(pos, 3));
+    starGeo.setAttribute('aSize', new BufferAttribute(size, 1));
+    starGeo.setAttribute('aSeed', new BufferAttribute(seed, 1));
+  }
+  const starMat = new ShaderMaterial({
+    uniforms: { uPx: { value: 1 }, uT: { value: 0 }, uI: { value: 0 } },
+    vertexShader: STAR_VS,
+    fragmentShader: STAR_FS,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    toneMapped: false,
+  });
+  const stars = late(new Points(starGeo, starMat));
+  stars.frustumCulled = false;
+  stars.renderOrder = -4;
+  root.add(stars);
+
+  // ── The loop's orbit (loop-orbit.ts), solved per framing from the route's own poses: the contact view where the loop
+  // begins, the opening frame where it ends (and the opening's first move, so the camera carries on through the wrap). ──
+  const lp = timeline.loop;
+  const towerTop = new Vector3(anchor.x, anchor.y + 15, anchor.z);
+  const orbits = new Map<string, { at: (t: number, out: OrbitPose) => OrbitPose; setAt: number }>();
+  const pose: OrbitPose = { pos: new Vector3(), target: new Vector3(), fov: 30 };
+  const orbitFor = (portrait: boolean) => {
+    if (!lp) return null;
+    const a = ctx.shotAt(lp.start, portrait);
+    const a0 = ctx.shotAt(lp.start - 0.5, portrait);
+    const b = ctx.shotAt(0, portrait);
+    const b1 = ctx.shotAt(0.5, portrait);
+    const key = [portrait, ...a.pos.toArray(), ...a.target.toArray(), a.fov, ...b.pos.toArray(), ...b.target.toArray(), b.fov].map((x) => (typeof x === 'number' ? x.toFixed(3) : x)).join();
+    let o = orbits.get(key);
+    if (!o) {
+      const orbit = createLoopOrbit(
+        { waypoints: LOOP.orbit, approach: LOOP.approach, lean: LOOP.lean, length: LOOP.length },
+        a,
+        b,
+        a.pos.clone().sub(a0.pos).multiplyScalar(2),
+        b1.pos.clone().sub(b.pos).multiplyScalar(2),
+        towerTop,
+      );
+      // Where the view comes round to the sunset's bearing (loop vh): the sun sets there, behind Signal Hill.
+      let setAt = LOOP.length / 2;
+      let best = Infinity;
+      const p = { pos: new Vector3(), target: new Vector3(), fov: 30 };
+      for (let i = 0; i <= 400; i++) {
+        const t = 0.25 + (0.5 * i) / 400;
+        orbit.at(t, p);
+        const hd = MathUtils.radToDeg(Math.atan2(p.target.x - p.pos.x, -(p.target.z - p.pos.z)));
+        const off = Math.abs(((hd - LOOP.sunset + 540) % 360) - 180);
+        if (off < best) {
+          best = off;
+          setAt = t * LOOP.length;
+        }
+      }
+      orbits.clear();
+      o = { at: orbit.at, setAt };
+      orbits.set(key, o);
+    }
+    return o;
+  };
+  const portraitOf = (c: unknown) => ((c as PerspectiveCamera).aspect ?? 1.6) < 0.9;
+
+  const st = { emission: -1, setAt: -1 };
   const dir = new Vector3();
   const sunKeys = TRANSMIT.sun;
   const sunAt = (u: number) => {
@@ -488,23 +610,62 @@ export function createTransmit(ctx: LandmarkContext): Landmark {
   return {
     root,
     picks: [],
+    camera(f, cam) {
+      // The loop: the orbit round the tower onto the opening frame (exactly it at the loop's end).
+      if (!lp || f.u <= lp.start) return;
+      const o = orbitFor(portraitOf(f.camera));
+      if (!o) return;
+      o.at((f.u - lp.start) / (lp.end - lp.start), pose);
+      cam.pos.copy(pose.pos);
+      cam.target.copy(pose.target);
+      cam.fov = pose.fov;
+    },
     update(f) {
       const u = f.u;
       // The morning, and the sun's elevation (the light never under the dawn's).
-      const day = smooth(at(TRANSMIT.day[0]), at(TRANSMIT.day[1]), u);
-      const el = sunAt(u);
+      let day = smooth(at(TRANSMIT.day[0]), at(TRANSMIT.day[1]), u);
+      let el = sunAt(u);
+      // The loop's time-lapse (route.ts LOOP): the sun round the south to the sunset's bearing, setting where the orbit
+      // looks at it; the morning, then the dusk (night-sky.ts) going; the clouds clearing; the stars.
+      const x = lp ? u - lp.start : -1;
+      let bearing = Number.NaN;
+      let starsI = 0;
+      let night = 0;
+      let clear = 0;
+      const S = lp ? (orbitFor(portraitOf(f.camera))?.setAt ?? LOOP.length / 2) : 0;
+      // (The page's daylight, journey.css .daylight, ends where the dusk is down to the weight it came in at: the
+      // morning's smoothstep at a third of its way, 0.26.)
+      if (lp && f.live !== false && S !== st.setAt) {
+        st.setAt = S;
+        journey.emit('loop-dusk', lp.start + S + LOOP.day[0] + (LOOP.day[1] - LOOP.day[0]) * (2 / 3));
+      }
+      if (lp && x > 0) {
+        const k = Math.min(1, x / S);
+        bearing = TRANSMIT_MORNING + (LOOP.sunset - TRANSMIT_MORNING) * (k * k * (3 - 2 * k));
+        // (Up to ~9° by the middle of the day, down to the horizon at S, then under it.)
+        el = x <= S ? el * (1 - k) + 9 * Math.sin(Math.PI * k) ** 1.3 : Math.max(-14, -(x - S) * LOOP.sink);
+        day *= 1 - smooth(S + LOOP.day[0], S + LOOP.day[1], x);
+        night = smooth(S + LOOP.dusk[0], S + LOOP.dusk[1], x);
+        clear = smooth(S + LOOP.clouds[0], S + LOOP.clouds[1], x);
+        const ub = lp.unbuild;
+        starsI = smooth(S + LOOP.stars[0], S + LOOP.stars[1], x) * (1 - smooth(ub[0], ub[0] + (ub[1] - ub[0]) * 0.6, u));
+      }
+      GRADE.bearing = bearing;
+      GRADE.night = night;
+      GRADE.clear = clear;
       GRADE.day = day;
       GRADE.sunEl = day > 0 ? Math.max(DAWN_EL, el) : DAWN_EL;
       applyGrade(f.time);
 
-      const here = u >= at(TRANSMIT.day[0]) - 2;
+      // (Nothing of it is left by the loop's un-build's end: hidden, as in the opening frame.)
+      const here = u >= at(TRANSMIT.day[0]) - 2 && !(lp && u >= lp.unbuild[1]);
       root.visible = here;
       if (!here) {
         st.emission = -1;
         return;
       }
       // The sun: on its bearing, `el` up, far off along it from the camera; dim and red at the horizon.
-      sunDir(el, dir, sunBearing(day));
+      sunDir(el, dir, Number.isNaN(bearing) ? sunBearing(day) : bearing);
       sun.position.copy(f.camera.position).addScaledVector(dir, SUN_DIST);
       sun.quaternion.copy(f.camera.quaternion);
       const sunI = day * smooth(-0.6, 0.5, el);
@@ -526,8 +687,15 @@ export function createTransmit(ctx: LandmarkContext): Landmark {
       seaFillMat.uniforms.uCamWorld!.value.copy(f.camera.matrixWorld);
       seaSheet.visible = seaFill.visible = day > 0;
 
-      // TRANSMITTING: from the arrival on.
-      const on = smooth(te.dwellStart - 6, te.dwellStart, u);
+      // The stars, round the camera.
+      stars.position.copy(f.camera.position);
+      starMat.uniforms.uI!.value = starsI * 0.9;
+      starMat.uniforms.uT!.value = f.reduced ? 0 : f.time;
+      starMat.uniforms.uPx!.value = f.pixelRatio;
+      stars.visible = starsI > 0;
+
+      // TRANSMITTING: from the arrival on (in the loop, handed back to the opening's RECEIVING: LOOP.tx).
+      const on = smooth(te.dwellStart - 6, te.dwellStart, u) * (lp ? 1 - smooth(lp.tx[0], lp.tx[1], u) : 1);
       if (on === 0) st.emission = -1;
       else if (st.emission < 0) st.emission = f.time;
       const phase = f.reduced ? 1.7 : (f.time - st.emission) % CYCLE;
@@ -542,7 +710,12 @@ export function createTransmit(ctx: LandmarkContext): Landmark {
       mastArcs.visible = on > 0;
     },
     dispose() {
-      for (const o of [sun, glitter, seaSheet, seaFill, seaArcs, mastArcs]) unlate(o);
+      for (const o of [sun, glitter, seaSheet, seaFill, seaArcs, mastArcs, stars]) unlate(o);
+      starGeo.dispose();
+      starMat.dispose();
+      GRADE.bearing = Number.NaN;
+      GRADE.night = 0;
+      GRADE.clear = 0;
       sunGeo.dispose();
       sunMat.dispose();
       glitterGeo.dispose();

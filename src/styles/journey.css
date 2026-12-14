@@ -80,6 +80,16 @@ a { color: inherit; }
 /* First screen: the scroll cue fades on the first scroll. */
 .cue { margin-top: 2.5rem; transition: opacity 600ms var(--signal-ease); }
 .scrolled .cue { opacity: 0; }
+/* The loop's end (route.ts LOOP): RECEIVING's copy, laid out as the first beat. Where the page holds there instead of
+   wrapping (reduced motion, a keyboard reader), "Back to the start" stands on the cue's line (out of the flow, so the
+   copy's layout is the first beat's). */
+.beat--again .beat-inner { position: relative; }
+.beat--again .again-start { display: none; position: absolute; left: 0; bottom: -0.65rem; }
+.loop-hold .beat--again .again-start { display: inline-flex; }
+/* The loop wraps the scroll from the end back to the top: no scrollbar to leap (full motion only; the TRANSMISSION
+   readout is the progress). */
+html.js-motion { scrollbar-width: none; }
+html.js-motion::-webkit-scrollbar { display: none; }
 
 /* Quiet mono actions: [ Follow the signal ↓ ]  [ Résumé ↗ ]  [ Email ] */
 .actions { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-top: 2rem; }

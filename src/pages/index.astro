@@ -51,14 +51,14 @@ const memorial = experienceStops.find((x) => x.te.entry.id === 'memorial-univers
   <HudPlace timeline={t} />
   <ProgressDots timeline={t} />
 
-  <main class="story" id="content" style={`height: calc(${t.total + 100} * 1vh)`}>
-    <IntroBeats entry={tower} coord={coord} />
+  <main class="story" id="content" style={`height: calc(${t.total + (t.loop?.tail ?? 0) + 100} * 1vh)`}>
+    <IntroBeats entry={tower} coord={coord} again={t.loop?.end} />
     {projectStops.map(({ te, project }) => <Teaser entry={te} project={project} />)}
     {experienceStops.map(({ te, line }) => <Teaser entry={te} line={line} />)}
   </main>
 
   <StationCards entries={t.entries} />
-  <ContactCard entry={contact} />
+  <ContactCard entry={contact} timeline={t} />
   <SkyPanel />
   <ChapterPanel entries={t.entries} />
   <RouteMap timeline={t} />

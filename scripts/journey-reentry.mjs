@@ -20,6 +20,15 @@
 //   the end and back the same way (C). Hard checks: at B and C the world's shared sky (uHaze, uFog, uLightDir: the dawn
 //   puts them back exactly) and the city layers' window bytes match A's, the filter panel and the year are back, and the
 //   frame matches A's (mean difference ≤ 6; the years' streaks and the globe's turn are scroll-driven, so it holds).
+// loop (J4d step B, route.ts LOOP; stop id `loop`): (A) a glide through the loop, parked just before its end; (B) a real
+//   wheel through the wrap (Lenis carrying its velocity), every frame logged (the scroll's u, the laps, the camera), then
+//   parked just after the start, as far past it as A was before the end. Hard checks: the wrap happened once, the
+//   scroll's speed and the camera's step per frame carry on through it (no stop, no jump: the step at the wrap within
+//   2.5× its neighbours'), the loop's end pose is the opening's exactly, the world's scroll-driven state (journey.__worldState:
+//   sky, fog, light, terrain fronts and mesh, city layers drawn) is the same at A and B, A and B differ no
+//   more than an ordinary 2 px scroll there does (the baseline; TRANSMISSION's readout masked: it counts on), and no NaN
+//   pixel. (E, phone sizes) a touch fling through the wrap carries on through it. (C) a fresh load at B's point: the loop leaves the world as a
+//   first visit finds it (mean ≤ 1.5). (D) at the top, wheels up: no wrap (laps and u unchanged).
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
@@ -38,7 +47,7 @@ const STOPS = {
   'george-street': { d: 64, wait: 15000 },
   'memorial-university': { d: 250, wait: 16000 },
 };
-const list = only ? only.split(',') : [...Object.keys(STOPS), 'night-sky'];
+const list = only ? only.split(',') : [...Object.keys(STOPS), 'night-sky', 'loop'];
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] });
 let failed = false;
 
@@ -75,9 +84,9 @@ const glide = (page, a, b, step = 6) =>
     [a, b, step],
   );
 /** Mean pixel difference, share of strongly different pixels, and the near-black share of each frame's lower 2/3. */
-const compare = (page, x, y) =>
+const compare = (page, x, y, mask = []) =>
   page.evaluate(
-    async ([x, y]) => {
+    async ([x, y, mask]) => {
       const img = async (b64) => createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
       const [a, b] = [await img(x), await img(y)];
       const c = new OffscreenCanvas(a.width, a.height).getContext('2d');
@@ -86,6 +95,13 @@ const compare = (page, x, y) =>
       const da = c.getImageData(0, 0, a.width, a.height).data;
       c.drawImage(b, 0, 0);
       const db = c.getImageData(0, 0, a.width, a.height).data;
+      // (Masked rectangles, device px: left out of both.)
+      for (const [x0, y0, x1, y1] of mask)
+        for (let yy = Math.max(0, y0); yy < Math.min(a.height, y1); yy++)
+          for (let xx = Math.max(0, x0); xx < Math.min(a.width, x1); xx++) {
+            const i = (yy * a.width + xx) * 4;
+            da[i] = db[i] = da[i + 1] = db[i + 1] = da[i + 2] = db[i + 2] = 0;
+          }
       let s = 0;
       let big = 0;
       let darkA = 0;
@@ -104,7 +120,7 @@ const compare = (page, x, y) =>
       const n = da.length / 4;
       return { mean: +(s / n).toFixed(2), bigPct: +((100 * big) / n).toFixed(2), darkA: +((100 * darkA) / low).toFixed(1), darkB: +((100 * darkB) / low).toFixed(1) };
     },
-    [x.toString('base64'), y.toString('base64')],
+    [x.toString('base64'), y.toString('base64'), mask],
   );
 /** NaN anywhere it can come from per-frame state: the camera, and every small or instanced attribute of a visible mesh. */
 const sane = (page) =>
@@ -279,7 +295,7 @@ async function sky() {
       cur = p;
       await page.waitForFunction((p) => Math.abs(window.journey.__u - p) < 0.25, p, { timeout: 10000, polling: 'raf' });
       await page.waitForTimeout(150);
-      const nan = await page.evaluate(() => window.journey.nanCheck().nan);
+      const nan = await page.evaluate(async () => (await window.journey.nanCheck()).nan);
       const b2 = await sane(page);
       if (nan || b2.length) bad.push({ at: +(p - N.start).toFixed(1), nan, bad: b2 });
     }
@@ -304,9 +320,222 @@ async function sky() {
   await page.close();
 }
 
+// ── The loop: through the wrap from the route's end to its start, and never back over it from the top. ──
+async function loop() {
+  const page = await open();
+  await boot(page, '');
+  const { T, L } = await page.evaluate(() => ({ T: window.journey.timeline.total, L: window.journey.timeline.loop }));
+  // A and B: one CSS pixel of scroll before the end and after the start (the text's step across the wrap is 2 px).
+  const px = await page.evaluate(() => {
+    const t = window.journey.timeline;
+    const max = document.documentElement.scrollHeight - innerHeight;
+    return { end: (t.total / (t.total + t.loop.tail)) * max, vh: max / (t.total + t.loop.tail) };
+  });
+  // (Then two frames, for the scroll event to reach journey.u.)
+  const scrollPx = (y) =>
+    page.evaluate(async (y) => {
+      window.scrollTo({ top: y, behavior: 'instant' });
+      for (let k = 0; k < 2; k++) await new Promise((r) => requestAnimationFrame(r));
+    }, y);
+  // The TRANSMISSION readout (top bar on desktop, the HUD's line on phones), device px.
+  const mask = await page.evaluate(() =>
+    [...document.querySelectorAll('.transmission--bar, .transmission--hud')]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0)
+      .map((r) => [r.left - 4, r.top - 4, r.right + 4, r.bottom + 4].map((v) => Math.round(v * devicePixelRatio))),
+  );
+  const settle = async (p, ms) => {
+    await page.waitForFunction((p) => Math.abs(window.journey.__u - p) < 0.05, p, { timeout: 15000, polling: 'raf' }).catch(async (e) => {
+      console.log('loop settle', p, await page.evaluate(() => ({ u: window.journey.u, su: window.journey.__u, laps: window.journey.laps, y: scrollY })));
+      throw e;
+    });
+    await page.waitForTimeout(ms);
+  };
+  // (The pointer where the wheel will turn, for all three: it lights the wire under it and sways the camera.)
+  await page.mouse.move(W / 2, H / 2);
+  // A: through the loop at a wheel's pace, parked just before the wrap.
+  await page.evaluate((u) => window.journey.scrollTo(u, true), L.start - 20);
+  await page.waitForTimeout(2500);
+  await glide(page, L.start - 20, T - 2, 2);
+  await scrollPx(Math.floor(px.end) - 1);
+  await settle(await page.evaluate(() => window.journey.u), 4000);
+  const nanA = await page.evaluate(async () => (await window.journey.nanCheck()).nan);
+  const stateA = await page.evaluate(() => window.journey.__worldState());
+  const A = await page.screenshot({ path: `${out}/loop-A-end-${suffix}.png` });
+  // B: a real wheel through the wrap from 8 vh before it, logged frame by frame.
+  await page.evaluate((u) => window.journey.scrollTo(u, true), T - 8);
+  await settle(T - 8, 1500);
+  await page.evaluate(() => {
+    const j = window.journey;
+    j.__log = [];
+    const tick = () => {
+      const c = j.__camera;
+      j.__log.push({ u: j.u, su: j.__u, laps: j.laps, cam: c ? [c.x, c.y, c.z] : null });
+      if (j.__log.length < 150) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.mouse.move(W / 2, H / 2);
+  for (let k = 0; k < 10; k++) {
+    await page.mouse.wheel(0, 50);
+    await page.waitForTimeout(30);
+  }
+  await page.waitForFunction(() => window.journey.__log.length >= 150, null, { timeout: 15000 });
+  const log = await page.evaluate(() => window.journey.__log);
+  const wraps = log.filter((x, i) => i && x.laps !== log[i - 1].laps).length;
+  // The scroll's step per frame (vh, across the wrap: + T a lap) and the camera's (m).
+  const steps = log.slice(1).map((x, i) => ({ du: x.u + x.laps * T - (log[i].u + log[i].laps * T), dc: x.cam && log[i].cam ? Math.hypot(...x.cam.map((v, k) => v - log[i].cam[k])) : 0, laps: x.laps }));
+  const w = steps.findIndex((x, i) => i && x.laps !== steps[i - 1].laps);
+  const near = (k) => steps.slice(Math.max(0, w - k), w + k + 1);
+  const around = w > 0 ? near(3) : [];
+  const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
+  const camMed = med(around.map((x) => x.dc));
+  const camMax = Math.max(0, ...around.map((x) => x.dc));
+  const duBefore = w > 0 ? steps[w - 1].du : 0;
+  const duAfter = w > 0 ? steps[w + 1]?.du ?? 0 : 0;
+  const carry = wraps === 1 && duBefore > 0 && duAfter > 0 && camMax <= 2.5 * Math.max(camMed, 0.05);
+  // Parked just after the start, as far past it as A was before the end.
+  await page.waitForTimeout(1500);
+  await scrollPx(1);
+  await settle(await page.evaluate(() => window.journey.u), 4000);
+  const nanB = await page.evaluate(async () => (await window.journey.nanCheck()).nan);
+  const stateB = await page.evaluate(() => window.journey.__worldState());
+  const B = await page.screenshot({ path: `${out}/loop-B-start-${suffix}.png` });
+  // The baseline: an ordinary 2 px scroll at the same place (1 → 3 px): the wrap must change the frame no more than that.
+  await scrollPx(3);
+  await settle(await page.evaluate(() => window.journey.u), 4000);
+  const B3 = await page.screenshot({ path: `${out}/loop-B3-start-${suffix}.png` });
+  const base = await compare(page, B, B3, mask);
+  const AB = await compare(page, A, B, mask);
+  // The poses: the loop's end is the opening frame exactly (both framings).
+  const pose = await page.evaluate(() => {
+    const t = window.journey.timeline;
+    const a = window.journey.__poseAt(t.total);
+    const b = window.journey.__poseAt(0);
+    return Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  });
+  // (The landmarks with geometry in view are reported, not compared: a landmark loaded since a fresh visit keeps empty
+  // parts, such as a tag layer at zero opacity, that draw nothing; the pixel comparison is the judge of those.)
+  const { landmarks: lmA, ...restA } = stateA;
+  const { landmarks: lmB, ...restB } = stateB;
+  const sameState = JSON.stringify(restA) === JSON.stringify(restB);
+  // D: at the top, wheels up: no wrap.
+  const top0 = await page.evaluate(() => ({ laps: window.journey.laps }));
+  await page.evaluate(() => window.journey.scrollTo(0, true));
+  await page.waitForTimeout(500);
+  for (let k = 0; k < 6; k++) {
+    await page.mouse.wheel(0, -120);
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(1200);
+  const top1 = await page.evaluate(() => ({ laps: window.journey.laps, u: window.journey.u }));
+  const upOk = top1.laps === top0.laps && top1.u < 0.5;
+  // C: a first visit at B's point.
+  await boot(page, '');
+  await page.mouse.move(W / 2, H / 2);
+  await scrollPx(1);
+  await page.waitForTimeout(4000);
+  const C = await page.screenshot({ path: `${out}/loop-C-fresh-${suffix}.png` });
+  const BC = await compare(page, B, C, mask);
+  const frameOk = AB.mean <= Math.max(1.5, 1.25 * base.mean) && AB.bigPct <= Math.max(0.5, 1.25 * base.bigPct);
+  // E (phones): a thumb's fling through the wrap.
+  const touch = W < H ? await touchFling() : null;
+  const ok = (!touch || touch.ok) && carry && upOk && !nanA && !nanB && pose < 1e-3 && sameState && frameOk && BC.mean <= 1.5;
+  if (!ok) failed = true;
+  console.log(
+    'loop',
+    suffix,
+    ok ? 'ok' : 'FAIL',
+    JSON.stringify({
+      wraps,
+      carry,
+      scroll: { before: +duBefore.toFixed(3), after: +duAfter.toFixed(3) },
+      camera: { median: +camMed.toFixed(3), max: +camMax.toFixed(3), around: around.map((x) => +x.dc.toFixed(2)) },
+      pose: +pose.toExponential(2),
+      sameState,
+      landmarks: [lmA, lmB],
+      ...(sameState ? {} : { stateA, stateB }),
+      AB,
+      base,
+      BC,
+      nan: [nanA, nanB],
+      up: { ...top1, ok: upOk },
+      ...(touch ? { touch } : {}),
+    }),
+  );
+  await page.close();
+}
+
+/**
+ * The loop on a phone (scroll.ts: syncTouch from just before the loop): on a touch page, a quick swipe let go before
+ * the wrap; the fling's coast must carry through it and on, not stop dead at the jump.
+ */
+async function touchFling() {
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: +dpr, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => console.log('pageerror', e.message));
+  await boot(page, '');
+  const T = await page.evaluate(() => window.journey.timeline.total);
+  // A quick swipe (30 px a frame for 6 frames, one move a frame as a thumb gives; touch events dispatched in the page:
+  // CDP's arrive in bursts, which leave no speed at the release) let go ~9 vh before the wrap: only the fling's coast
+  // can carry it through.
+  const from = T - 30;
+  await page.evaluate((u) => window.journey.scrollTo(u, true), from);
+  await page.waitForFunction((p) => Math.abs(window.journey.__u - p) < 0.05, from, { timeout: 15000, polling: 'raf' });
+  await page.waitForTimeout(1000);
+  await page.evaluate(async (H) => {
+    const j = window.journey;
+    j.__log = [];
+    const tick = () => {
+      j.__log.push({ u: j.u, laps: j.laps });
+      if (j.__log.length < 240) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const el = document.elementFromPoint(innerWidth / 2, H * 0.7) ?? document.body;
+    const fire = (type, y) => {
+      const t = new Touch({ identifier: 1, target: el, clientX: innerWidth / 2, clientY: y });
+      const live = type === 'touchend' ? [] : [t];
+      el.dispatchEvent(new TouchEvent(type, { touches: live, targetTouches: live, changedTouches: [t], bubbles: true, cancelable: true, composed: true }));
+    };
+    let y = H * 0.7;
+    fire('touchstart', y);
+    for (let k = 0; k < 6; k++) {
+      await frame();
+      y -= 30;
+      fire('touchmove', y);
+    }
+    await frame();
+    j.__released = j.__log.length;
+    fire('touchend', y);
+  }, H);
+  await page.waitForFunction(() => window.journey.__log.length >= 240, null, { timeout: 15000 });
+  const { log, released } = await page.evaluate(() => ({ log: window.journey.__log, released: window.journey.__released }));
+  await ctx.close();
+  const abs = log.map((r) => r.u + r.laps * T);
+  const w = log.findIndex((r, i) => i && r.laps !== log[i - 1].laps);
+  const wraps = log.filter((r, i) => i && r.laps !== log[i - 1].laps).length;
+  const steps = abs.map((v, i) => (i ? v - abs[i - 1] : 0));
+  if (process.env.VERBOSE) console.log('touch steps', steps.slice(Math.max(1, released - 2), (w > 0 ? w : released) + 24).map((v) => +v.toFixed(2)).join(' '));
+  if (w < 1) return { ok: false, wraps, releasedAt: +(abs[released] - T).toFixed(2), reached: +(abs[abs.length - 1] - T).toFixed(2) };
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const before = sum(steps.slice(w - 6, w));
+  const after = sum(steps.slice(w + 1, w + 7));
+  // Coasting at the wrap (released before it), never backwards, and slowing no faster through it than the coast does
+  // anyway (the 6 frames after it carry at least half of the 6 before).
+  const coasting = released > 0 && w > released;
+  const back = Math.min(...steps.slice(released, w + 30));
+  const ok = wraps === 1 && coasting && back >= -1e-6 && after >= before / 2;
+  return { ok, wraps, coasting, releasedAt: +(abs[released] - T).toFixed(2), before: +before.toFixed(2), after: +after.toFixed(2), carried: +(abs[abs.length - 1] - T).toFixed(2) };
+}
+
 for (const id of list) {
   if (id === 'night-sky') {
     if (phase === 'all' || phase === 'sky') await sky();
+    continue;
+  }
+  if (id === 'loop') {
+    if (phase === 'all' || phase === 'loop') await loop();
     continue;
   }
   if (phase === 'all' || phase === 'reentry') await reentry(id);

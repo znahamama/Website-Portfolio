@@ -15,6 +15,10 @@ import { journey } from './state';
  */
 export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void) {
   const total = journey.timeline.total;
+  // The loop (route.ts LOOP): the page scrolls `tail` vh past the route's end, so a wheel's momentum carries through the
+  // wrap back to the top.
+  const lp = journey.timeline.loop;
+  const span = total + (lp?.tail ?? 0);
   const marks = Array.from(document.querySelectorAll<HTMLElement>('[data-at]'), (el) => ({
     at: Number(el.dataset.at),
     hold: Number(el.dataset.hold ?? 16),
@@ -30,6 +34,8 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
   }));
   const dotsNum = document.querySelector<HTMLElement>('[data-dots-num]');
   const setDots = (u: number) => {
+    // (From the loop's `open` on, the opening's: none passed, none current.)
+    if (lp && u >= lp.open) u = 0;
     let num = '';
     for (const d of dots) {
       const passed = u >= d.end;
@@ -53,14 +59,67 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
   const HUD_GAP = 20;
   const HUD_RAMP = 72;
   let current: TimelineEntry | undefined;
+  let opened = false;
+  // A keyboard reader (arrows, page keys, space, Home/End scroll the page natively): the loop holds at its end instead
+  // of wrapping, and offers "Back to the start". A wheel, a touch or a pointer press hands it back.
+  let keyboard = false;
+  const KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' ', 'Spacebar']);
+  window.addEventListener('keydown', (e) => {
+    if (KEYS.has(e.key) && !(e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) keyboard = true;
+  });
+  for (const ev of ['wheel', 'touchstart', 'pointerdown'] as const) window.addEventListener(ev, () => (keyboard = false), { passive: true });
+
+  /**
+   * The wrap: the scroll moves up by the route's length (the end's opening frame → the start's, the same picture), and
+   * Lenis's own state with it (its eased position, its target and a running ease), so it carries on at the speed it had.
+   */
+  const wrap = () => {
+    const d = (total / span) * max();
+    const l = lenis as unknown as {
+      animatedScroll: number;
+      targetScroll: number;
+      animate: { isRunning: boolean; value: number; from: number; to: number };
+    } | null;
+    if (l) {
+      l.animatedScroll -= d;
+      l.targetScroll = Math.max(0, l.targetScroll - d);
+      if (l.animate.isRunning) {
+        l.animate.value -= d;
+        l.animate.from -= d;
+        l.animate.to = Math.max(0, l.animate.to - d);
+      }
+    }
+    window.scrollTo({ top: Math.max(0, scrollY - d), behavior: 'instant' });
+    journey.laps++;
+  };
 
   const report = () => {
-    const u = Math.min(total, Math.max(0, (scrollY / max()) * total));
+    let raw = Math.max(0, (scrollY / max()) * span);
+    const hold = !smooth || keyboard;
+    journey.loopHold = !!lp && hold;
+    if (lp && raw >= total) {
+      if (!hold) {
+        wrap();
+        raw = Math.max(0, raw - total);
+      } else if (raw > total + 0.5) {
+        // (Held: never into the tail.)
+        window.scrollTo({ top: toTop(total), behavior: 'instant' });
+        if (lenis) lenis.scrollTo(toTop(total), { immediate: true, force: true });
+      }
+    }
+    const u = Math.min(total, raw);
     journey.u = u;
     journey.progress = u / total;
-    root.style.setProperty('--progress', journey.progress.toFixed(4));
-    root.classList.toggle('scrolled', scrollY > 8);
-    const pct = String(Math.round(journey.progress * 100)).padStart(3, '0');
+    // (The bar empties over the loop's last stretch, from the opening's state coming back (route.ts LOOP open) to the
+    // wrap, so it already reads as at vh 0; the number counts on.)
+    const drain = lp ? Math.min(1, Math.max(0, (u - lp.open) / (total - lp.open))) : 0;
+    const dk = drain * drain * (3 - 2 * drain);
+    root.style.setProperty('--progress', (journey.progress * (1 - dk)).toFixed(4));
+    // (After a wrap the first screen's cue stays gone: the reader knows to scroll.)
+    root.classList.toggle('scrolled', scrollY > 8 || journey.laps > 0);
+    root.classList.toggle('loop-hold', journey.loopHold && u >= lp!.open - 20);
+    // TRANSMISSION counts on through the loop (100 a lap) instead of starting again.
+    const pct = String(Math.round(journey.progress * 100) + 100 * journey.laps).padStart(3, '0');
     for (const t of texts) t.textContent = pct;
     // The visible teaser's text block, for the scene's tags to keep clear of (journey.avoid).
     let avoid: typeof journey.avoid = null;
@@ -117,16 +176,32 @@ export function startScroll(smooth: boolean, onEntry: (e: TimelineEntry) => void
     }
     journey.avoid = avoid;
     const e = entryAt(journey.timeline, u);
-    if (e !== current) {
+    const open = !!lp && u >= lp.open;
+    if (e !== current || open !== opened) {
+      if (e !== current) onEntry(e);
       current = e;
-      onEntry(e);
+      opened = open;
       setDots(u);
     }
     journey.invalidate();
   };
 
   const lenis = smooth ? new Lenis({ autoRaf: true, lerp: 0.085, wheelMultiplier: 0.9 }) : null;
-  const toTop = (u: number) => Math.round((u / total) * max());
+  // Phones (touch): the wrap moves the scroll under the finger, and iOS Safari and Android Chrome cancel a native
+  // momentum fling on any programmatic scroll, so it would stop dead at the jump. From just before the loop a swipe is
+  // Lenis's (syncTouch: the drag and its inertia are Lenis's own animation, which wrap() shifts with the page, so the
+  // fling carries on through it); everywhere else touch stays native. Decided at each touchstart (before Lenis's own
+  // listener: capture), never mid-gesture.
+  if (lenis && lp) {
+    const from = lp.start - 20;
+    const sync = () => {
+      lenis.options.syncTouch = journey.u >= from && journey.u < total;
+    };
+    window.addEventListener('touchstart', sync, { capture: true, passive: true });
+  }
+  function toTop(u: number) {
+    return Math.round((u / span) * max());
+  }
   journey.scrollTo = (u, immediate) => {
     const top = toTop(u);
     if (lenis) lenis.scrollTo(top, { immediate, force: true });

@@ -133,6 +133,14 @@ export const journey = {
   u: 0,
   /** u / total, for the TRANSMISSION readout and ?p=. */
   progress: 0,
+  /**
+   * The loop's wraps (J4d step B, route.ts LOOP): how many times the scroll has gone from the route's end (the opening
+   * frame again) back to its start. The scene shifts its damped position by the route's length for each; TRANSMISSION
+   * counts on (100 per lap).
+   */
+  laps: 0,
+  /** The loop holds at its end instead of wrapping (reduced motion, or a keyboard reader): "Back to the start" shows. */
+  loopHold: false,
   /** Next frame: put the camera on the path instantly (no damping). */
   snap: true,
   /** 0..1: the fog "retune" that covers a jump (driven by the scroll controller). */

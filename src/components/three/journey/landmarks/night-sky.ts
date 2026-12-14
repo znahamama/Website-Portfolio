@@ -1717,14 +1717,16 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
     // (And again on the way down, from 300 km: the deck comes in with the height, as it went. Reduced motion: from the
     // still over the deck on, still.)
     const cloudOn = (!reduced && u >= te.start + 40 && u < at('curve')) || u >= atv(reduced ? D.still.cloud[0] : D.keys.at(-1)!.at);
-    st.cloud = cloudOn ? 1 - smooth(20e3, 90e3, altM) : 0;
+    // (In the loop the sky clears with the night: sky-grade.ts GRADE.clear, transmit.ts.)
+    st.cloud = cloudOn ? (1 - smooth(20e3, 90e3, altM)) * (1 - GRADE.clear) : 0;
     // (The veil gathers as the camera goes into the deck and is whole at the swap; it clears as it comes out of the top.
     // On the way down the deck is crossed faster: whole at `land`, over a shorter span.)
     st.veil = reduced ? 0 : Math.max((1 - smooth(0, 7, Math.abs(u - at('swap')))) ** 1.5, (1 - smooth(0, 3.2, Math.abs(u - atv(D.land)))) ** 1.5);
     // Dawn: the orbit's (the sky over the limb, the deck's tops) and the world's (under the deck).
     const dawnO = smooth(atv(D.dawn[0]), atv(D.dawn[1]), u);
     const dawnW = smooth(atv(D.world[0]), atv(D.world[1]), u);
-    worldDawn(dawnW);
+    // (The dawn's palette carries the loop's dusk, and goes as the night falls: GRADE.night, transmit.ts.)
+    worldDawn(dawnW * (1 - GRADE.night));
     if (st.cloud > 0) {
       setRay(cloudMat, tanX, tanY, sx, sy, alt);
       setCloudOff(alt);

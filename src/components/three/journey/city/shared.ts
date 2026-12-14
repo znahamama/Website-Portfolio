@@ -1,8 +1,9 @@
-import type { Color, Vector3 } from 'three';
+import { Vector3, type Color } from 'three';
 import { CITY_REGIONS } from '../../../../journey/route';
 import { journey } from '../../../journey/state';
 import type { LandmarkContext, LandmarkFrame } from '../landmarks/types';
 import { GRADE } from '../sky-grade';
+import { loopFronts, loopQ, loopUnbuild } from '../landmarks/cabot-tower';
 import { CityLayer, loadCity } from './city';
 
 /**
@@ -24,6 +25,8 @@ export interface SharedCity {
 }
 
 const cities = new Map<string, Promise<SharedCity>>();
+/** Cabot Tower's foot at the sea's level (the route's origin): the loop's un-build retreats to it. */
+const TOWER_FOOT = new Vector3(0, 0, 0);
 
 export function sharedCity(ctx: LandmarkContext, region = 'downtown'): Promise<SharedCity> {
   let p = cities.get(region);
@@ -46,6 +49,7 @@ export function sharedCity(ctx: LandmarkContext, region = 'downtown'): Promise<S
       let dawn = 0;
       let day = 0;
       let last = -1;
+      let unbuilt = false;
       return {
         layer,
         frame(f, focus, budgetMs) {
@@ -55,7 +59,20 @@ export function sharedCity(ctx: LandmarkContext, region = 'downtown'): Promise<S
           (layer.material.uniforms.uRecede as { value: number }).value = 0;
           (layer.material.uniforms.uKeepDim as { value: number }).value = 0;
           (layer.material.uniforms.uPaintOn as { value: number }).value = 0;
-          const visible = (f.u >= from && f.u < to) || f.u >= again;
+          // The loop's un-build (route.ts LOOP): the city goes with the terrain's scan front, back to the tower (its
+          // tops first: the origin at the sea), and is hidden once it has gone, as in the opening frame.
+          const lp = ctx.timeline.loop;
+          const back = lp ? loopUnbuild(lp, f.u) : 0;
+          if (back > 0) {
+            const fr = loopFronts(loopQ(back));
+            layer.setReveal(TOWER_FOOT, fr.scan, fr.scan, fr.build);
+            unbuilt = true;
+          } else if (unbuilt) {
+            // (Built again: the harbour drives downtown's reveal when it is in view; the campus has none of its own.)
+            layer.setReveal(TOWER_FOOT, 1e5, 1e5, 1e5);
+            unbuilt = false;
+          }
+          const visible = ((f.u >= from && f.u < to) || f.u >= again) && back < 1;
           if (GRADE.dawn !== dawn || GRADE.day !== day) {
             dawn = GRADE.dawn;
             day = GRADE.day;

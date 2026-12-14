@@ -33,9 +33,12 @@ const contact = timeline.entries.find((t) => t.entry.id === 'contact');
 const tx = contact?.cues.transmit;
 // (And its morning, from a third of the way in: the HUD's and the top bar's text take a soft shadow, journey.css .daylight.)
 const dayFrom = contact ? contact.start + TRANSMIT.day[0] + (TRANSMIT.day[1] - TRANSMIT.day[0]) / 3 : undefined;
+// (The loop, route.ts LOOP: TRANSMITTING hands back to the opening's state halfway through `tx`; the daylight ends with
+// the dusk, where the scene says: `loop-dusk`, transmit.ts.)
+const txTo = timeline.loop ? (timeline.loop.tx[0] + timeline.loop.tx[1]) / 2 : undefined;
 ---
 
-<div class="hud hud--bl mono" aria-hidden="true" data-places={JSON.stringify(places)} data-tx-from={tx} data-day-from={dayFrom}>
+<div class="hud hud--bl mono" aria-hidden="true" data-places={JSON.stringify(places)} data-tx-from={tx} data-tx-to={txTo} data-day-from={dayFrom}>
   <span class="tx" data-tx><span class="tx-dot">●</span> Transmitting</span>
   <span class="place"><span data-place-name>{first.name}</span><span class="coords" data-place-coord>{first.coord}</span><span class="alt" data-alt hidden></span><span class="year" data-year hidden></span></span>
   <span class="finding" data-finding>{sky.finding.text}</span>
@@ -67,12 +70,19 @@ const dayFrom = contact ? contact.start + TRANSMIT.day[0] + (TRANSMIT.day[1] - T
   const hudBl = document.querySelector<HTMLElement>('[data-tx-from]');
   if (hudBl) {
     const from = Number(hudBl.dataset.txFrom);
+    const to = hudBl.dataset.txTo === undefined ? Infinity : Number(hudBl.dataset.txTo);
     const day = Number(hudBl.dataset.dayFrom);
+    let dayTo = Infinity;
     const tx = () =>
       queueMicrotask(() => {
-        hudBl.classList.toggle('tx-on', journey.u >= from);
-        document.documentElement.classList.toggle('daylight', journey.u >= day);
+        hudBl.classList.toggle('tx-on', journey.u >= from && journey.u < to);
+        document.documentElement.classList.toggle('daylight', journey.u >= day && journey.u < dayTo);
       });
+    journey.on((name, detail) => {
+      if (name !== 'loop-dusk') return;
+      dayTo = detail as number;
+      tx();
+    });
     window.addEventListener('scroll', tx, { passive: true });
     requestAnimationFrame(tx);
   }

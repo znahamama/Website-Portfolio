@@ -21,6 +21,7 @@ import type { SharedCity } from '../city/shared';
 import { createSplash, nanSafe, withEdges } from '../effects';
 import { late, unlate } from '../late-pass';
 import { addShip, type ShipBox, type ShipSpec } from './ship';
+import { loopUnbuild } from './cabot-tower';
 import { flight, flightCamera, flightSpan, HERO_GUN, progress, SPLASH } from './shot';
 import { projectBox, TagLayer } from './tags';
 import type { CameraShot, Landmark, LandmarkContext, LandmarkFrame } from './types';
@@ -384,7 +385,9 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
       const draw = after ? 1 : smooth(start, splashCue - 30, f.u);
       const scan = after ? 1 : smooth(start + 20, splashCue - 10, f.u);
       const fill = after ? 1 : smooth(start + 35, splashCue + 10, f.u);
-      city.setReveal(origin, -20 + (REVEAL + 20) * draw, -30 + (REVEAL + 30) * scan, -30 + (REVEAL + 30) * fill);
+      // (Not in the loop's un-build: the city's shared frame drives the fronts back to the tower then, city/shared.ts.)
+      const lp = ctx.timeline.loop;
+      if (!(lp && loopUnbuild(lp, f.u) > 0)) city.setReveal(origin, -20 + (REVEAL + 20) * draw, -30 + (REVEAL + 30) * scan, -30 + (REVEAL + 30) * fill);
 
       // Hover (an amber ship): the ships' wire takes the accent.
       st.hover += ((f.hovered ? 1 : 0) - st.hover) * (f.reduced ? 1 : 1 - Math.exp(-f.dt * 8));

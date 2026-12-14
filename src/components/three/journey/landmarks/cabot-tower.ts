@@ -25,6 +25,44 @@ const smooth = (a: number, b: number, x: number) => MathUtils.smoothstep(x, a, b
 const remap = (a: number, b: number, x: number) => MathUtils.clamp((x - a) / (b - a), 0, 1);
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 
+/**
+ * The loop's un-build (route.ts LOOP.unbuild): 0 before it, 1 at its end and on to the loop's end, where the intro's
+ * progress is back at 0 (the opening's state). Shared by the city, the landmarks and the terrain's mesh (JourneyScene).
+ */
+export function loopUnbuild(lp: { start: number; end: number; unbuild: readonly [number, number] }, u: number) {
+  if (u < lp.start || u > lp.end) return 0;
+  return MathUtils.clamp((u - lp.unbuild[0]) / (lp.unbuild[1] - lp.unbuild[0]), 0, 1);
+}
+
+/**
+ * The intro's progress at the un-build's `back` (0..1), paced so each part of the reveal gets its share: the far build
+ * front comes in from the grid's corners (q 1 → 0.9), the stone retreats across the city to the tower (0.9 → 0.2), then
+ * the tower's own stone, scan and edges go (0.2 → 0).
+ */
+export function loopQ(back: number) {
+  if (back <= 0.15) return 1 - (0.1 * back) / 0.15;
+  if (back <= 0.6) return 0.9 - (0.7 * (back - 0.15)) / 0.45;
+  return Math.max(0, 0.2 - (0.2 * (back - 0.6)) / 0.4);
+}
+
+/** The terrain's scan front (metres from the tower's foot) at the intro's progress q, as update() sets it below with the
+ * reveal settled: what the city and the landmarks retreat with during the loop's un-build. */
+export function scanFront(q: number) {
+  return loopFronts(q).scan;
+}
+
+/** The terrain's scan and solid fronts (metres from the tower's foot) at the intro's progress q, the reveal settled. */
+export function loopFronts(q: number) {
+  const phase = smooth(0.005, 0.19, q);
+  const landBuild = 5500 * smooth(0.2, 0.52, q) ** 1.6;
+  const beyond = 9000 * smooth(0.9, 1.0, q);
+  const fill = smooth(0.66, 1.0, phase);
+  return {
+    scan: -60 + 220 * smooth(0.31, 0.7, phase) + landBuild + beyond,
+    build: -70 + 220 * fill + landBuild * fill + beyond,
+  };
+}
+
 export interface TowerLandmark extends Landmark {
   /** The lit window, for the harbour fog's light shaft. */
   lamp: { centre: Vector3; outward: Vector3; on: { value: number } };
@@ -80,8 +118,11 @@ export function createCabotTower(ctx: LandmarkContext): TowerLandmark {
     update(f) {
       const now = f.time;
       if (s.t0 < 0) s.t0 = now;
-      // Lab progress through the intro.
-      const q = Math.max(0, (f.u - f.entry.start) / INTRO_UNIT);
+      // Lab progress through the intro. In the loop's un-build (route.ts LOOP) it runs back from 1 to 0, so the world
+      // returns to the opening's state (edges only) as the loop reaches the opening frame: the reveal reversed.
+      const lp = ctx.timeline.loop;
+      const back = lp ? loopUnbuild(lp, f.u) : 0;
+      const q = back > 0 ? loopQ(back) : Math.max(0, (f.u - f.entry.start) / INTRO_UNIT);
       // Scroll chooses the destination. Limit the phase speed in either direction
       // so a wheel fling still reads as edges, scan, then stone.
       const destination = smooth(0.005, 0.19, q);
@@ -110,7 +151,7 @@ export function createCabotTower(ctx: LandmarkContext): TowerLandmark {
       points.uPixelRatio!.value = f.pixelRatio;
       // (Out in Cabot Tower's morning: sky-grade.ts.)
       win.uniforms.uOn!.value = smooth(0.72, 1, phase) * (1 - GRADE.day);
-      const strength = smooth(0.72, 0.77, q) * (1 - smooth(0.94, 0.99, q));
+      const strength = back > 0 ? 0 : smooth(0.72, 0.77, q) * (1 - smooth(0.94, 0.99, q));
       if (strength === 0) s.emissionStart = -1;
       else if (s.emissionStart < 0) s.emissionStart = now;
       wave.uniforms.uStrength!.value = strength;

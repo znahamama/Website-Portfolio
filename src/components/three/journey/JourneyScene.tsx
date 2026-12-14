@@ -14,9 +14,11 @@ import { Component, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   BufferAttribute,
   BufferGeometry,
+  Frustum,
   Group,
   HalfFloatType,
   MathUtils,
+  Matrix4,
   Mesh,
   PerspectiveCamera,
   PlaneGeometry,
@@ -45,7 +47,7 @@ import { LatePass, NanProbe } from './late-pass';
 import { regrade } from './sky-grade';
 import { ORBIT, OrbitPass } from './orbit-pass';
 import { coreBounds, gridOf, levelled, sampler, type JourneyTerrainMeta, type Level } from './heightfield';
-import { createCabotTower } from './landmarks/cabot-tower';
+import { createCabotTower, loopQ, loopUnbuild, scanFront } from './landmarks/cabot-tower';
 import { ballPx, effectiveFov, flight, flightSpan, progress, rangeAt, SPLASH, trajectory } from './landmarks/shot';
 import { LANDMARK_REGION, LANDMARKS } from './landmarks/index';
 import type { Landmark, LandmarkContext, LandmarkFrame } from './landmarks/types';
@@ -343,6 +345,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
 
   // Landmarks beyond the tower: loaded when the camera comes within one entry of them.
   const loaded = useRef(new Map<string, Landmark | 'loading'>());
+  /** Landmarks the loop's un-build hid this frame. */
+  const loopHidden = useRef(new Set<string>());
   const group = useRef<Group>(null);
   const loadAround = (index: number) => {
     const near = new Set<number>();
@@ -484,6 +488,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
 
   const st = useRef({
     u: journey.u,
+    /** The loop's wraps seen (journey.laps). */
+    laps: journey.laps,
     index: -1,
     mouse: { x: 0.5, y: 0.5, hole: 0 },
     par: { x: 0, y: 0 },
@@ -523,11 +529,18 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
 
     // Damp the camera independently of native scroll.
     const target = journey.u;
+    // The loop's wrap (scroll.ts): the scroll went from the route's end back to its start, the same frame; the damped
+    // position goes with it, so the camera carries straight on from the opening frame (no sweep back down the route).
+    if (journey.laps !== s.laps) {
+      s.u -= (journey.laps - s.laps) * t.total;
+      s.laps = journey.laps;
+    }
     if (journey.snap || reduced) {
       s.u = target;
       journey.snap = false;
     } else s.u = MathUtils.damp(s.u, target, 4.5, dt);
-    const u = s.u;
+    // (Just after a wrap the eased position may still be behind the start: those frames are the loop's last vh.)
+    const u = s.u < 0 && s.laps > 0 ? s.u + t.total : s.u;
     const te = t.entries.find((e) => u < e.end) ?? t.entries[t.entries.length - 1]!;
     if (te.index !== s.index) {
       s.index = te.index;
@@ -536,7 +549,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
 
     // Landmark frames (the camera rig and the update share them).
     const settledBase = Math.abs(u - journey.u) < 3 && journey.retune === 0;
-    const frame = (e: TimelineEntry, u = s.u): LandmarkFrame => {
+    const uLive = u;
+    const frame = (e: TimelineEntry, u = uLive): LandmarkFrame => {
       const approach = e.dwellStart > e.start ? MathUtils.clamp((u - e.start) / (e.dwellStart - e.start), 0, 1) : 1;
       const dwell = MathUtils.clamp((u - e.dwellStart) / Math.max(1, e.end - e.dwellStart), 0, 1);
       const active = u >= e.start && u < e.end;
@@ -553,7 +567,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
         hovered: ray.hovered === e.entry.id,
         camera,
         pixelRatio: gl.getPixelRatio(),
-        live: u === s.u,
+        live: u === uLive,
       };
     };
 
@@ -656,6 +670,51 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
         const a = scene.anchors.get(id)!;
         return terrain.at(a.x + x, a.z + z);
       };
+      // ?debug: the world's scroll-driven state (the loop's check, scripts/journey-reentry.mjs --phase=loop: the frame
+      // before the wrap and the frame after it hold the same): the shared sky and fog, the light, the terrain's fronts and
+      // wire, which terrain mesh, and which landmarks and city layers are drawn.
+      (journey as unknown as { __worldState: () => unknown }).__worldState = () => {
+        const r = (v: number) => +v.toFixed(5);
+        const lu = scene.land.uniforms;
+        const shown: string[] = [];
+        // (Drawn: a visible mesh, points or line under a visible root, with a visible material (not a click target) and
+        // its bounds in the camera's view (not parked out of sight).)
+        const fr = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        const sp = new Sphere();
+        for (const [id, lm] of loaded.current) {
+          if (lm === 'loading' || !lm.root.visible) continue;
+          let drawn = false;
+          lm.root.traverseVisible((o) => {
+            const k = o as unknown as { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isInstancedMesh?: boolean; geometry?: BufferGeometry; material?: { visible: boolean } | { visible: boolean }[] };
+            const mats = Array.isArray(k.material) ? k.material : k.material ? [k.material] : [];
+            if (!(k.isMesh || k.isPoints || k.isLine) || !mats.some((m) => m.visible) || !k.geometry) return;
+            const g = k.geometry as unknown as { instanceCount?: number; drawRange: { count: number } };
+            if (g.instanceCount === 0 || g.drawRange.count === 0 || (k.isInstancedMesh && (o as unknown as { count: number }).count === 0)) return;
+            // (Instanced or shader-placed geometry: no CPU bounds to go by, counted as drawn.)
+            if (k.isInstancedMesh || (k.geometry as unknown as { isInstancedBufferGeometry?: boolean }).isInstancedBufferGeometry || o.frustumCulled === false) {
+              drawn = true;
+              return;
+            }
+            if (!k.geometry.boundingSphere) k.geometry.computeBoundingSphere();
+            sp.copy(k.geometry.boundingSphere!).applyMatrix4(o.matrixWorld);
+            if (fr.intersectsSphere(sp)) drawn = true;
+          });
+          if (drawn) shown.push(id);
+        }
+        return {
+          fog: r(sh.uFogDensity.value),
+          haze: sh.uHaze.value.toArray().map(r),
+          fogColour: sh.uFog.value.toArray().map(r),
+          ink: sh.uInk.value.toArray().map(r),
+          wire: sh.uWire.value.toArray().map(r),
+          light: sh.uLightDir.value.toArray().map(r),
+          land: ['uDraw', 'uScan', 'uBuild', 'uLineWidth'].map((k) => r(lu[k]!.value as number)),
+          tiles: scene.tiles.group.visible,
+          landmarks: shown.sort(),
+          city: scene.stage.children.filter((c) => c.visible).length,
+          orbit: ORBIT.on,
+        };
+      };
       (journey as unknown as { __poseAt: (u: number) => number[] }).__poseAt = (u: number) => {
         const p = new Vector3();
         const q = new Vector3();
@@ -665,9 +724,16 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       journey.traceShot = (n = 240, stop?: string) => {
         // A stop's approach and dwell (J3+): the camera's distance to its anchor must never increase.
         if (stop) {
-          const te = t.entries.find((e) => e.entry.id === stop);
+          // 'loop' (J4d step B, route.ts LOOP): the orbit from the contact card back to the opening frame, which only
+          // ever steps forward along its own view (no distance rule: it circles the tower); 'contact' stops where it begins.
+          const lp = t.loop;
+          const isLoop = stop === 'loop';
+          if (isLoop && !lp) throw new Error('traceShot: the route has no loop');
+          const te = t.entries.find((e) => e.entry.id === (isLoop ? 'contact' : stop));
           if (!te) throw new Error(`traceShot: no built entry '${stop}'`);
-          const a = scene.anchors.get(stop)!;
+          const from = isLoop ? lp!.start : te.start;
+          const to = isLoop ? lp!.end : lp && te.entry.id === 'contact' ? lp.start : te.end;
+          const a = scene.anchors.get(te.entry.id)!;
           const p = new Vector3();
           const q = new Vector3();
           const prev = new Vector3();
@@ -742,10 +808,10 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           const sub = new Vector3();
           const subT = new Vector3();
           for (let i = 0; i <= n; i++) {
-            const uu = te.start + ((te.end - te.start) * i) / n;
+            const uu = from + ((to - from) * i) / n;
             if (solids)
               for (let j = i ? 3 : 0; j >= 0; j--) {
-                const us = uu - ((te.end - te.start) * j) / (n * 4);
+                const us = uu - ((to - from) * j) / (n * 4);
                 poseAt(us, sub, subT);
                 const hit = insideSolid(solids, sub.x, sub.y, sub.z);
                 if (hit && !inInterior(hit.id, sub.x - a.x, sub.z - a.z)) inBuilding.push({ u: +us.toFixed(2), ...hit });
@@ -768,7 +834,7 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
               backAt = uu;
             }
             if (walk && uu >= te.dwellStart) walkS = ex ? onWalk : Math.max(walkS, onWalk);
-            if (last && (!(axis || walk) || uu <= te.dwellStart) && dist - last.dist > worst) {
+            if (last && !isLoop && (!(axis || walk) || uu <= te.dwellStart) && dist - last.dist > worst) {
               worst = dist - last.dist;
               at = uu;
             }
@@ -781,11 +847,11 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
           }
           const lane = axis || walk ? { worstBack: back, at: backAt } : undefined;
           // A walk also never steps backwards against the view (the most negative step along it, m).
-          const backStep = walk ? Math.min(0, ...samples.filter((x) => x.u > te.dwellStart).map((x) => x.forward)) : 0;
+          const backStep = walk || isLoop ? Math.min(0, ...samples.filter((x) => isLoop || x.u > te.dwellStart).map((x) => x.forward)) : 0;
           return {
             stop,
-            from: te.start,
-            to: te.end,
+            from,
+            to,
             samples,
             worstIncrease: worst,
             at,
@@ -795,7 +861,9 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
             // (null: the city's data has not loaded yet; call again.)
             inBuilding: solids ? inBuilding : null,
             roofClear,
-            pass: worst <= 0.01 && back <= 0.01 && backStep >= -0.01 && !!solids && inBuilding.length === 0,
+            // (The loop's orbit is Cabot Tower's rig: unloaded (traced from far off), the samples are the bare route spline.)
+            ...(isLoop ? { rig: !!landmarkOf(te.entry) } : {}),
+            pass: worst <= 0.01 && back <= 0.01 && backStep >= -0.01 && !!solids && inBuilding.length === 0 && (!isLoop || !!landmarkOf(te.entry)),
           };
         }
         const span = flightSpan(t);
@@ -937,12 +1005,36 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
     // Hover probe (after the camera moved).
     (ray as { probe?: () => void }).probe?.();
 
-    // Landmarks.
+    // Landmarks. (Those the loop's un-build hid last frame are shown again first: each decides for itself, then the
+    // un-build below.)
+    for (const id of loopHidden.current) {
+      const lm = loaded.current.get(id);
+      if (lm && lm !== 'loading') lm.root.visible = true;
+    }
+    loopHidden.current.clear();
     scene.tower.update(frame(t.entries[0]!));
     for (const [id, lm] of loaded.current) {
       if (lm === 'loading') continue;
       const e = t.entries.find((x) => x.entry.id === id);
       if (e) lm.update(frame(e));
+    }
+    // The loop's un-build (route.ts LOOP): every landmark but the towers' and the sky's goes as the terrain's scan front
+    // retreats past its anchor (the ground under it turning back to wire), so the opening frame holds none of them.
+    {
+      const lp = t.loop;
+      const back = lp ? loopUnbuild(lp, u) : 0;
+      const front = back > 0 ? scanFront(loopQ(back)) : Infinity;
+      const o = scene.anchors.get(t.entries[0]!.entry.id)!;
+      for (const [id, lm] of loaded.current) {
+        if (lm === 'loading' || id === 'contact' || id === 'night-sky') continue;
+        const a = scene.anchors.get(id);
+        if (!a) continue;
+        const gone = Math.hypot(a.x - o.x, a.z - o.z) > front;
+        if (gone) {
+          lm.root.visible = false;
+          loopHidden.current.add(id);
+        }
+      }
     }
     // Above the cloud layer the night sky's orbit scene stands in for the world (orbit-pass.ts): none of it is drawn.
     threeScene.visible = !ORBIT.on;
@@ -973,7 +1065,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
         scene.tiles.select(foci);
       }
     }
-    const useTiles = scene.tiles.ready && u >= t.entries[0]!.end;
+    // (The lab's mesh again from the loop's un-build on: the opening frame is drawn on it.)
+    const useTiles = scene.tiles.ready && u >= t.entries[0]!.end && !(t.loop && u >= t.loop.unbuild[0]);
     scene.tiles.group.visible = useTiles;
     if (introMesh.current) introMesh.current.visible = !useTiles;
     if (introPoints.current) introPoints.current.visible = !useTiles;
