@@ -5,7 +5,6 @@
  */
 import type { ImageMetadata } from 'astro';
 import { getCollection, getEntry, type CollectionEntry } from 'astro:content';
-import type { HouseColor } from './palette';
 import { NIGHT_SKY, ROUTE } from '../journey/route';
 
 export type Project = CollectionEntry<'projects'>;
@@ -174,17 +173,6 @@ export function projectLinks(p: Project): { href: string; label: string }[] {
     l.demo && { href: l.demo, label: 'Demo video' },
     l.repo && { href: l.repo, label: 'GitHub' },
   ].filter((x): x is { href: string; label: string } => Boolean(x));
-}
-
-/** The project's house colour, or undefined for "more" projects. */
-export function houseColor(p: Project): HouseColor | undefined {
-  return p.data.scene?.color;
-}
-
-/** Inline style that sets --accent to the project's house colour (for .link, prose markers, cards). */
-export function accentStyle(p: Project): string | undefined {
-  const c = houseColor(p);
-  return c ? `--accent: var(--color-${c})` : undefined;
 }
 
 export interface Cover {

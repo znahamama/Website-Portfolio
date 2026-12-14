@@ -2,13 +2,14 @@
 /**
  * The floating top bar (no band): name, [ Map ], [ List ], Résumé ↗, [ Contact ], and the
  * TRANSMISSION readout (decorative). At the lab HUD's corner positions and type.
- * On /list/, [ Map ] links back to the journey and opens the map there.
+ * On /list/, [ Map ] links back to the journey and opens the map there. `page` (the case studies, the 404): the same,
+ * and [ Contact ] goes to /list/'s Contact section.
  */
 import { getContent } from '../../lib/content';
 import { withBase } from '../../lib/url';
 
 interface Props {
-  mode: 'home' | 'list';
+  mode: 'home' | 'list' | 'page';
 }
 const { mode } = Astro.props;
 const { site } = await getContent();
@@ -34,7 +35,7 @@ const resume = site.resume.startsWith('http') ? site.resume : withBase(site.resu
     </a>
     <a class="act" href={resume} target="_blank" rel="noopener noreferrer">Résumé&nbsp;<span aria-hidden="true">↗</span></a>
     {/* Cabot Tower's contact card (stop 6); on /list/, its own Contact section. */}
-    <a class="act" href={mode === 'home' ? '#contact' : '#contact-title'} data-follow={mode === 'home' ? '' : undefined}>
+    <a class="act" href={mode === 'home' ? '#contact' : mode === 'list' ? '#contact-title' : withBase('list/#contact-title')} data-follow={mode === 'home' ? '' : undefined}>
       <span class="b">[</span>&nbsp;Contact&nbsp;<span class="b">]</span>
     </a>
     {

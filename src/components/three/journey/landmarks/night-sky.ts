@@ -1007,6 +1007,8 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
   const hudEls = [document.querySelector<HTMLElement>('.hud--bl'), document.querySelector<HTMLElement>('.dots'), document.querySelector<HTMLElement>('[data-sky]')];
   /** The teaser's text block, as last seen (CSS px): the globe's framing keeps clear of it. */
   let lastAvoid: { x1: number; y1: number; w: number; h: number } | null = null;
+  /** The chapter panel's weight (0..1, eased): the globe moves beside it. */
+  let panelK = 0;
   const tmp2 = new Vector3();
   // Each country's glow (R), shown (G) and flash (B), by raster id (0 none).
   const glowBytes = new Uint8Array(256 * 4);
@@ -1685,6 +1687,45 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
           const r = lo > -lim && hi < lim ? (Math.tan(hi) - Math.tan(lo)) / (2 * ty) : Infinity;
           const w = (1 - smooth(1.0, 1.5, r)) * (1 - fk) * descOff;
           if (w > 0) sy -= Math.max(0, Math.tan(hi) / ty + sy - B) * w;
+        }
+      }
+      // The chapter panel: the orbit has its own camera, so the world's panel framing (route.ts) can't move the globe,
+      // and it would stand behind the panel's fog. The lens moves it beside the panel instead, shrunk to fit if need
+      // be: left of it on desktops, in the strip between the top bar and the sheet on phones.
+      {
+        const want = journey.dialog?.kind === 'chapter' && journey.dialog.entry === te.entry.id ? 1 : 0;
+        panelK = reduced ? want : panelK + (want - panelK) * (1 - Math.exp(-f.dt * 2.4));
+        const box = panelK > 0.001 ? document.getElementById('chapter')?.getBoundingClientRect() : undefined;
+        if (box && box.width > 0) {
+          const e = panelK * panelK * (3 - 2 * panelK);
+          const W = innerWidth;
+          const H = innerHeight;
+          const top = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 56;
+          // The free area (CSS px), then in NDC.
+          const M = 24;
+          const area = portrait
+            ? { x0: M, x1: W - M, y0: top + M, y1: box.top - M }
+            : { x0: M, x1: box.left - M, y0: top + M, y1: H - 64 };
+          const nx = (x: number) => (x / W) * 2 - 1;
+          const ny = (y: number) => 1 - (y / H) * 2;
+          const tx = tanY * c.aspect;
+          const d = tmp2.copy(pos).negate().normalize();
+          const cz = d.dot(fwd);
+          const ex = d.dot(right) / cz;
+          const ey = d.dot(up) / cz;
+          const rt = Math.tan(Math.asin(Math.min(1, 1 / (1 + alt))));
+          // The lens widening (s ≥ 1) that fits the disc's diameter into 90% of the area both ways.
+          const wN = nx(area.x1) - nx(area.x0);
+          const hN = ny(area.y0) - ny(area.y1);
+          const s = Math.max(1, (2 * rt) / tx / (0.9 * wN), (2 * rt) / tanY / (0.9 * hN));
+          const tyS = tanY * s;
+          const txS = tx * s;
+          const sxT = (nx(area.x0) + nx(area.x1)) / 2 - ex / txS;
+          const syT = (ny(area.y0) + ny(area.y1)) / 2 - ey / tyS;
+          tanY = MathUtils.lerp(tanY, tyS, e);
+          fov = MathUtils.radToDeg(2 * Math.atan(tanY));
+          sx = MathUtils.lerp(sx, sxT, e);
+          sy = MathUtils.lerp(sy, syT, e);
         }
       }
       m4.makeBasis(right, up, tmp.copy(fwd).negate());

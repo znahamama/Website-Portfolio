@@ -27,7 +27,7 @@ A cannon shot carries the journey from the battery to the harbour. Memorial Univ
 - Astro 7 (static output), TypeScript (strict)
 - React islands (`@astrojs/react`)
 - three.js, @react-three/fiber, @react-three/drei, @react-three/postprocessing
-- Tailwind CSS 4, Lenis (scrolling)
+- Plain CSS on shared design tokens (`src/styles/`), Lenis (scrolling)
 - Node 26, npm
 - Hosted on GitHub Pages, deployed by GitHub Actions
 
@@ -38,7 +38,7 @@ A cannon shot carries the journey from the battery to the harbour. Memorial Univ
 - **Cameras.** Camera keys are mostly fits, not hand-placed poses: a key names the subject and the screen region it should sit in (beside the text, below it on phones), and the camera is solved to frame it at the current screen size. Most cameras only move forward along the route.
 - **Beats.** At the port and Jellybean Row the project plays out as short animated beats (for example, upload → scan → store at the port). Each beat is triggered by scroll, has a minimum play time, and holds the camera until it has finished.
 - **Moments.** Memorial University's stations are scroll-driven instead: each station's progress is the scroll position between two cues, so the reader controls the pace exactly.
-- **Text is DOM.** All text is HTML over the canvas, and the canvas is `aria-hidden`. Every landmark loads its own geometry (`src/components/three/journey/landmarks/`) and reads the stop's content from `src/content/`, the single source for the journey, `/list/` and the project pages.
+- **Text is DOM.** All text is HTML over the canvas, and the canvas is `aria-hidden`. Every landmark loads its own geometry (`src/components/three/journey/landmarks/`) and reads the stop's content from `src/content/`, the single source for the journey, `/list/` and the project pages. The case studies (`/projects/*`) and the 404 share `/list/`'s plain document style. Contact is by email: the contact card's and `/list/`'s email link.
 
 **The offline data pipeline.** The scripts in `scripts/` turn source data into small files under `public/journey/`. The site only loads their output.
 

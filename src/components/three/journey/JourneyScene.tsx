@@ -723,6 +723,13 @@ function World({ terrain, canvas, reduced, onReady, onWarm }: { terrain: Terrain
         const a = scene.anchors.get(id)!;
         return terrain.at(a.x + x, a.z + z);
       };
+      // ?debug: the building (OSM id, kind, metres below its roof) the live camera stands in, or null (the jump checks).
+      (journey as unknown as { __inside: () => unknown }).__inside = () => {
+        if (debugCity.data && !debugCity.solids) debugCity.solids = solidsOf(debugCity.data, terrain.at);
+        const p = camera.position;
+        return debugCity.solids ? insideSolid(debugCity.solids, p.x, p.y, p.z) : 'no-city';
+      };
+      (journey as unknown as { __anchor: (id: string) => unknown }).__anchor = (id) => scene.anchors.get(id);
       // ?debug: the world's scroll-driven state (the loop's check, scripts/journey-reentry.mjs --phase=loop: the frame
       // before the wrap and the frame after it hold the same): the shared sky and fog, the light, the terrain's fronts and
       // wire, which terrain mesh, and which landmarks and city layers are drawn.

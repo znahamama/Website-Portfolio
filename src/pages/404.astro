@@ -1,20 +1,24 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
+/** Not found: /list/'s plain document style (JourneyLayout, the top bar, `.doc`), not indexed. */
+import JourneyLayout from '../layouts/JourneyLayout.astro';
+import TopBar from '../components/journey/TopBar.astro';
+import { getContent } from '../lib/content';
 import { withBase } from '../lib/url';
+
+const { site } = await getContent();
 ---
 
-<BaseLayout title="Page not found | Ziad Hamama" indexable={false}>
-  <section class="container-site flex min-h-[60dvh] flex-col justify-center py-24" aria-labelledby="nf-title">
-    <p class="kicker text-mustard">404</p>
-    <h1 id="nf-title" class="mt-4 text-h1 font-bold">This page drifted out of the harbour.</h1>
-    <p class="mt-5 max-w-[48ch] text-lead text-muted">The link may be old, or the page has moved.</p>
-    <p class="mt-10 flex flex-wrap gap-3">
-      <a href={withBase('')} class="inline-flex h-12 items-center rounded-full bg-mustard px-6 font-semibold text-night hover:bg-fog">
-        Back to the journey
-      </a>
-      <a href={withBase('list/')} class="inline-flex h-12 items-center rounded-full border border-subtle px-6 font-semibold text-fog hover:border-fog">
-        All work
-      </a>
+<JourneyLayout title={`Page not found | ${site.name}`} description="This page doesn't exist." indexable={false}>
+  <TopBar mode="page" />
+  <main class="doc not-found" id="content">
+    <header>
+      <p class="mono"><span class="rule"></span><span class="accent">404</span> · Signal lost</p>
+      <h1>This page drifted out of the harbour.</h1>
+      <p class="lead">The link may be old, or the page has moved.</p>
+    </header>
+    <p class="links">
+      <a class="act" href={withBase('')}><span class="b">[</span>&nbsp;Back to the journey&nbsp;<span class="b">]</span></a>
+      <a class="act" href={withBase('list/')}><span class="b">[</span>&nbsp;All work&nbsp;<span class="b">]</span></a>
     </p>
-  </section>
-</BaseLayout>
+  </main>
+</JourneyLayout>

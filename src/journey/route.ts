@@ -1584,19 +1584,18 @@ const memArrival = (phone: boolean): Fit => ({
   prefer: memRel(MEM_START[0], 63.8 + MEMORIAL.eye, MEM_START[1]),
   reach: { from: memRel(MEMORIAL.sign.at[0], 63.4, MEMORIAL.sign.at[1]), min: 14, max: 24 },
 });
-/** The chapter panel: the tower and the library's stepped corner from the plaza's north-east (reference photo 08's view). */
-const MEM_PANEL = (phone: boolean): Fit => ({
-  subject: [
-    ...[-4, 4].flatMap((d) => [MEMORIAL.plazaY, MEMORIAL.plazaY + MEMORIAL.slab.h].map((y) => memRel(d * 0.77, y, d * 0.64))),
-    memRel(MEMORIAL.library.n[0], 87, MEMORIAL.library.n[1]),
-    memRel(MEMORIAL.library.n[0] - 20, 70, MEMORIAL.library.n[1] + 18),
-  ],
-  look: [-0.647, 0.762],
-  pitch: phone ? 12 : 8,
-  region: 'panel',
-  pad: [40, 30, 30, 30],
-  prefer: memRel(34, 66, -40),
-});
+/**
+ * The chapter panel: the teaser's framing, from the arrival's own eye (the walk's start, 14 m from the sign), turned so
+ * the sign and the clock tower stand beside the panel: desktops yaw right 26° (the subject left of the panel); phones
+ * tilt down onto the tower so its clock stands in the strip above the sheet. Fixed poses, not fits: the camera never
+ * leaves the arrival's spot. (The first campus's fit, from the plaza's north-east, put the camera behind the rebuilt
+ * plaza's walls: a black frame; a fit beside the panel walks past the sign behind the lamps, or under the ground on
+ * phones, where the strip is too thin for the sign and the tower together.)
+ */
+const MEM_PANEL = {
+  desktop: { pos: [3.5, { sea: 65.3 }, -0.4], target: [-29.9, { sea: 68.8 }, -37.5], fov: 38 },
+  mobile: { pos: [5.2, { sea: 72.1 }, -3.4], target: [-35.4, { sea: 50.8 }, -23.4], fov: 50 },
+} satisfies { desktop: Framing; mobile: Framing };
 
 export const ROUTE: Entry[] = [
   {
@@ -1986,7 +1985,10 @@ export const ROUTE: Entry[] = [
     land: 0,
     panel: {
       desktop: { fit: gsFit('panel', 4, -GS_YAW, [30, 24, 24, 24]), fov: 36 },
-      mobile: { fit: gsWalk('panel', 2, GS_REACH.min, [30, 20, 20, 20]), fov: 38 },
+      // (Phones look down: the walk sits in the strip above the sheet, so the ray through it climbs ~23° over the
+      // view's axis; backing off along it from a level view sank the camera under the street, looking up at the lights.
+      // At -34° the ray through the strip points a little down, so backing off along it rises.)
+      mobile: { fit: gsWalk('panel', -34, GS_REACH.min, [30, 20, 20, 20]), fov: 38 },
     },
   },
   {
@@ -2108,10 +2110,7 @@ export const ROUTE: Entry[] = [
     // the building check leaves the camera inside them out.
     interior: STOPS_MEM_INTERIOR(),
     land: 0,
-    panel: {
-      desktop: { fit: MEM_PANEL(false), fov: 44 },
-      mobile: { fit: MEM_PANEL(true), fov: 50 },
-    },
+    panel: MEM_PANEL,
   },
   {
     kind: 'moment',

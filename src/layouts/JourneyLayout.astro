@@ -1,7 +1,7 @@
 ---
 /**
- * Layout for the journey (/) and the list (/list/): Signal tokens, Geist and
- * Geist Mono, no global.css. The before-paint script is the lab's: ?accent= swaps
+ * Layout for the journey (/), the list (/list/), the case studies and the 404: Signal tokens, Geist and
+ * Geist Mono. The before-paint script is the lab's: ?accent= swaps
  * the accent, and `js-motion` turns on scroll-driven fades unless reduced motion
  * is preferred (?motion=on forces full motion, for review).
  */
@@ -13,8 +13,16 @@ import SocialMeta from '../components/meta/SocialMeta.astro';
 interface Props {
   title: string;
   description: string;
+  /** False for pages that shouldn't be indexed (the 404). */
+  indexable?: boolean;
+  /**
+   * The case studies: a native cross-document view transition between them (the cover morphs, prev/next). Only those
+   * pages opt in; leaving one for a page that doesn't (the journey, /list/) skips it, or the new page throws
+   * "Transition was aborted because of invalid state" (S15).
+   */
+  transitions?: boolean;
 }
-const { title, description } = Astro.props;
+const { title, description, indexable = true, transitions = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 ---
 
@@ -25,7 +33,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
+    {indexable ? <link rel="canonical" href={canonical} /> : <meta name="robots" content="noindex" />}
     <meta name="theme-color" content="#08090b" />
     <link rel="icon" type="image/svg+xml" href={withBase('icon.svg')} />
     <link rel="apple-touch-icon" href={withBase('apple-touch-icon.png')} />
@@ -45,6 +53,23 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
         if (q.get('motion') === 'on' || !matchMedia('(prefers-reduced-motion: reduce)').matches) d.classList.add('js-motion');
       })();
     </script>
+    {
+      transitions && (
+        <style is:inline set:html={`@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+::view-transition-group(*) { animation-duration: 380ms; animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 220ms; }`} />
+      )
+    }
+    {
+      transitions && (
+        <script is:inline>
+          addEventListener('pageswap', function (e) {
+            if (!e.viewTransition || !e.activation || !e.activation.entry) return;
+            if (!/\/projects\//.test(new URL(e.activation.entry.url).pathname)) e.viewTransition.skipTransition();
+          });
+        </script>
+      )
+    }
   </head>
   <body>
     <a class="skip mono" href="#content">Skip to content</a>
