@@ -7,10 +7,14 @@
  * On the walk to Memorial Tower, the terms' line (a station's `seq: 'terms'`, route.ts): "SEP 2021 ━━━●─── MAY 2025"
  * with the current term beside it, filling as the reader walks and gold with the tower at graduation (the scene emits
  * `terms`: memorial.ts). Above the cloud (the night sky's orbit scene), ALT: the camera's real height in place of the
- * coordinates (the scene emits `alt`, formatted: landmarks/night-sky.ts). Decorative: the same information is in the beats, the map, the teaser and the cards.
+ * coordinates (the scene emits `alt`, formatted: landmarks/night-sky.ts), and while the years run the date beside it
+ * (`year`: "1987", "FEB 2025"); at the catalogue's end, one finding line over it (`finding`: its text from sky.json, written
+ * by scripts/build-satellites.mjs). Decorative: the same information is in the beats, the map, the teaser and the cards.
  */
 import { getContent, termDates } from '../../lib/content';
 import type { Timeline } from '../../journey/route';
+// The night sky's finding: computed by scripts/build-satellites.mjs from GCAT, never typed here.
+import sky from '../../../public/journey/nightsky/sky.json';
 
 interface Props {
   timeline: Timeline;
@@ -27,7 +31,8 @@ const terms = termEntry && termEntry.end ? termDates(String(termEntry.start), St
 ---
 
 <div class="hud hud--bl mono" aria-hidden="true" data-places={JSON.stringify(places)}>
-  <span class="place"><span data-place-name>{first.name}</span><span class="coords" data-place-coord>{first.coord}</span><span class="alt" data-alt hidden></span></span>
+  <span class="place"><span data-place-name>{first.name}</span><span class="coords" data-place-coord>{first.coord}</span><span class="alt" data-alt hidden></span><span class="year" data-year hidden></span></span>
+  <span class="finding" data-finding>{sky.finding.text}</span>
   <span class="range" data-range>Range <span data-range-value>0.00</span> km</span>
   {
     terms.length > 1 && (
@@ -75,6 +80,18 @@ const terms = termEntry && termEntry.end ? termDates(String(termEntry.start), St
       if (a !== null && alt.textContent !== a) alt.textContent = a;
     });
   }
+
+  // The night sky's date beside ALT, and the finding over the line at the catalogue's end.
+  const year = document.querySelector<HTMLElement>('[data-year]');
+  const finding = document.querySelector<HTMLElement>('[data-finding]');
+  journey.on((name, detail) => {
+    if (name === 'year' && year) {
+      const y = detail as string | null;
+      year.hidden = y === null;
+      if (y !== null && year.textContent !== y) year.textContent = y;
+    }
+    if (name === 'finding' && finding) finding.classList.toggle('on', detail === true);
+  });
 
   // The terms' line: where the walk is along the terms (vh since the first, each `step`), its opacity, its gold.
   const terms = document.querySelector<HTMLElement>('[data-terms]');

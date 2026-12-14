@@ -1,0 +1,90 @@
+---
+/**
+ * The night sky's years (landmarks/night-sky.ts): the filter row, the legend, the data credit, and a country's card.
+ * Shown while the years run (the scene emits `sky`).
+ *
+ * Filters: objects (All / Satellites / Rocket bodies / Debris & parts, debris by its parent's launch year) and orbit (All
+ * / LEO / MEO / GEO); they set journey.sky and drive the countries' glow, the shells and (the orbit) the launches. A
+ * country's card: its name, the objects it owns by type up to the date (by launch year) and its first year in orbit;
+ * desktop on hover, phones on a tap (a bottom sheet, as the station cards). Keyboard and screen readers reach every
+ * country from the list, and International (no shape) from its button. Every number comes from the data (the scene's
+ * journey.sky.info, the finding from sky.json: scripts/build-satellites.mjs).
+ */
+import sky from '../../../public/journey/nightsky/sky.json';
+
+const types = ['All', ...sky.types];
+const orbits = ['All', 'LEO', 'MEO', 'GEO'];
+const intl = sky.countries.length - 1;
+const list = sky.countries.slice(0, -1).map((c, i) => ({ id: i, name: c.name })).sort((a, b) => a.name.localeCompare(b.name));
+---
+
+<div class="sky-panel mono" data-sky hidden>
+  <p class="sky-count" data-sky-count aria-live="polite"></p>
+  <div class="sky-row" role="group" aria-label="Objects shown">
+    {
+      types.map((t, i) => (
+        <button type="button" class="sky-btn" data-sky-type={i} aria-pressed={i === 0 ? 'true' : 'false'}>
+          {t}
+        </button>
+      ))
+    }
+    <span class="sky-note">debris by launch year</span>
+  </div>
+  <div class="sky-row" role="group" aria-label="Orbit">
+    {
+      orbits.map((o, i) => (
+        <button type="button" class="sky-btn" data-sky-orbit={i} aria-pressed={i === 0 ? 'true' : 'false'}>
+          {o}
+        </button>
+      ))
+    }
+    <button type="button" class="sky-btn sky-btn--intl" data-sky-show={intl} aria-haspopup="dialog" aria-controls="sky-card">International</button>
+    <label class="sky-pick">
+      <span class="sr-only">Show a country's objects</span>
+      <select data-sky-list aria-controls="sky-card">
+        <option value="">Country…</option>
+        {list.map((c) => <option value={c.id}>{c.name}</option>)}
+      </select>
+    </label>
+  </div>
+  <p class="sky-legend"><span class="sky-note-inline">debris by launch year · </span>streak = launch · sparks = satellites aboard</p>
+  <p class="sky-credit">
+    Data: <a href="https://planet4589.org/space/gcat/" rel="noopener">GCAT</a> (J. McDowell, planet4589.org/space/gcat), CC-BY 4.0{' · '}<a href="https://www.naturalearthdata.com/" rel="noopener">Natural Earth</a>
+  </p>
+  <p class="sky-finding" data-sky-finding>{sky.finding.text}</p>
+</div>
+
+<section class="station-card sky-card" id="sky-card" data-sky-card role="dialog" aria-modal="false" aria-labelledby="sky-card-title" aria-live="polite" tabindex="-1" hidden>
+  <span class="ticks" aria-hidden="true"></span>
+  <div class="station-body">
+    <div class="dialog-head">
+      <p class="mono station-label" data-sky-to></p>
+      <button type="button" class="act dialog-close" data-sky-close aria-label="Close">
+        <span class="b">[</span>&nbsp;Esc&nbsp;<span class="b">]</span>
+      </button>
+    </div>
+    <h2 class="station-title" id="sky-card-title" data-sky-name></h2>
+    <p class="mono dim" data-sky-incl hidden></p>
+    <dl class="station-stats sky-stats">
+      {
+        sky.types.map((t, i) => (
+          <div>
+            <dt class="mono">
+              {t}
+              {i === 2 && <span class="sky-by"> · by launch year</span>}
+            </dt>
+            <dd>
+              <span class="stat-n" data-sky-n={i} />
+            </dd>
+          </div>
+        ))
+      }
+    </dl>
+    <p class="mono dim sky-first" data-sky-first></p>
+  </div>
+</section>
+
+<script>
+  import { startSkyPanel } from './sky-panel';
+  startSkyPanel();
+</script>

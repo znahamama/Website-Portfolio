@@ -386,6 +386,71 @@ html:not(.scene-live) .station-card { background: var(--signal-fog); }
 .sheet-open .dots, .sheet-open .hud--bl { opacity: 0; pointer-events: none; }
 .station-card--sheet { inset: auto 0 0 0 !important; width: auto; max-height: 58vh; border-width: 1px 0 0; }
 
+/* ── The night sky's years (SkyPanel.astro, HudPlace.astro) ──────────────────
+   The date beside ALT; the finding over the HUD's line at the catalogue's end. The panel (bottom right, over the chapter
+   dots): the filters as small hairline buttons (pressed: the accent), the legend, the data credit. No fill or scrim. */
+.place .year { margin-left: 0.75rem; color: var(--signal-paper); font-variant-numeric: tabular-nums; }
+.place .year[hidden] { display: none; }
+.finding { position: absolute; left: 0; bottom: 4.6rem; white-space: nowrap; color: var(--signal-paper); opacity: 0; transition: opacity 600ms var(--signal-ease); }
+.finding.on { opacity: 1; }
+.sky-panel {
+  position: fixed; z-index: 3; right: clamp(1.25rem, 6vw, 6rem); bottom: 3.25rem;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 0.45rem; max-width: min(34rem, 46vw);
+  pointer-events: auto; text-align: right; animation: dialog-in 400ms var(--signal-ease);
+}
+.sky-panel[hidden] { display: none; }
+.sky-row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.35rem; }
+.sky-btn, .sky-pick select {
+  all: unset; box-sizing: border-box; cursor: pointer; padding: 0.3rem 0.55rem; min-height: 1.75rem;
+  border: 1px solid var(--signal-line); color: var(--signal-muted);
+  font: inherit; font-size: 0.625rem; letter-spacing: 0.1em; text-transform: uppercase; line-height: 1;
+  transition: color 200ms var(--signal-ease), border-color 200ms var(--signal-ease);
+}
+.sky-btn:hover, .sky-pick select:hover { color: var(--signal-paper); border-color: color-mix(in srgb, var(--signal-paper) 45%, transparent); }
+.sky-btn[aria-pressed='true'] { color: var(--signal-accent); border-color: var(--signal-accent); }
+.sky-btn:focus-visible, .sky-pick select:focus-visible { outline: 1px solid var(--signal-accent); outline-offset: 3px; }
+.sky-btn--intl { margin-left: 0.6rem; }
+.sky-pick select { width: 9rem; height: 1.75rem; padding-top: 0; padding-bottom: 0; line-height: calc(1.75rem - 2px); padding-right: 1.4rem; text-overflow: ellipsis; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23888'/%3E%3C/svg%3E") no-repeat right 0.5rem center; }
+.sky-pick select option { color: #111; }
+.sky-note, .sky-legend, .sky-credit { margin: 0; color: var(--signal-dim); font-size: 0.625rem; letter-spacing: 0.08em; text-transform: none; }
+.sky-note { margin-left: 0.25rem; }
+.sky-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.sky-finding, .sky-note-inline { display: none; }
+.sky-count { margin: 0 0 0.15rem; color: var(--signal-paper); font-size: 0.6875rem; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; }
+.sky-count:empty { display: none; }
+/* The country card: a station card; following the pointer it takes no clicks. */
+.sky-card { z-index: 5; width: min(20rem, 30vw); }
+.sheet-open .sky-panel { opacity: 0; pointer-events: none; }
+.sky-card--hover { pointer-events: none; animation: none; }
+.sky-card .dialog-close[hidden] { display: none; }
+.sky-card .station-label::first-letter { text-transform: uppercase; }
+.sky-card .sky-first { margin-top: 0.9rem; }
+.sky-card .sky-by { text-transform: none; letter-spacing: 0.02em; }
+.sky-card .station-stats { gap: 0.5rem 1.5rem; }
+.sky-card .stat-n { font-size: 1.25rem; }
+@media (max-width: 640px) {
+  /* Phones: ALT and the date on the line over TRANSMISSION while the years run; the finding in the panel. */
+  .sky-on .place { display: inline; position: absolute; left: 0; bottom: 1.65rem; white-space: nowrap; }
+  .sky-on .place [data-place-name] { display: none; }
+  .sky-on .place .alt { margin-left: 0; }
+  .finding { display: none; }
+  .sky-panel { left: 1.25rem; right: 1.25rem; bottom: 4.4rem; max-width: none; align-items: flex-start; text-align: left; gap: 0.3rem; }
+  .sky-row { justify-content: flex-start; gap: 0.25rem; }
+  .sky-btn, .sky-pick select { padding: 0.2rem 0.4rem; min-height: 1.45rem; font-size: 0.5625rem; letter-spacing: 0.06em; }
+  .sky-pick select { width: 5.6rem; height: 1.45rem; padding-top: 0; padding-bottom: 0; line-height: calc(1.45rem - 2px); padding-right: 1.2rem; background-position: right 0.4rem center; }
+  .sky-btn--intl { margin-left: 0; }
+  .sky-note { display: none; }
+  .sky-note-inline { display: inline; }
+  .sky-count { font-size: 0.625rem; margin: 0; }
+  .sky-legend, .sky-credit { font-size: 0.5625rem; letter-spacing: 0.04em; line-height: 1.4; }
+  .sky-finding { display: block; margin: 0.1rem 0 0; color: var(--signal-paper); font-size: 0.625rem; line-height: 1.4; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0; transition: opacity 600ms var(--signal-ease); }
+  .sky-panel--finding .sky-finding { opacity: 1; }
+  .sky-card { width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky-panel, .finding, .sky-finding { animation: none; transition: none; }
+}
+
 /* ── The list page (/list/): a plain document. ─────────────────────────────── */
 .doc { position: relative; z-index: 1; max-width: 46rem; margin: 0 auto; padding: 7rem clamp(1.25rem, 6vw, 2rem) 4rem; }
 .doc section { margin-top: 4.5rem; }

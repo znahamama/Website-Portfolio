@@ -103,6 +103,20 @@ export interface PopBox {
   on: boolean;
 }
 
+/** A country (or International) on the night sky's globe: its objects owned up to the current date, by launch year. */
+export interface SkyInfo {
+  id: number;
+  name: string;
+  /** States counted under its shape, with their years ("incl. USSR 1957–1991"). */
+  incl: { name: string; from: number; to: number }[];
+  note?: string;
+  first: number;
+  /** The date's label ("1987", "FEB 2025"). */
+  to: string;
+  /** Satellites, rocket bodies, debris & parts. */
+  counts: [number, number, number];
+}
+
 export interface StationBox {
   x0: number;
   y0: number;
@@ -147,6 +161,23 @@ export const journey = {
   refreshTokens: () => {},
   /** Set by the scene under reduced motion (frameloop="demand"). */
   invalidate: () => {},
+  /**
+   * The night sky's years (landmarks/night-sky.ts and SkyPanel.astro): the page sets the filters and the country it
+   * shows (hover, tap or the country list; -1 none); the scene sets `on` (the years are running), `pick` (the country
+   * under a viewport point, -1 none) and `info` (a country's objects up to the current date).
+   */
+  sky: {
+    on: false,
+    /** 0 all, 1 satellites, 2 rocket bodies, 3 debris & parts. */
+    type: 0,
+    /** 0 all, 1 LEO, 2 MEO, 3 GEO. */
+    orbit: 0,
+    hover: -1,
+    /** The globe's disc on screen (CSS px, viewport), set by the scene: a country's card stands beside it. */
+    disc: null as null | { x0: number; y0: number; x1: number; y1: number },
+    pick: null as null | ((clientX: number, clientY: number) => number),
+    info: null as null | ((id: number) => SkyInfo | null),
+  },
   /** The visible teaser's text block (CSS px, viewport), set by the scroll controller: scene tags keep clear of it. */
   avoid: null as null | { x0: number; y0: number; x1: number; y1: number },
   /** ?debug, set by the scene: the cannon shot's transition sampled through the camera path and rigs (see JourneyScene). */

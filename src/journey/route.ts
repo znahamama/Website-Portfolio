@@ -314,6 +314,46 @@ export const NIGHT_SKY = {
   rise: 80,
   pass: 80,
   descent: 50,
+  /**
+   * Step 2, the years (vh from the night sky's start; the pass is 120–200): scroll is the date, one continuous axis from
+   * `from` (a little before Sputnik) to the catalogue's last launch (public/journey/nightsky/sky.json `end`: FEB 2025),
+   * linear between `run`'s two marks, held at either end. Scroll-driven only (no holds, no catch-up): everything drawn is
+   * a function of the date. The finding line comes in once the date has reached the end.
+   */
+  dates: { run: [128, 196] as const, from: 1957.6 },
+  /**
+   * The globe's turn over the pass (landmarks/night-sky.ts): the view's longitude moves east, one whole turn, so the
+   * globe turns under it. From the pass's start (the step 1 framing, North America) it turns to the first key by `lead`
+   * (vh from the night sky's start, before the years run: the Soviet Union facing the camera for Sputnik), then follows
+   * the date through `keys` (date, the view's longitude in deg, unwrapped: Asia through the 2000s and 2010s, the Pacific,
+   * North America again) and ends a whole turn on, at the catalogue's end: the step 1 framing exactly, for step 3.
+   */
+  turn: {
+    lead: 127,
+    keys: [
+      [1957.6, 72],
+      [1975, 88],
+      [1995, 104],
+      [2008, 118],
+      [2015, 140],
+      [2019, 190],
+    ] as const,
+  },
+  /**
+   * The globe's framing while the years run and the teaser has gone (vh from the night sky's start: in from, full at, out
+   * from, back at; back at the run's end, so FEB 2025 is the step 1 framing): desktop, a little larger (`grow`: the lens
+   * scaled) and nearer the middle (`shift`, NDC); phones, up into the empty top half (`phone`, NDC) from the pass's
+   * start to its end, clear of the panel under it, easing back to the step 1 framing over `phoneOut` (the descent's
+   * first vh, step 3).
+   */
+  frame: {
+    at: [138, 150, 182, 196] as const,
+    grow: 0.86,
+    shift: [-0.14, 0.05] as const,
+    phone: [0, 0.48] as const,
+    phoneAt: [124, 131] as const,
+    phoneOut: [200, 214] as const,
+  },
   /** The rise's cues (vh from the night sky's start): into the cloud's base, the swap, out of its top, the curve, the globe. */
   cues: { cloud: 64, swap: 72, clear: 80, curve: 98, globe: 120 },
   /** The cloud layer, metres over the sea (a thin deck of stratus over the Avalon). */
