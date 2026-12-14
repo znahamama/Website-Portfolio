@@ -79,6 +79,9 @@ async function load(): Promise<Content> {
     for (const ref of p.data.stack) {
       if (!skillIds.has(ref.id)) problems.push(`${where}: stack has unknown skill "${ref.id}"`);
     }
+    for (const ref of p.data.teaser?.chips ?? []) {
+      if (!p.data.stack.some((s) => s.id === ref.id)) problems.push(`${where}: teaser chip "${ref.id}" is not in its stack`);
+    }
 
     const body = p.body?.trim() ?? '';
     if (p.data.tier === 'featured' && body === '') problems.push(`${where}: featured projects need a Markdown write-up`);
@@ -97,6 +100,7 @@ async function load(): Promise<Content> {
   }
 
   for (const e of experienceEntries) {
+    for (const r of e.data.teaser?.chips ?? []) if (!skillIds.has(r.id)) problems.push(`experience/${e.id}: teaser chip has unknown skill "${r.id}"`);
     const ref = e.data.relatedProject;
     if (ref && !projectIds.has(ref.id)) problems.push(`experience/${e.id}: relatedProject "${ref.id}" is not a project`);
   }

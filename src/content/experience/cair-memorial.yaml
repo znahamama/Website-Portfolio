@@ -30,4 +30,8 @@ short:
     - "Built an LLM chat that explains a match and re-runs it with adjusted criteria."
     - "Owned two-step email verification end to end, covered by **107** tests."
     - "In production; demoed live to CAIR staff and guests from techNL, industry and government."
+# Teaser (round 5, approved 2026-12-14): a stat line only for a real result; chips from the first bullet's stack.
+teaser:
+  stat: "CAIR: 82 PRs · 1,579 tests"
+  chips: [django, postgresql, htmx]
 status: ready

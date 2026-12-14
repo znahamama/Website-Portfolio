@@ -119,7 +119,8 @@ const stations = entries.flatMap((te) => {
                 {x.title}
               </h2>
               <p class="mono station-org">{x.org}</p>
-              <p class="mono dim">{experienceDates(x)}</p>
+              {/* (The dates once: not when the label already gives them, as CAIR's and the AWS card's do.) */}
+              {!label.toUpperCase().includes(experienceDates(x).toUpperCase()) && <p class="mono dim">{experienceDates(x)}</p>}
               {station.which === 'end' && (
                 <p class="mono station-status">
                   <span aria-hidden="true">✓</span>&nbsp;Complete

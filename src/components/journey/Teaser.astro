@@ -4,7 +4,7 @@
  * the scroll at its route.ts mark, it fades like a beat and never blocks scrolling. [ Open ↵ ] opens the chapter panel; without
  * JS it is a plain link to the case study.
  */
-import { projectPath, type Project } from '../../lib/content';
+import { getContent, projectPath, type Project } from '../../lib/content';
 import { withBase } from '../../lib/url';
 import { chapterNumber, type Moment, type Stop, type TimelineEntry } from '../../journey/route';
 
@@ -17,6 +17,18 @@ const num = chapterNumber(stop);
 // entries' titles (index.astro, from the yaml), each part kept whole when the line wraps.
 const p = project?.data;
 const title = p ? p.title : stop.name;
+// Its extras (round 5): the stat line (a real result only) and up to 4 chips; an experience stop takes the first of its
+// entries that has them (Memorial: CAIR). Chips use the skill's short `chip` name where it has one.
+const { skills, experience } = await getContent();
+const extra = p ? p.teaser : stop.content.kind === 'experience' ? stop.content.ids.map((id) => experience.find((x) => x.id === id)?.data.teaser).find(Boolean) : undefined;
+const chips = (extra?.chips ?? []).map((r) => {
+  const s = skills.find(({ skill }) => skill.id === r.id)!.skill.data;
+  return s.chip ?? s.name;
+});
+const live = p?.links.live;
+// A teaser pinned to the top (the harbour's) must end above the skyline (fitCheck): its stat goes on the buttons' row and
+// it shows no chips (they stay in its panel). Approved 2026-12-14 (option 1).
+const top = stop.teaser === 'top';
 const href = p ? (p.tier === 'featured' ? withBase(projectPath(project!)) : (p.links.live ?? p.links.repo ?? withBase('list/'))) : withBase('list/#experience-title');
 ---
 
@@ -47,8 +59,29 @@ const href = p ? (p.tier === 'featured' ? withBase(projectPath(project!)) : (p.l
         </p>
       )
     }
-    <a class="act" href={href} {...(/^https?:/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {})} data-open-chapter={stop.id} aria-haspopup="dialog" aria-controls="chapter">
-      <span class="b">[</span>&nbsp;Open ↵&nbsp;<span class="b">]</span>
-    </a>
+    {extra?.stat && !top && <p class="mono teaser-stat">{extra.stat}</p>}
+    {
+      chips.length > 0 && !top && (
+        <ul class="teaser-chips" aria-label="Built with">
+          {chips.map((c) => (
+            <li>{c}</li>
+          ))}
+        </ul>
+      )
+    }
+    <p class:list={['teaser-actions', top && extra?.stat && 'teaser-actions--stat']}>
+      {top && extra?.stat && <span class="mono teaser-stat">{extra.stat}</span>}
+      <a class="act" href={href} {...(/^https?:/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {})} data-open-chapter={stop.id} aria-haspopup="dialog" aria-controls="chapter">
+        <span class="b">[</span>&nbsp;Open ↵&nbsp;<span class="b">]</span>
+      </a>
+      {
+        live && (
+          <a class="act" href={live} target="_blank" rel="noopener noreferrer">
+            <span class="b">[</span>&nbsp;Live demo&nbsp;<span aria-hidden="true">↗</span>&nbsp;<span class="b">]</span>
+            <span class="sr-only">(opens in a new tab)</span>
+          </a>
+        )
+      }
+    </p>
   </div>
 </section>

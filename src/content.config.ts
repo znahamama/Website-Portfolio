@@ -73,6 +73,17 @@ const short = z
   })
   .optional();
 
+/**
+ * A teaser's extras (round 5, approved 2026-12-14): one accent stat line, only for a real result from the entry's own
+ * text, and up to 4 chips (skills; a project's must be in its stack). The teaser stays calm: nothing else.
+ */
+const teaser = z
+  .strictObject({
+    stat: z.string().min(1).max(52).optional(),
+    chips: z.array(reference('skills')).max(4).default([]),
+  })
+  .optional();
+
 // ── projects ────────────────────────────────────────────────────────────────
 // One Markdown file per project in src/content/projects/<slug>.md; the body is the write-up.
 
@@ -122,6 +133,7 @@ const projects = defineCollection({
          * with `award`, and only words from it. */
         awardTag: z.string().min(1).max(48).optional(),
         short,
+        teaser,
         /**
          * The project's house in the 3D harbour. `color` is its jellybean house colour, also its accent on the
          * card and project page (required for featured projects). P4 adds position etc. here.
@@ -161,6 +173,7 @@ const experience = defineCollection({
       summary: z.string().min(1),
       bullets: z.array(z.string().min(1)).default([]),
       short,
+      teaser,
       /** One standout line, shown apart from the bullets. */
       highlight: z.string().min(1).optional(),
       /** Courses with their grades (education; Memorial's library station pops them up one by one). */
@@ -197,6 +210,8 @@ const skills = defineCollection({
   schema: z.strictObject({
     id: kebab,
     name: z.string().min(1),
+    /** A short name for a teaser's chip, where `name` is too long for it ("Claude API" for "LLM integration (Claude API)"). */
+    chip: z.string().min(1).max(16).optional(),
     group: z.enum(['Backend', 'Cloud', 'AI', 'Data', 'Frontend']),
   }),
 });

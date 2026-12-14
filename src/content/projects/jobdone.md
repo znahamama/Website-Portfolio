@@ -34,6 +34,10 @@ short:
     - "Built the entire app end to end on a **5**-person team."
     - "Jobs with up to **4** photos and dates; fixers find them on a Google Map and send offers."
     - "Real-time chat with images and read receipts; a fixer dashboard of earnings by category."
+# Teaser (round 5, approved 2026-12-14): a stat line only for a real result; chips from the stack.
+teaser:
+  stat: "Built end to end on a 5-person team"
+  chips: [flutter, dart, firebase]
 stack: [flutter, dart, firebase]
 links:
   repo: https://github.com/znahamama/JobDone-App-

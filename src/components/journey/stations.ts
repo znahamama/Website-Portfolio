@@ -172,7 +172,8 @@ export function startStations() {
   }));
   const layLive = () => {
     for (const L of lives) {
-      const on = !!open && open.id === L.id && !journey.dialog && L.events.length > 0;
+      // (Phones: none. The sheet covers the scene and a toast over its top edge competed with the card's text.)
+      const on = !!open && open.id === L.id && !journey.dialog && L.events.length > 0 && !phone();
       L.el.hidden = !on;
       if (!on || !open) continue;
       const ph = phone();

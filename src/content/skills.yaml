@@ -7,14 +7,14 @@
 - { id: rest-apis, name: REST APIs, group: Backend }
 - { id: postgresql, name: PostgreSQL, group: Backend }
 - { id: firebase, name: Firebase, group: Backend }
-- { id: web-scraping, name: Web scraping (Beautiful Soup), group: Backend }
+- { id: web-scraping, name: Web scraping (Beautiful Soup), chip: Beautiful Soup, group: Backend }
 
 # Cloud
 - { id: aws-lambda, name: AWS Lambda, group: Cloud }
 - { id: api-gateway, name: Amazon API Gateway, group: Cloud }
 - { id: amazon-s3, name: Amazon S3, group: Cloud }
-- { id: dynamodb, name: Amazon DynamoDB, group: Cloud }
-- { id: amazon-rekognition, name: Amazon Rekognition, group: Cloud }
+- { id: dynamodb, name: Amazon DynamoDB, chip: DynamoDB, group: Cloud }
+- { id: amazon-rekognition, name: Amazon Rekognition, chip: Rekognition, group: Cloud }
 - { id: eventbridge, name: Amazon EventBridge, group: Cloud }
 - { id: iam, name: AWS IAM, group: Cloud }
 - { id: cloudwatch, name: Amazon CloudWatch, group: Cloud }
@@ -24,9 +24,9 @@
 - { id: vercel, name: Vercel, group: Cloud }
 
 # AI
-- { id: llm-integration, name: LLM integration (Claude API), group: AI }
+- { id: llm-integration, name: LLM integration (Claude API), chip: Claude API, group: AI }
 - { id: llm-evals, name: LLM evaluation, group: AI }
-- { id: rag, name: Retrieval-augmented generation, group: AI }
+- { id: rag, name: Retrieval-augmented generation, chip: RAG, group: AI }
 
 # Data
 - { id: pandas, name: pandas, group: Data }
@@ -41,3 +41,5 @@
 - { id: three-js, name: Three.js, group: Frontend }
 - { id: flutter, name: Flutter, group: Frontend }
 - { id: dart, name: Dart, group: Frontend }
+# htmx: CAIR (cair-memorial.yaml's first bullet), Memorial's teaser chips.
+- { id: htmx, name: htmx, group: Frontend }

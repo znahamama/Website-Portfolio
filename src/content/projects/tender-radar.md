@@ -43,6 +43,10 @@ short:
     - "**88%** of fields right on a blind 20-notice test vs **77%** for keywords; **0** false blocks."
     - "**0** of **20** prompt-injection attacks reached their target; the model flagged all **20**."
     - "The LLM only extracts quotes; versioned Python rules decide. Serverless AWS, all in Terraform."
+# Teaser (round 5, approved 2026-12-14): a stat line only for a real result; chips from the stack.
+teaser:
+  stat: "88% field accuracy on a blind test · keywords 77%"
+  chips: [python, django, aws-lambda, terraform]
 stack: [python, django, postgresql, aws-lambda, api-gateway, eventbridge, terraform, docker, github-actions, llm-integration, llm-evals]
 links:
   repo: https://github.com/znahamama/tender-radar

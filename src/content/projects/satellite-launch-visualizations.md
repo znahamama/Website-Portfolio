@@ -18,6 +18,9 @@ short:
   bullets:
     - "Explores launches by country, purpose and continent."
     - "Shows key trends, and the inequality in access to space technology."
+# Teaser (round 5, approved 2026-12-14): a stat line only for a real result; chips from the stack.
+teaser:
+  chips: [python, pandas, geopandas, jupyter]
 stack: [python, pandas, matplotlib, geopandas, jupyter]
 links:
   repo: https://github.com/znahamama/Global-Satellite-Launch-Visualizations

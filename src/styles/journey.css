@@ -137,7 +137,20 @@ html.js-motion::-webkit-scrollbar { display: none; }
 }
 .teaser .rule { transition: color 1.6s var(--signal-ease), opacity 1.6s var(--signal-ease); }
 .teaser.is-fired .rule { color: var(--signal-fire); opacity: 1; transition: none; }
-.teaser .act { margin-top: 1.5rem; }
+.teaser-actions { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin: 1.5rem 0 0; }
+/* A teaser's extras (round 5): one stat line in the accent (a real result only), and quiet chips in the panel's
+   [ CHIP ] pattern, smaller and dimmer. Neither wraps oddly: the stat stays one line, the chips flow. */
+.teaser-stat { margin: 0.85rem 0 0; color: var(--signal-accent); white-space: nowrap; }
+.teaser-chips { display: flex; flex-wrap: wrap; gap: 0.2rem 0.85rem; list-style: none; padding: 0; margin: 0.7rem 0 0; }
+.teaser-chips li { font-family: var(--signal-mono); font-size: 0.625rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--signal-dim); white-space: nowrap; }
+.teaser-chips li::before { content: '['; margin-right: 0.35em; color: color-mix(in srgb, var(--signal-dim) 60%, transparent); }
+.teaser-chips li::after { content: ']'; margin-left: 0.35em; color: color-mix(in srgb, var(--signal-dim) 60%, transparent); }
+.teaser-stat + .teaser-chips { margin-top: 0.5rem; }
+/* The top-pinned teaser (the harbour): the stat on the buttons' row, left of them; on a narrow screen it wraps onto its
+   own line above them. */
+.teaser-actions--stat { align-items: center; }
+.teaser-actions--stat .teaser-stat { margin: 0 0.25rem 0 0; }
+@media (max-width: 420px) { .teaser-stat { font-size: 0.65rem; letter-spacing: 0.06em; } }
 /* The night sky: where the Earth's limb glow passes behind the text on the pull-back, a soft shadow on the letters
    themselves (never a box behind them). */
 [data-teaser='night-sky'] .beat-inner > * {
@@ -146,7 +159,7 @@ html.js-motion::-webkit-scrollbar { display: none; }
 /* A stop whose skyline rises into the middle band (route.ts `teaser: 'top'`): the block sits at the top of the sky,
    under the top bar. */
 .teaser--top { justify-content: flex-start; padding-top: clamp(4rem, 9vh, 8.5rem); }
-.teaser--top .act { margin-top: 0.875rem; }
+.teaser--top .teaser-actions { margin-top: 0.75rem; }
 .teaser { transition: opacity 400ms var(--signal-ease); }
 .dialog-open .teaser { opacity: 0; }
 /* An experience stop's line of titles (Memorial University): a part never breaks inside; phones stack them, one a line,
@@ -398,6 +411,9 @@ html:not(.scene-live) .hud-dialog { background: var(--signal-fog); }
 .station-btn:hover::before, .station-btn[aria-expanded='true']::before { opacity: 1; inset: -8px; }
 /* (Phones: the open card is a sheet over the scene; no brackets through it.) */
 .sheet-open .station-btn::before { opacity: 0; }
+/* A station card's phone sheet has a backing: the ink at 94%, so the scene behind it (the CAIR
+   laptop's code and counters) never competes with its text (round 5, asked for). No blur; desktop cards keep the fog. */
+:root { --sheet-bg: color-mix(in srgb, var(--signal-ink) 94%, transparent); }
 @media (prefers-reduced-motion: reduce) { .station-btn::before { transition: none; } }
 .station-card {
   position: fixed; pointer-events: auto; width: min(24rem, 34vw); max-height: calc(100vh - 6rem);
@@ -518,11 +534,11 @@ html:not(.scene-live) .station-card { background: var(--signal-fog); }
   .map-dialog { inset: 4.25rem 0 0 0; width: auto; max-height: none; }
   .map-dialog .dialog-body { max-height: none; }
   .dialog-body { padding: 1.5rem 1.25rem 2rem; }
-  .station-card--sheet { inset: auto 0 0 0 !important; width: auto; max-height: 58vh; border-width: 1px 0 0; }
+  .station-card--sheet { inset: auto 0 0 0 !important; width: auto; max-height: 58vh; border-width: 1px 0 0; background: var(--sheet-bg); }
 }
 /* A landscape phone or any portrait frame takes the sheet too (stations.ts decides by aspect). */
 .sheet-open .dots, .sheet-open .hud--bl { opacity: 0; pointer-events: none; }
-.station-card--sheet { inset: auto 0 0 0 !important; width: auto; max-height: 58vh; border-width: 1px 0 0; }
+.station-card--sheet { inset: auto 0 0 0 !important; width: auto; max-height: 58vh; border-width: 1px 0 0; background: var(--sheet-bg); }
 
 /* ── The night sky's years (SkyPanel.astro, HudPlace.astro) ──────────────────
    The date beside ALT; the finding over the HUD's line at the catalogue's end. The panel (bottom right, over the chapter

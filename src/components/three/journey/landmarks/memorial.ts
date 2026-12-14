@@ -3337,7 +3337,8 @@ def test_create_task(client):
         const big = r.st.id === 'cair' && (box.hy > 0.28 * res.y || box.hx > 0.3 * res.x);
         const lhDev = tags.labelSize(r.i, f.pixelRatio, phone ? 0.8 : 1).h;
         const place = big ? { ...box, cx: box.cx - box.hx, hx: 0, cy: box.cy + box.hy + lhDev + 8 * f.pixelRatio, hy: 0, bracket: false } : box;
-        tags.set(r.i, show && !r.st.untagged ? { ...place, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level, priority: 3, hidden: box.behind, canFlip: !big, scale: phone ? 0.8 : 1 } : null);
+        // (Phones: no tags while a card's sheet is open; the sheet is the label then.)
+        tags.set(r.i, show && !r.st.untagged && !(phone && journey.card) ? { ...place, age, row: r.i, altRow: r.i, altAge: active || frozen ? age : -1, level, priority: 3, hidden: box.behind, canFlip: !big, scale: phone ? 0.8 : 1 } : null);
         if (f.live) {
           const x0 = ((box.cx - box.hx) / res.x) * innerWidth;
           const x1 = ((box.cx + box.hx) / res.x) * innerWidth;

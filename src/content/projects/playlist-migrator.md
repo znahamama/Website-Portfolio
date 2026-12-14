@@ -16,6 +16,9 @@ short:
   bullets:
     - "Parses Anghami's HTML export with Beautiful Soup for every song and artist."
     - "Creates the matching Spotify playlist through the Spotify Web API, using Spotipy."
+# Teaser (round 5, approved 2026-12-14): a stat line only for a real result; chips from the stack.
+teaser:
+  chips: [python, rest-apis, web-scraping]
 stack: [python, web-scraping, rest-apis]
 links:
   repo: https://github.com/znahamama/PlaylistMigrator

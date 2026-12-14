@@ -40,6 +40,9 @@ short:
     - "**2** of **134** solid-material space fire tests burned in Moon-base air; none in partial gravity."
     - "Every point cites its source; the pipeline fails if a quote doesn't match word for word."
     - "Cited Q&A over **246** passages (BM25, Claude Haiku 5.5); no chart number comes from AI."
+# Teaser (round 5, approved 2026-12-14): a stat line only for a real result; chips from the stack.
+teaser:
+  chips: [python, three-js, llm-integration, rag]
 stack: [python, javascript, vite, echarts, three-js, llm-integration, rag, vercel]
 links:
   repo: https://github.com/znahamama/flame-frontier
