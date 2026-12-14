@@ -84,11 +84,20 @@ const terms = termEntry && termEntry.end ? termDates(String(termEntry.start), St
   // The night sky's date beside ALT, and the finding over the line at the catalogue's end.
   const year = document.querySelector<HTMLElement>('[data-year]');
   const finding = document.querySelector<HTMLElement>('[data-finding]');
+  let yearOut: ReturnType<typeof setTimeout> | undefined;
   journey.on((name, detail) => {
     if (name === 'year' && year) {
       const y = detail as string | null;
-      year.hidden = y === null;
-      if (y !== null && year.textContent !== y) year.textContent = y;
+      // (Gone: it fades out, as the panel does, then leaves the line.)
+      clearTimeout(yearOut);
+      if (y === null) {
+        year.classList.add('year--out');
+        yearOut = setTimeout(() => (year.hidden = true), 520);
+      } else {
+        year.hidden = false;
+        year.classList.remove('year--out');
+        if (year.textContent !== y) year.textContent = y;
+      }
     }
     if (name === 'finding' && finding) finding.classList.toggle('on', detail === true);
   });

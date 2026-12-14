@@ -1,6 +1,6 @@
 // The journey's re-entry check: every stop must look right however a reader reaches it.
 //
-//   node scripts/journey-reentry.mjs <outdir> [WxH@dpr] [stop,...] [--phase=reentry|backward|all]
+//   node scripts/journey-reentry.mjs <outdir> [WxH@dpr] [stop,...] [--phase=reentry|backward|sky|all]
 //
 // Needs the dev server (npm run dev), playwright-core (a dev dependency) and a local Chrome.
 //
@@ -14,6 +14,12 @@
 //   attributes) or the camera, and the frame's lower two-thirds no more than 20 points darker than the forward frame
 //   there. (Inside a dwell the frames differ legitimately: forward the beat plays with the camera held, backward the
 //   finished state shows.) Exits 1 when a check fails.
+// sky (the night sky and END, stop id `night-sky`): (A) parked in the years' pass; then at a wheel's pace on through the
+//   descent to the page's end, and continuously back into the pass, sampling every 10 vh of the descent both ways (no NaN
+//   pixel, nanCheck; no NaN in the camera or a dynamic buffer), then parked at the same point (B); then a fresh ?p= jump to
+//   the end and back the same way (C). Hard checks: at B and C the world's shared sky (uHaze, uFog, uLightDir: the dawn
+//   puts them back exactly) and the city layers' window bytes match A's, the filter panel and the year are back, and the
+//   frame matches A's (mean difference ≤ 6; the years' streaks and the globe's turn are scroll-driven, so it holds).
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
@@ -32,7 +38,7 @@ const STOPS = {
   'george-street': { d: 64, wait: 15000 },
   'memorial-university': { d: 250, wait: 16000 },
 };
-const list = only ? only.split(',') : Object.keys(STOPS);
+const list = only ? only.split(',') : [...Object.keys(STOPS), 'night-sky'];
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] });
 let failed = false;
 
@@ -223,7 +229,86 @@ async function backward(id) {
   await page.close();
 }
 
+// ── The night sky and END: down through the descent to the end, and back into the pass. ──
+async function sky() {
+  const page = await open();
+  await boot(page, '&stop=night-sky');
+  const N = await page.evaluate(() => {
+    const t = window.journey.timeline;
+    return { start: t.entries.find((x) => x.entry.id === 'night-sky').start, total: t.total };
+  });
+  const pass = N.start + 180;
+  const descent = [];
+  for (let v = 200; v <= 250; v += 10) descent.push(N.start + v);
+  const state = () =>
+    page.evaluate(() => {
+      let shared = null;
+      const layers = {};
+      const mats = new Set();
+      window.journey.__scene.traverse((o) => {
+        const u = o.material?.uniforms;
+        if (!shared && u?.uHaze && u?.uFog && u?.uLightDir)
+          shared = [...u.uHaze.value.toArray(), ...u.uFog.value.toArray(), ...u.uLightDir.value.toArray()].map((x) => +x.toFixed(6)).join(',');
+        if (u?.uKeepDim && u.uWindows) mats.add(o.material);
+      });
+      // (Per city layer, keyed by its window texture's size: its hidden buildings and its lights' warmth, which the dawn
+      // dims. Not the window bytes: Memorial switches a few panes over time.)
+      for (const m of mats) {
+        const bytes = m.uniforms.uWindows.value.image.data;
+        let hidden = 0;
+        for (let i = 2; i < bytes.length; i += 4) if (bytes[i] === 255) hidden++;
+        layers[bytes.length] = `${hidden}:${m.uniforms.uWarm.value.toArray().map((x) => x.toFixed(5)).join(',')}`;
+      }
+      const panel = document.querySelector('.sky-panel');
+      const year = document.querySelector('.place .year');
+      const shown = (el) => !!el && !el.hidden && getComputedStyle(el).opacity !== '0';
+      return { shared, layers, panel: shown(panel), year: shown(year) };
+    });
+  const park = async (name) => {
+    await page.waitForFunction((p) => Math.abs(window.journey.__u - p) < 0.25, pass, { timeout: 10000, polling: 'raf' });
+    await page.waitForTimeout(2500);
+    return { state: await state(), png: await page.screenshot({ path: `${out}/night-sky-${name}-${suffix}.png` }) };
+  };
+  /** Glides a → b at 2 vh a frame, stopping at each sample point on the way for the NaN checks. */
+  let bad = [];
+  const walk = async (a, b) => {
+    const pts = descent.filter((p) => (p - a) * (p - b) < 0 || p === b).sort((x, y) => (b > a ? x - y : y - x));
+    let cur = a;
+    for (const p of [...pts, b]) {
+      await glide(page, cur, p, 2);
+      cur = p;
+      await page.waitForFunction((p) => Math.abs(window.journey.__u - p) < 0.25, p, { timeout: 10000, polling: 'raf' });
+      await page.waitForTimeout(150);
+      const nan = await page.evaluate(() => window.journey.nanCheck().nan);
+      const b2 = await sane(page);
+      if (nan || b2.length) bad.push({ at: +(p - N.start).toFixed(1), nan, bad: b2 });
+    }
+  };
+  await glide(page, N.start + 150, pass, 2);
+  const A = await park('A-pass');
+  await walk(pass, N.total - 1);
+  await page.waitForTimeout(2500);
+  await walk(N.total - 1, pass);
+  const B = await park('B-back');
+  await boot(page, `&p=${((N.total - 1) / N.total).toFixed(5)}`);
+  await walk(N.total - 1, pass);
+  const C = await park('C-jump-back');
+  // (A layer that loaded since A, downtown for END, is new state, not stale state: only A's layers are compared.)
+  const same = (X) =>
+    X.state.shared === A.state.shared && Object.entries(A.state.layers).every(([k, v]) => X.state.layers[k] === v) && X.state.panel && X.state.year;
+  const AB = await compare(page, A.png, B.png);
+  const AC = await compare(page, A.png, C.png);
+  const ok = bad.length === 0 && same(B) && same(C) && AB.mean <= 6 && AC.mean <= 6;
+  if (!ok) failed = true;
+  console.log('sky night-sky→end', suffix, ok ? 'ok' : 'FAIL', JSON.stringify({ A: A.state, B: B.state, C: C.state, AB, AC, bad }));
+  await page.close();
+}
+
 for (const id of list) {
+  if (id === 'night-sky') {
+    if (phase === 'all' || phase === 'sky') await sky();
+    continue;
+  }
   if (phase === 'all' || phase === 'reentry') await reentry(id);
   if (phase === 'all' || phase === 'backward') await backward(id);
 }

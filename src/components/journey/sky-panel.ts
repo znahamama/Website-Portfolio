@@ -177,10 +177,20 @@ export function startSkyPanel() {
     } else if (mode === 'pinned') hide();
   });
 
+  let outTimer: ReturnType<typeof setTimeout> | undefined;
   journey.on((name, detail) => {
     if (name === 'sky') {
       const on = detail === true;
-      panel.hidden = !on;
+      // (Off: the reader has gone on into the descent, or back into the rise: an open card closes at once, the panel
+      // fades out, then leaves the layout.)
+      clearTimeout(outTimer);
+      if (on) {
+        panel.hidden = false;
+        panel.classList.remove('sky-panel--out');
+      } else if (!panel.hidden) {
+        panel.classList.add('sky-panel--out');
+        outTimer = setTimeout(() => (panel.hidden = true), 520);
+      }
       root.classList.toggle('sky-on', on);
       if (!on) hide();
     }

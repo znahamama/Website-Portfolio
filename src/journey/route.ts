@@ -260,8 +260,10 @@ export function chapterNumber(e: Stop | Moment): string {
  * stays up into Memorial's approach while it is still under the climbing camera (behind it by then); the campus
  * (Memorial University) from its approach on.
  */
-export const CITY_REGIONS: Record<string, { from: string; to?: string; after?: number }> = {
-  downtown: { from: 'harbour', to: 'george-street', after: 90 },
+/** `again`: shown again from that entry's start to the route's end (downtown under the night sky's descent at dawn, END),
+ * and the entry loads the region's landmarks (JourneyScene loadAround), so the layer's state is the same there. */
+export const CITY_REGIONS: Record<string, { from: string; to?: string; after?: number; again?: string }> = {
+  downtown: { from: 'harbour', to: 'george-street', after: 90, again: 'end' },
   campus: { from: 'memorial-university' },
 };
 
@@ -371,6 +373,35 @@ export const NIGHT_SKY = {
    * St. John's; the curve of the Earth from 480 km, the Avalon in the frame's lower half, the horizon in its upper third;
    * the globe from ~55,000 km, beside the teaser (desktop: right of it; phones: under it). Altitude only rises.
    */
+  /**
+   * Step 3, the descent at dawn (END's approach: vh 200–250 from the night sky's start). From `out` the panel, the count,
+   * the finding, the credit and the year fade, and an open card closes. The orbit camera carries on through `keys`
+   * (after NIGHT_SKY.keys, the same monotone path: height only falls, the distance to St. John's only falls): in low
+   * over the night side west of the island (the sun under the eastern limb, out of frame while it is still up), east
+   * along the limb at ~300–400 km, so the sun, fixed, comes up over the eastern limb (~224.5 desktop and phones: a
+   * short flare through the bloom, amber to a white glint), and sets again as the camera drops (~229.5), down onto St.
+   * John's into the cloud deck, its tops lit pink-gold from the side (`dawn`: the orbit's dawn weight, in and full). At
+   * `land` (the veil whole) the world's camera takes over, the rise's cut in reverse: the orbit's last key is END's world
+   * camera at `land`, converted. Under the deck (`clear`) the city at dawn (`world`: the world's dawn weight: the sky,
+   * the fog and the light warm, the windows a little dimmer) and the harbour, down to the lab's opening view of Cabot
+   * Tower (END's shots). The flare's peak is where the sun clears the limb (solved from the path, landmarks/night-sky.ts).
+   * Reduced motion: still steps by scroll (`still`: the globe at dawn, the cloud), then the world's camera; no flare.
+   */
+  down: {
+    out: 200,
+    land: 236,
+    clear: 240,
+    dawn: [212, 226] as const,
+    world: [236, 246] as const,
+    /** Reduced motion: from these vh, the still of the limb at dawn (sun under it) and the still over the deck. */
+    still: { limb: [212, 221] as const, cloud: [228, 233.6] as const },
+    keys: [
+      // (Phones: steeper while the sun is still up, so it stays above the frame until it is under the limb.)
+      { at: 213, lat: 45, lon: -77, alt: 780e3, heading: 92, pitch: -58, fov: 42, phone: { pitch: -70 } },
+      { at: 221, lat: 47, lon: -68.5, alt: 370e3, heading: 106, pitch: -17, fov: 50 },
+      { at: 228, lat: 47.45, lon: -57.5, alt: 300e3, heading: 110, pitch: -15, fov: 50 },
+    ] satisfies OrbitKey[] as OrbitKey[],
+  },
   keys: [
     { at: 80, lat: 47.52, lon: -52.86, alt: 4200, heading: 68, pitch: -24, fov: 50 },
     // (The island in the clear half: right of the teaser on desktop, under it on phones.)
@@ -1960,22 +1991,41 @@ export const ROUTE: Entry[] = [
   },
 ];
 
+/** END's vh from the night sky's (its approach starts where the pass ends). */
+const endAt = (nightVh: number) => nightVh - 40 - NIGHT_SKY.rise - NIGHT_SKY.pass;
+
 /**
- * Temporary end (J4c, until Cabot Tower): the globe held (landmarks/night-sky.ts keeps the orbit scene on through it);
- * its approach is where step 3's descent at dawn will go (NIGHT_SKY.descent). Cabot Tower is next.
+ * Temporary end (J4c, until Cabot Tower): the night sky's descent at dawn (NIGHT_SKY.down; landmarks/night-sky.ts keeps the
+ * orbit scene on until `land`), then the city at dawn: out of the cloud deck over the harbour's west end, down over the
+ * water to the lab's opening view of Cabot Tower (stop 0's first key, a little nearer), held. Its place is Signal Hill
+ * (the HUD's coordinates once ALT has gone, below the cloud). Cabot Tower is next.
  */
 export const END: End = {
   kind: 'end',
   id: 'end',
-  name: 'The night sky',
-  place: MEMORIAL_PLACE,
+  name: 'Signal Hill',
+  place: { ...CABOT_TOWER, source: 'OSM relation 7531386 (Cabot Tower, Signal Hill)' },
   approach: {
     length: NIGHT_SKY.descent,
-    shots: [{ at: NIGHT_SKY.descent, pos: nightUp(2700), target: [5500, 1550, 2550], fov: 50, mobile: { fov: 54 } }],
+    shots: [
+      // (Unseen while the orbit scene is on: carried on towards the harbour, high, so the city's cells are built there.)
+      { at: 12, pos: [-3300, { sea: 2400 }, 900], target: [0, 0, 0], fov: 50, mobile: { fov: 54 } },
+      // `land`: in the deck (760–1380 m), facing the tower: the orbit's last key, converted.
+      { at: endAt(NIGHT_SKY.down.land), pos: [-2700, { sea: 1050 }, 1000], target: [0, 10, 0], fov: 50, mobile: { fov: 54 } },
+      { at: endAt(NIGHT_SKY.down.land) + 5, pos: [-2000, { sea: 600 }, 860], target: [0, 10, 0], fov: 42, mobile: { fov: 48 } },
+      { at: endAt(NIGHT_SKY.down.land) + 10, pos: [-1400, { sea: 160 }, 700], target: [-10, 0, 10], fov: 32, mobile: { fov: 38 } },
+      // Over the harbour: the lab's first frame (stop 0, pos [-1150, sea 40, 780]), a little nearer.
+      { at: NIGHT_SKY.descent, pos: [-1000, { sea: 55 }, 540], target: [-20, -15, 10], fov: 26, mobile: { fov: 32 } },
+    ],
+    fog: [
+      [endAt(NIGHT_SKY.down.land), 0.0002],
+      [NIGHT_SKY.descent, 0.00022],
+    ],
+    cues: { land: endAt(NIGHT_SKY.down.land), clear: endAt(NIGHT_SKY.down.clear) },
   },
   hold: {
     length: 100,
-    shots: [{ at: 100, pos: nightUp(2800), target: [5600, 1600, 2600], fov: 50, mobile: { fov: 54 } }],
+    shots: [{ at: 100, pos: [-990, { sea: 55 }, 535], target: [-20, -15, 10], fov: 26, mobile: { fov: 32 } }],
     marks: { end: { at: 100, hold: 200 } },
   },
 };

@@ -1,7 +1,8 @@
-import type { Vector3 } from 'three';
+import type { Color, Vector3 } from 'three';
 import { CITY_REGIONS } from '../../../../journey/route';
 import { journey } from '../../../journey/state';
 import type { LandmarkContext, LandmarkFrame } from '../landmarks/types';
+import { ORBIT } from '../orbit-pass';
 import { CityLayer, loadCity } from './city';
 
 /**
@@ -37,6 +38,12 @@ export function sharedCity(ctx: LandmarkContext, region = 'downtown'): Promise<S
       const from = (at(w.from)?.start ?? 0) - 1;
       const toEntry = w.to ? at(w.to) : undefined;
       const to = toEntry ? toEntry.end + (w.after ?? 0) : Infinity;
+      // (Shown again from `again`'s start to the route's end: downtown under the descent at dawn.)
+      const again = w.again ? (at(w.again)?.start ?? Infinity) - 1 : Infinity;
+      // The windows' warm, as built: dimmed a little at dawn (ORBIT.dawn).
+      const warm = (layer.material.uniforms.uWarm as { value: Color }).value;
+      const warm0 = warm.clone();
+      let dawn = 0;
       let last = -1;
       return {
         layer,
@@ -47,7 +54,11 @@ export function sharedCity(ctx: LandmarkContext, region = 'downtown'): Promise<S
           (layer.material.uniforms.uRecede as { value: number }).value = 0;
           (layer.material.uniforms.uKeepDim as { value: number }).value = 0;
           (layer.material.uniforms.uPaintOn as { value: number }).value = 0;
-          const visible = f.u >= from && f.u < to;
+          const visible = (f.u >= from && f.u < to) || f.u >= again;
+          if (ORBIT.dawn !== dawn) {
+            dawn = ORBIT.dawn;
+            warm.copy(warm0).multiplyScalar(1 - 0.35 * dawn);
+          }
           layer.root.visible = visible;
           layer.tick(f.time, visible ? f.camera.position : focus, 1700, f.reduced ? 50 : budgetMs);
           // Under reduced motion frames come on demand: ask for more until the city is built.

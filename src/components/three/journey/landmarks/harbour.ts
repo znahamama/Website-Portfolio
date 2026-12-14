@@ -195,6 +195,7 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
     toneMapped: false,
   });
   const radar = new Mesh(radarGeo, radarMat);
+  const endStart = ctx.timeline.entries.find((x) => x.entry.kind === 'end')?.start ?? Infinity;
   radar.position.set(SPLASH.x, 0.4, SPLASH.z);
   radar.frustumCulled = false;
   radar.renderOrder = 2;
@@ -368,6 +369,8 @@ export function createHarbour(ctx: LandmarkContext, shared_: SharedCity): Landma
       if (f.u < f.entry.end) city.material.uniforms.uNear!.value = nearOn ? NEAR_FADE * (1 - smooth(cue(f, 'splashEnd'), arrive, f.u)) : 0;
       root.visible = visible;
       if (!visible) return;
+      // (The end's descent at dawn comes down over the harbour: the ships stay, the radar is the harbour stop's own.)
+      radar.visible = f.u < endStart;
       const motion = !f.reduced;
       const t = sinceSplash(f);
       const splashed = t >= 0;

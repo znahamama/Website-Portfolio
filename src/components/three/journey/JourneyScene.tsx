@@ -28,7 +28,7 @@ import {
   Vector3,
 } from 'three';
 import { usePrefersReducedMotion } from '../../../lib/motion';
-import { ROUTE, toLocal, type Built, type TimelineEntry } from '../../../journey/route';
+import { CITY_REGIONS, ROUTE, toLocal, type Built, type TimelineEntry } from '../../../journey/route';
 import { journey, motionForced, type ShotSample, type StopSample } from '../../journey/state';
 import { HarbourFog } from '../signal/fog';
 import { applyTokens, createShared, pointsMaterial, skyMaterial, structureMaterial, waterMaterial, type Shared } from '../signal/materials';
@@ -353,6 +353,8 @@ function World({ terrain, canvas, reduced, onReady }: { terrain: Terrain; canvas
       return en.kind !== 'end' && en.landmark ? LANDMARK_REGION[en.landmark as keyof typeof LANDMARK_REGION] : undefined;
     };
     const regions = new Set([...near].map(regionOf).filter(Boolean));
+    // (A region shown again under a later entry, route.ts CITY_REGIONS `again`: the end's descent over downtown.)
+    for (const [r, w] of Object.entries(CITY_REGIONS)) if (w.again === t.entries[index]!.entry.id) regions.add(r);
     t.entries.forEach((_, i) => regions.has(regionOf(i)) && near.add(i));
     for (const i of [...near].sort((a, b) => Math.abs(a - index) - Math.abs(b - index))) {
       const te = t.entries[i]!;

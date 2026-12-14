@@ -153,6 +153,15 @@ function altLabel(m: number) {
   return `ALT ${typeof r === 'string' ? r : r.toLocaleString('en-US')} KM`;
 }
 
+/** The sun's height over the camera's horizon, the Earth's limb (deg: + over it, seen). NIGHT_SKY.sun is fixed. */
+const SUN_N = normalAt(NIGHT_SKY.sun.lat, NIGHT_SKY.sun.lon);
+const tmpN = new Vector3();
+function sunMargin(p: GeoPose) {
+  const el = Math.asin(MathUtils.clamp(normalAt(p.lat, p.lon, tmpN).dot(SUN_N), -1, 1));
+  const dip = Math.acos(1 / (1 + Math.exp(p.logAlt) / R_M));
+  return (el + dip) / D2R;
+}
+
 /** Monotone cubic (Fritsch–Carlson) through (xs, ys): never overshoots, so a rising height only rises. */
 function monotone(xs: number[], ys: number[]) {
   const n = xs.length;
@@ -233,7 +242,44 @@ const GLOBE_FS = /* glsl */ `
   uniform vec3 uHoverC;
   uniform vec4 uRing;
   uniform float uRingA;
+  // The years' layer (the countries' glow): faded out over the descent's first vh.
+  uniform float uData;
+  // Dawn (step 3): the sun's disc and glow at its real direction (uSun), seen only where the ray misses the Earth (the
+  // sphere's own test: it rises over the limb exactly), its strength uSunI, amber → white by uSunWhite, the short flare
+  // uFlare; the dawn band over the limb towards the sun (uDawn, its width uDawnW in rad: thin from orbit, a sky low down).
+  uniform float uSunI;
+  uniform float uSunWhite;
+  uniform float uFlare;
+  uniform float uDawn;
+  uniform float uDawnW;
   const float PI = 3.14159265;
+
+  vec3 sunColour() { return mix(vec3(1.0, 0.46, 0.14), vec3(1.0, 0.93, 0.84), uSunWhite); }
+  /** The sun's glow round its direction (no disc): over the limb as well as the sky (the air it shines through). */
+  vec3 sunGlow(vec3 d) {
+    float ang = acos(clamp(dot(d, uSun), -1.0, 1.0));
+    // Nested falloffs, each wider one warmer: a small white core, a peach middle, the amber halo, and the flare's wide
+    // haze. Brightness and colour both fall smoothly outwards, so nothing reads as a disc's edge: a core pushed far past 1,
+    // or a white glow meeting the amber at one radius, blooms or tone-maps into a hard pink ring. The flare is the halo's.
+    vec3 white = vec3(1.0, 0.96, 0.9);
+    vec3 a = sunColour();
+    vec3 c = white * exp(-ang / 0.005) * 1.1
+      + mix(white, a, 0.55) * exp(-ang / 0.025) * 0.32 * (1.0 + 0.8 * uFlare)
+      + a * exp(-ang / 0.09) * 0.2 * (1.0 + 2.5 * uFlare)
+      + a * exp(-ang / 0.35) * 0.12 * uFlare;
+    return c * uSunI;
+  }
+  /** The dawn band: over the horizon, strongest towards the sun's bearing. */
+  vec3 dawnBand(vec3 d, float r0) {
+    float up = dot(d, uCamUp);
+    float hz = up + sqrt(max(1.0 - 1.0 / (r0 * r0), 0.0));
+    vec3 dh = d - uCamUp * up;
+    vec3 sh = uSun - uCamUp * dot(uSun, uCamUp);
+    float fa = max(dot(dh, sh) * inversesqrt(max(dot(dh, dh) * dot(sh, sh), 1e-12)), 0.0);
+    float band = exp(-max(hz, 0.0) / uDawnW) * smoothstep(-0.01, 0.0, hz);
+    vec3 warm = mix(vec3(0.34, 0.12, 0.07), vec3(0.42, 0.24, 0.10), pow(fa, 4.0));
+    return warm * band * (0.18 + 0.82 * pow(fa, 2.5)) * uDawn;
+  }
 
   /** One raster texel's country: its glow, hover and flash. */
   vec3 lutAt(ivec2 p) {
@@ -295,6 +341,13 @@ const GLOBE_FS = /* glsl */ `
     if (!hit) {
       float g = exp(-max(dmin - 1.0, 0.0) / 0.0062);
       col += rimColour(sq) * g * 1.15;
+      col += dawnBand(d, r0);
+      // The disc (0.27°), only where the ray clears the Earth.
+      float ang = acos(clamp(dot(d, uSun), -1.0, 1.0));
+      // (A soft white core, no edge: the bloom gives it its size. Never a hard rim in the sun's own amber.)
+      vec3 coreC = mix(sunColour(), vec3(1.0, 0.97, 0.92), 0.8);
+      col += coreC * uSunI * exp(-(ang * ang) / (0.0034 * 0.0034)) * 14.0;
+      col += sunGlow(d);
     } else {
       float t = -b - sqrt(disc);
       // (The hit point relative to the camera's ground point, then the normal: no 1 − 1 cancellation near the ground.)
@@ -316,9 +369,9 @@ const GLOBE_FS = /* glsl */ `
       // its edge (where the blend of its texels is half: h(1 − h)); a flash (Sputnik's owner, 1957).
       if (uHasIds > 0.5) {
         vec3 L = countryAt(n);
-        col += uGlowC * (L.r * 0.012 + pow(L.r, 3.0) * 0.2);
-        col += uGlowC * L.b * 0.35;
-        col += uHoverC * (L.g * 0.035 + L.g * (1.0 - L.g) * 4.0 * 0.22);
+        col += uGlowC * (L.r * 0.012 + pow(L.r, 3.0) * 0.2) * uData;
+        col += uGlowC * L.b * 0.35 * uData;
+        col += uHoverC * (L.g * 0.035 + L.g * (1.0 - L.g) * 4.0 * 0.22) * uData;
       }
       // Sputnik: one ring spreading over the ground from its owner's shape.
       if (uRingA > 0.0) {
@@ -329,6 +382,8 @@ const GLOBE_FS = /* glsl */ `
       float mu = max(dot(n, -d), 0.0);
       vec3 haze = mix(rimColour(s), rimColour(max(s, 0.25)) * smoothstep(-0.2, 0.1, s), 0.5);
       col = mix(col, haze, pow(1.0 - mu, 4.0) * 0.75);
+      // The sun behind the limb lights the air over it (and the ground's haze just under it).
+      col += sunGlow(d) * pow(1.0 - mu, 6.0) * 0.6;
     }
     gl_FragColor = vec4(col, 1.0);
   }
@@ -583,6 +638,16 @@ const CLOUD_FS = /* glsl */ `
   uniform vec3 uHazeC;
   uniform vec3 uCityC;
   uniform float uSteps;
+  // Dawn (the descent): the sun's direction (orbit frame), the world's light (skyColor's sun, uLightDir in this frame),
+  // and the weight: the deck's tops pink-gold from the side, its far haze and its underside warm towards the sun.
+  uniform vec3 uSunD;
+  uniform vec3 uLight;
+  uniform float uDawn;
+  // The world's depth (the descent under the deck, uUseDepth): a ray's clouds and haze stop at what it meets (Signal Hill
+  // a kilometre off, not the deck's base eight kilometres on). uNearFar: the world camera's planes.
+  uniform sampler2D uDepth;
+  uniform float uUseDepth;
+  uniform vec2 uNearFar;
   const float R_KM = ${R_KM.toFixed(4)};
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -614,7 +679,23 @@ const CLOUD_FS = /* glsl */ `
     vec3 colAcc = vec3(0.0);
     // Inside: a soft grey-white, warmer underneath.
     vec3 white = uCloudC * mix(1.0, 1.3, uInside) + uCityC * 0.06;
+    // (Towards the sun's bearing, 0..1: where dawn lights the deck.)
+    vec3 dh = d - uCamUp * dot(d, uCamUp);
+    vec3 sh = uSunD - uCamUp * dot(uSunD, uCamUp);
+    float fa = max(dot(dh, sh) * inversesqrt(max(dot(dh, dh) * dot(sh, sh), 1e-12)), 0.0);
+    white = mix(white, white * vec3(1.12, 0.96, 0.9) + vec3(0.03, 0.012, 0.004), uDawn);
+    vec3 hazeC = mix(uHazeC, mix(vec3(0.16, 0.085, 0.07), vec3(0.34, 0.16, 0.08), pow(fa, 3.0)), uDawn * 0.85);
     float j = hash(gl_FragCoord.xy);
+    // (What the ray meets, Earth radii along it: none without depth, or where nothing was drawn.)
+    float tGeo = 1e9;
+    if (uUseDepth > 0.5) {
+      float zb = texture2D(uDepth, vNdc * 0.5 + 0.5).r;
+      if (zb < 0.99999) {
+        float n0 = uNearFar.x, f0 = uNearFar.y;
+        float z = n0 * f0 / (f0 - zb * (f0 - n0));
+        tGeo = z / max(dot(d, uFwd), 1e-4) / (R_KM * 1000.0);
+      }
+    }
 
     // Wisps: close in (15–650 m), only while the camera is in the deck.
     if (uInside > 0.0 && uAmount > 0.0) {
@@ -639,10 +720,13 @@ const CLOUD_FS = /* glsl */ `
     if (uHorizon > 0.0 && uAlt < uBase) {
       float up = dot(uCamUp, d);
       float tq = up < 0.0 ? uAlt / max(-up, 1e-6) : (uBase - uAlt) / max(up, 1e-6);
-      float a = smoothstep(4.0, 11.0, tq * R_KM) * uHorizon;
+      float a = smoothstep(4.0, 11.0, min(tq, tGeo) * R_KM) * uHorizon;
       // (The world's own sky and fog colour along this ray: materials.ts skyColor, so it meets the fogged ground exactly.)
       vec3 hc = mix(uSkyHaze, uSkyFog, smoothstep(0.0, 0.2, up));
       hc = mix(hc, uSkyFog * 0.85, smoothstep(0.0, -0.3, up));
+      // (skyColor's sun, as the world's sky draws it.)
+      float sn = max(dot(d, uLight), 0.0);
+      hc += uSkyHaze * (0.22 * pow(sn, 5.0) + 0.18 * pow(sn, 48.0));
       colAcc += T * a * hc;
       T *= 1.0 - a;
     }
@@ -659,7 +743,8 @@ const CLOUD_FS = /* glsl */ `
         float iA = -b - sqrt(dB), iB = -b + sqrt(dB);
         if (iA > tA) t1 = min(tB, iA); else t0 = max(tA, iB);
       }
-      // (Out to 30 km: past that the haze has it.)
+      // (Out to 30 km: past that the haze has it. Never past what the ray meets.)
+      t1 = min(t1, tGeo);
       float tMax = t0 + 30.0 / R_KM;
       // (How much of the ray's path in the deck lies past that: a smooth ramp, so no edge shows where it starts.)
       float far = smoothstep(12.0, 30.0, (t1 - t0) * R_KM);
@@ -686,20 +771,37 @@ const CLOUD_FS = /* glsl */ `
           float under = pow(1.0 - hr, 2.0);
           vec3 c = uCloudC * (0.55 + 0.6 * hr) * mix(1.0, 0.62, core * (1.0 - hr)) * mix(1.0, 0.3, uAbove);
           c += uCityC * 0.06 * exp(-dist / 5.0) * under * mix(1.0, 0.25, uAbove);
+          // Dawn: the tops lit from the side, pink-gold (brighter towards the sun's bearing, the cells' sunward flanks);
+          // the undersides a faint warm far off towards it.
+          vec3 top = mix(vec3(0.56, 0.24, 0.27), vec3(0.82, 0.5, 0.2), pow(fa, 2.0));
+          c = mix(c, c * 0.45 + top * smoothstep(0.25, 1.0, hr) * (0.45 + 0.55 * pow(fa, 1.5)) + vec3(0.05, 0.035, 0.04), uDawn);
+          c += vec3(0.16, 0.07, 0.04) * uDawn * under * pow(fa, 2.0) * smoothstep(2.0, 20.0, t * R_KM);
           c = mix(c, white, uInside * 0.7);
           // Far off, into the haze.
           float hz = smoothstep(4.0, 26.0, t * R_KM);
-          c = mix(c, mix(uHazeC, white, uInside), hz);
+          c = mix(c, mix(hazeC, white, uInside), hz);
           colAcc += T * a * c;
           T *= 1.0 - a;
         }
         // (A ray still in the deck past 30 km: the haze closes it.)
         if (far > 0.0) {
           float a = 0.85 * uAmount * far;
-          colAcc += T * a * mix(uHazeC, white, uInside);
+          colAcc += T * a * mix(hazeC, white, uInside);
           T *= 1.0 - a;
         }
       }
+    }
+    // Under the deck at dawn, the world's view: through the deck's gaps, the world's own sky as skyColor draws it
+    // (materials.ts), but without its fade into the night zenith (uInk): a gap high enough to reach it showed as a black
+    // notch in the cloud. Low gaps are unchanged (the ink's weight is 0 there).
+    if (uUseDepth > 0.5 && uDawn > 0.0 && uAlt < uBase && dot(uCamUp, d) > 0.0 && tGeo > 1e8) {
+      float up = dot(uCamUp, d);
+      vec3 sky = mix(uSkyHaze, uSkyFog, smoothstep(0.0, 0.2, up));
+      float sn = max(dot(d, uLight), 0.0);
+      sky += uSkyHaze * (0.22 * pow(sn, 5.0) + 0.18 * pow(sn, 48.0));
+      float w = uDawn * smoothstep(0.1, 0.25, up);
+      colAcc += T * w * sky;
+      T *= 1.0 - w;
     }
     float alpha = 1.0 - T;
     colAcc = mix(colAcc, white, uVeil);
@@ -858,6 +960,9 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
   const te = timeline.entries.find((x) => x.entry.id === 'night-sky')!;
   const C = NIGHT_SKY.cues;
   const at = (k: keyof typeof C) => te.start + C[k];
+  /** The descent (step 3, route.ts NIGHT_SKY.down): vh from the night sky's start → journey position. */
+  const D = NIGHT_SKY.down;
+  const atv = (vh: number) => te.start + vh;
   const phone = matchMedia('(max-width: 640px), (pointer: coarse) and (max-width: 1024px)').matches;
 
   // The orbit scene.
@@ -914,6 +1019,12 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
       uHoverC: { value: tokens.wire.clone().multiplyScalar(1.4) },
       uRing: { value: new Vector4(0, 1, 0, 0) },
       uRingA: { value: 0 },
+      uData: { value: 1 },
+      uSunI: { value: 0 },
+      uSunWhite: { value: 0 },
+      uFlare: { value: 0 },
+      uDawn: { value: 0 },
+      uDawnW: { value: 0.02 },
     },
     depthTest: false,
     depthWrite: false,
@@ -1034,6 +1145,12 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
       uHazeC: { value: tokens.fog.clone().multiplyScalar(0.9) },
       uCityC: { value: tokens.accent.clone() },
       uSteps: { value: phone ? 18 : 26 },
+      uSunD: { value: sun },
+      uLight: { value: new Vector3(0, 1, 0) },
+      uDawn: { value: 0 },
+      uDepth: { value: null as Texture | null },
+      uUseDepth: { value: 0 },
+      uNearFar: { value: new Vector2(0.5, 20000) },
     },
     blending: CustomBlending,
     blendSrc: OneFactor,
@@ -1249,16 +1366,24 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
   };
 
   // ── The orbit camera's path ──
-  /** The keys for one framing: the world's camera at `swap` (converted), then NIGHT_SKY.keys. */
+  /**
+   * The keys for one framing: the world's camera at `swap` (converted), NIGHT_SKY.keys, the descent's keys, and the
+   * world's camera at the descent's `land` (converted: the cut back to the world is hidden in the veil, as the rise's).
+   */
   const pathFor = (portrait: boolean) => {
-    const s = ctx.shotAt(at('swap'), portrait);
-    const fwd = s.target.clone().sub(s.pos).normalize();
-    const first = geoOfWorld(s.pos, fwd, s.fov);
+    const worldAt = (u: number) => {
+      const s = ctx.shotAt(u, portrait);
+      return geoOfWorld(s.pos, s.target.clone().sub(s.pos).normalize(), s.fov);
+    };
+    const first = worldAt(at('swap'));
     const keys: { at: number; g: GeoPose }[] = [{ at: C.swap, g: first }];
-    for (const k of NIGHT_SKY.keys) {
+    for (const k of [...NIGHT_SKY.keys, ...D.keys]) {
       const v: OrbitKey = portrait && k.phone ? { ...k, ...k.phone } : k;
       keys.push({ at: k.at, g: { lat: v.lat, lon: v.lon, logAlt: Math.log(v.alt), heading: v.heading, pitch: v.pitch, fov: v.fov, sx: v.shift?.[0] ?? 0, sy: v.shift?.[1] ?? 0 } });
     }
+    // (The globe the years ran over: reduced motion's still.)
+    const globe = { ...keys[NIGHT_SKY.keys.length]!.g };
+    keys.push({ at: D.land, g: worldAt(atv(D.land)) });
     // (Headings unwrapped, so the turn takes the short way.)
     for (let i = 1; i < keys.length; i++) {
       let h = keys[i]!.g.heading;
@@ -1269,11 +1394,23 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
     }
     const xs = keys.map((k) => te.start + k.at);
     const f = (Object.keys(first) as (keyof GeoPose)[]).map((name) => [name, monotone(xs, keys.map((k) => k.g[name]))] as const);
-    const last = keys[keys.length - 1]!.g;
-    return { at: (u: number, out: GeoPose) => {
+    const pose = (u: number, out: GeoPose) => {
       for (const [name, fn] of f) out[name] = fn(u);
       return out;
-    }, last };
+    };
+    // Where the sun clears the eastern limb on the way down (its margin over the limb crosses 0 rising): the flare's peak.
+    let flareU = Infinity;
+    {
+      const p: GeoPose = { ...first };
+      let prev = -Infinity;
+      for (let u = atv(D.out); u <= atv(D.land); u += 0.05) {
+        pose(u, p);
+        const m = sunMargin(p);
+        if (prev < 0 && m >= 0 && flareU === Infinity && u > atv(D.dawn[0])) flareU = u;
+        prev = m;
+      }
+    }
+    return { at: pose, last: globe, flareU };
   };
   const paths = { desktop: pathFor(false), portrait: pathFor(true) };
 
@@ -1287,7 +1424,29 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
   const up = new Vector3();
   const m4 = new Matrix4();
   const tmp = new Vector3();
-  const st = { on: false, cloud: 0, veil: 0, alt: 0, altText: null as string | null, date: 0, alive: 0 };
+  const st = { on: false, cloud: 0, veil: 0, alt: 0, altText: null as string | null, date: 0, alive: 0, sun: -90, dawn: -1 };
+
+  /**
+   * The world at dawn (under the deck, on the way down; route.ts NIGHT_SKY.down.world): the shared sky and fog colours
+   * warm (skyColor's horizon, uHaze; its fog, uFog), its light swings low into the east-south-east (the sun's bearing at
+   * St. John's, 3° up: the warm glow on the horizon there), and the city's windows dim a little (ORBIT.dawn). Written only
+   * when the weight changes; 0 puts the tokens back exactly.
+   */
+  const light0 = ctx.shared.uLightDir.value.clone();
+  const DAWN = {
+    haze: new Color(0.42, 0.2, 0.13),
+    fog: new Color(0.06, 0.042, 0.045),
+    light: new Vector3(Math.sin(118 * D2R) * Math.cos(3 * D2R), Math.sin(3 * D2R), -Math.cos(118 * D2R) * Math.cos(3 * D2R)),
+  };
+  const worldDawn = (k: number) => {
+    if (k === st.dawn) return;
+    st.dawn = k;
+    ORBIT.dawn = k;
+    const sh = ctx.shared;
+    sh.uHaze.value.copy(tokens.haze).lerp(DAWN.haze, k * 0.7);
+    sh.uFog.value.copy(tokens.fog).lerp(DAWN.fog, k * 0.6);
+    sh.uLightDir.value.copy(light0).lerp(DAWN.light, k).normalize();
+  };
 
   /** Sets the shared ray uniforms of a fullscreen material from the camera basis. */
   const setRay = (mat: ShaderMaterial, tanX: number, tanY: number, sx: number, sy: number, alt: number) => {
@@ -1393,6 +1552,38 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
         if (i % (k / 8) === 0) samples.push([Math.round(u), Math.round(alt * R_KM * 10) / 10, Math.round(d), Math.round(p.heading), Math.round(p.pitch)]);
       }
       out[name] = { ok: altDrop === 0 && dDrop <= 1e-6, altDropKm: altDrop, distDropKm: dDrop, samples: '[u, alt km, dist km, heading, pitch]', at: samples };
+      // The descent (step 3): the height and the distance from St. John's only fall; where the sun is over the limb.
+      {
+        let lastA = Infinity;
+        let lastDd = Infinity;
+        let altRise = 0;
+        let dRise = 0;
+        const sunUp: number[] = [];
+        const dsamples: number[][] = [];
+        for (let i = 0; i <= k; i++) {
+          const u = atv(D.out) + ((atv(D.land) - atv(D.out)) * i) / k;
+          path.at(u, p);
+          const alt = basisOf(p);
+          const d = tmp.copy(n).multiplyScalar(1 + alt).distanceTo(sj) * R_KM;
+          altRise = Math.max(altRise, (alt - lastA) * R_KM);
+          dRise = Math.max(dRise, d - lastDd);
+          lastA = alt;
+          lastDd = d;
+          const m = sunMargin(p);
+          if (m > 0) sunUp.push(u);
+          if (i % (k / 10) === 0) dsamples.push([+(u - te.start).toFixed(1), Math.round(alt * R_KM * 10) / 10, Math.round(d), Math.round(p.heading), Math.round(p.pitch), +m.toFixed(2)]);
+        }
+        const rel = (x: number | undefined) => (x === undefined ? null : +(x - te.start).toFixed(1));
+        out[`${name}Descent`] = {
+          ok: altRise <= 1e-9 && dRise <= 1e-6,
+          altRiseKm: altRise,
+          distRiseKm: dRise,
+          sunOverLimb: [rel(sunUp[0]), rel(sunUp.at(-1))],
+          flareAt: rel(path.flareU),
+          samples: '[vh, alt km, dist km, heading, pitch, sun over limb deg]',
+          at: dsamples,
+        };
+      }
     }
     return out;
   };
@@ -1404,8 +1595,9 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
     const portrait = c.aspect < 0.9;
     const path = portrait ? paths.portrait : paths.desktop;
     const reduced = f.reduced;
-    // Reduced motion: the still globe from the light well's top; else the orbit from the swap.
-    const on = reduced ? u >= te.start + 40 : u >= at('swap');
+    // Reduced motion: the still globe from the light well's top; else the orbit from the swap. Both end at the descent's
+    // `land`, where the world takes over again.
+    const on = (reduced ? u >= te.start + 40 : u >= at('swap')) && u < atv(D.land);
     st.on = on;
     ORBIT.on = on;
     const pos = cam.position;
@@ -1415,9 +1607,14 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
     let sy = 0;
     // The years' turn and framing (route.ts NIGHT_SKY.turn, .frame): none before the pass, none from its end.
     const fk = portrait ? phoneK(u) : frameK(u);
+    const descOff = 1 - smooth(atv(D.out), atv(D.out + 6), u);
     if (on) {
-      if (reduced) Object.assign(g, path.last);
-      else path.at(u, g);
+      // (Reduced motion: still steps: the globe, then the limb at dawn with the sun still under it, then over the deck.)
+      if (reduced) {
+        if (u >= atv(D.still.cloud[0])) path.at(atv(D.still.cloud[1]), g);
+        else if (u >= atv(D.still.limb[0])) path.at(atv(D.still.limb[1]), g);
+        else Object.assign(g, path.last);
+      } else path.at(u, g);
       g.lon += turnAt(u);
       if (portrait) g.sy += NIGHT_SKY.frame.phone[1] * fk;
       else {
@@ -1459,8 +1656,8 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
           const lo = th - a;
           const hi = th + a;
           const r = lo > -lim && hi < lim ? (Math.tan(hi) - Math.tan(lo)) / (2 * tx) : Infinity;
-          // (Not while the years frame the globe: the teaser has gone.)
-          const w = (1 - smooth(1.0, 1.5, r)) * (1 - fk);
+          // (Not while the years frame the globe: the teaser has gone; nor down from the descent.)
+          const w = (1 - smooth(1.0, 1.5, r)) * (1 - fk) * descOff;
           if (w > 0) sx += Math.max(0, L - (Math.tan(lo) / tx + sx)) * w;
         } else {
           const ph = Math.atan2(cy, cz);
@@ -1468,7 +1665,7 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
           const lo = ph - a;
           const hi = ph + a;
           const r = lo > -lim && hi < lim ? (Math.tan(hi) - Math.tan(lo)) / (2 * ty) : Infinity;
-          const w = (1 - smooth(1.0, 1.5, r)) * (1 - fk);
+          const w = (1 - smooth(1.0, 1.5, r)) * (1 - fk) * descOff;
           if (w > 0) sy -= Math.max(0, Math.tan(hi) / ty + sy - B) * w;
         }
       }
@@ -1502,10 +1699,17 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
 
     // The clouds: from the light well's top (the ceiling over the city) until well over them; thinning as the camera climbs.
     const altM = alt * R_M;
-    const cloudOn = !reduced && u >= te.start + 40 && u < at('curve');
+    // (And again on the way down, from 300 km: the deck comes in with the height, as it went. Reduced motion: from the
+    // still over the deck on, still.)
+    const cloudOn = (!reduced && u >= te.start + 40 && u < at('curve')) || u >= atv(reduced ? D.still.cloud[0] : D.keys.at(-1)!.at);
     st.cloud = cloudOn ? 1 - smooth(20e3, 90e3, altM) : 0;
-    // (The veil gathers as the camera goes into the deck and is whole at the swap; it clears as it comes out of the top.)
-    st.veil = reduced ? 0 : (1 - smooth(0, 7, Math.abs(u - at('swap')))) ** 1.5;
+    // (The veil gathers as the camera goes into the deck and is whole at the swap; it clears as it comes out of the top.
+    // On the way down the deck is crossed faster: whole at `land`, over a shorter span.)
+    st.veil = reduced ? 0 : Math.max((1 - smooth(0, 7, Math.abs(u - at('swap')))) ** 1.5, (1 - smooth(0, 3.2, Math.abs(u - atv(D.land)))) ** 1.5);
+    // Dawn: the orbit's (the sky over the limb, the deck's tops) and the world's (under the deck).
+    const dawnO = smooth(atv(D.dawn[0]), atv(D.dawn[1]), u);
+    const dawnW = smooth(atv(D.world[0]), atv(D.world[1]), u);
+    worldDawn(dawnW);
     if (st.cloud > 0) {
       setRay(cloudMat, tanX, tanY, sx, sy, alt);
       setCloudOff(alt);
@@ -1515,13 +1719,27 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
       const { base, top } = NIGHT_SKY.cloud;
       const hr = (altM - base) / (top - base);
       cloudMat.uniforms.uInside!.value = smooth(-0.1, 0.15, hr) * (1 - smooth(0.85, 1.1, hr));
-      // (Seen from above, at night, the deck's tops are dim: lit only from below, through it.)
-      cloudMat.uniforms.uAbove!.value = smooth(1.05, 1.8, hr);
-      // (The horizon's haze: the world's view only, coming in as the camera leaves the light well.)
-      cloudMat.uniforms.uHorizon!.value = on ? 0 : smooth(te.start + 40, te.start + 50, u);
+      // (Seen from above, at night, the deck's tops are dim: lit only from below, through it. At dawn, lit from the side.)
+      cloudMat.uniforms.uAbove!.value = smooth(1.05, 1.8, hr) * (1 - dawnO);
+      cloudMat.uniforms.uDawn!.value = Math.max(dawnO, dawnW);
+      // (Under the deck on the way down, the world drawn: its depth stops the deck and the haze at the hills.)
+      const useDepth = !on && u >= atv(D.land) && !!ORBIT.depth;
+      cloudMat.uniforms.uUseDepth!.value = useDepth ? 1 : 0;
+      cloudMat.uniforms.uDepth!.value = useDepth ? ORBIT.depth : null;
+      (cloudMat.uniforms.uNearFar!.value as Vector2).set(c.near, c.far);
+      // (The world's sky colours and its sun as they stand this frame, in this frame's axes: the haze meets the sky.)
+      (cloudMat.uniforms.uSkyHaze!.value as Color).copy(ctx.shared.uHaze.value);
+      (cloudMat.uniforms.uSkyFog!.value as Color).copy(ctx.shared.uFog.value);
+      const L = ctx.shared.uLightDir.value;
+      (cloudMat.uniforms.uLight!.value as Vector3).copy(e).multiplyScalar(L.x).addScaledVector(nn, -L.z).addScaledVector(n, L.y).normalize();
+      // (The horizon's haze: the world's view only, coming in as the camera leaves the light well. It measures a ray to
+      // the sea or the deck's base, not to what it meets: on the way down, under the deck and low over the harbour, it
+      // would fog Signal Hill out as if it stood kilometres off. It goes as the camera comes down out of the deck.)
+      cloudMat.uniforms.uHorizon!.value = on ? 0 : smooth(te.start + 40, te.start + 50, u) * (1 - smooth(atv(D.land), atv(D.clear + 2), u));
     }
     // The HUD: the camera's real height in place of the coordinates, while the orbit scene is on.
-    const altText = on ? altLabel(altM) : null;
+    // (On the way down ALT stays until the camera is out of the deck's base: then Signal Hill's coordinates.)
+    const altText = on || (u >= atv(D.land) && u < atv(D.clear)) ? altLabel(altM) : null;
     if (altText !== st.altText) {
       st.altText = altText;
       journey.emit('alt', altText);
@@ -1560,6 +1778,17 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
       // (Close over the city its lights would be one smooth blob of the map's texels: they come in with height.)
       globeMat.uniforms.uNearI!.value = smooth(12e3, 90e3, altM) ** 1.5;
       globeMat.uniforms.uNLMix!.value = 1 - smooth(600e3, 2500e3, altM);
+      // The years' layer goes with the panel; the sun from where it nears the limb (its glow lights the air over it),
+      // amber low over the limb, white as it clears; the flare where it breaks over (none under reduced motion).
+      globeMat.uniforms.uData!.value = descOff;
+      const m = sunMargin(g);
+      globeMat.uniforms.uSunI!.value = reduced ? 0 : smooth(-2.5, 0.3, m) * dawnO;
+      globeMat.uniforms.uSunWhite!.value = smooth(0.1, 1.8, m);
+      globeMat.uniforms.uFlare!.value = reduced ? 0 : Math.exp(-(((u - path.flareU - 0.5) / 0.9) ** 2));
+      globeMat.uniforms.uDawn!.value = dawnO;
+      // (The band: a thin arc from orbit, a sky low down.)
+      globeMat.uniforms.uDawnW!.value = MathUtils.lerp(0.1, 0.012, smooth(4e3, 250e3, altM));
+      st.sun = m;
       (linesMat.uniforms.uCam!.value as Vector3).copy(pos);
       // (Low over the Earth the haze takes the far coasts well before the horizon: none is left alone on the limb.)
       linesMat.uniforms.uLimb!.value = MathUtils.lerp(0.5, 0.12, smooth(2e6, 2e7, altM));
@@ -1581,7 +1810,7 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
    */
   const years = (u: number, on: boolean, reduced: boolean, dpr: number) => {
     // (From the pass: the rise ends at 40 + rise vh, where the globe stands.)
-    const passOn = on && u >= te.start + 40 + NIGHT_SKY.rise;
+    const passOn = on && u >= te.start + 40 + NIGHT_SKY.rise && u < atv(D.out);
     let date = dateAt(u);
     if (reduced && sky) date = Math.min(sky.meta.end.year, Math.floor(date) + 0.9999);
     // (The page's country card follows the date.)
@@ -1613,7 +1842,7 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
     satsMat.uniforms.uOrbit!.value = orbit;
     satsMat.uniforms.uEmph!.value = type !== 0 || orbit !== 0 ? 1 : 0;
     // The launches are satellites going up: dim under a filter that leaves the satellites out.
-    const lk = reduced ? 0 : type === 2 || type === 3 ? 0.22 : 1;
+    const lk = (reduced ? 0 : type === 2 || type === 3 ? 0.22 : 1) * (1 - smooth(atv(D.out), atv(D.out + 8), u));
     streakMat.uniforms.uI!.value = lk;
     sparkMat.uniforms.uI!.value = lk;
 
@@ -1724,6 +1953,7 @@ export async function createNightSky(ctx: LandmarkContext): Promise<Landmark> {
     dispose() {
       ORBIT.draw = null;
       ORBIT.on = false;
+      worldDawn(0);
       if (st.altText !== null) journey.emit('alt', null);
       cloudRT.dispose();
       journey.sky.on = false;

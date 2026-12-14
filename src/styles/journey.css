@@ -181,7 +181,15 @@ a { color: inherit; }
 .dialog-open .dots { opacity: 0; }
 .dialog-open .dots button { pointer-events: none; }
 
-.beat--end { justify-content: flex-end; padding-bottom: 3.75rem; }
+/* The end: the note low under the tower, as high as it must be for its actions line (with [ Credits ]) to stay clear
+   of the bottom HUD's fade (it fades by the HUD rule like every block of a beat). */
+.beat--end { justify-content: flex-start; }
+.beat--end .beat-inner { margin-top: 50vh; }
+@media (max-width: 640px) { .beat--end .beat-inner { margin-top: 57vh; } }
+.end-credits { margin-top: 1rem; max-width: min(100ch, 100%); line-height: 1.5; }
+/* Open, the note rises to just under the top bar's fade line (its band, 20 px gap and 72 px ramp), so the credits end
+   clear of the bottom HUD's. */
+.beat--end .beat-inner.credits-open { margin-top: 152px; }
 .credits { max-width: 60ch; line-height: 1.6; text-transform: none; letter-spacing: 0.02em; font-size: 0.6875rem; }
 .credits a { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 
@@ -399,6 +407,11 @@ html:not(.scene-live) .station-card { background: var(--signal-fog); }
   pointer-events: auto; text-align: right; animation: dialog-in 400ms var(--signal-ease);
 }
 .sky-panel[hidden] { display: none; }
+/* The descent (step 3): the panel, its count, finding and credit, and the year fade out together. */
+.sky-panel { transition: opacity 500ms var(--signal-ease); }
+.sky-panel.sky-panel--out { opacity: 0; pointer-events: none; }
+.place .year { transition: opacity 500ms var(--signal-ease); }
+.place .year.year--out { opacity: 0; }
 .sky-row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.35rem; }
 .sky-btn, .sky-pick select {
   all: unset; box-sizing: border-box; cursor: pointer; padding: 0.3rem 0.55rem; min-height: 1.75rem;
